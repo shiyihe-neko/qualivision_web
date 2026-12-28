@@ -1,14 +1,18 @@
 
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
+import PrototypeApp from './prototype/PrototypeApp';
+const LegacyApp = lazy(() => import('./App'));
 
 const rootElement = document.getElementById('root');
-if (rootElement) {
+const query = new URLSearchParams(location.search);
+if (location.pathname==='/'&&(query.get('study')==='color'||query.get('demo')==='assignment')) {
+  location.replace('/v0.5.1/'+location.search+location.hash);
+} else if (rootElement) {
   const root = ReactDOM.createRoot(rootElement);
   root.render(
     <React.StrictMode>
-      <App />
+      {window.location.pathname.startsWith('/legacy') ? <Suspense fallback={<div style={{ padding: 30 }}>Loading original workspace…</div>}><LegacyApp /></Suspense> : <PrototypeApp />}
     </React.StrictMode>
   );
 }

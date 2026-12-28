@@ -1,0 +1,45 @@
+.studio .qv-modal.ce-dialog{width:480px;max-height:min(88dvh,800px);padding:0;display:flex;flex-direction:column;overflow:hidden;color:var(--ink);border-radius:17px;background:white}
+.ce-title,.ce-actions,.ce-name,.ce-type{display:flex;align-items:center;gap:10px}
+.ce-title{padding:20px 22px 6px;justify-content:space-between}
+.studio .ce-title h2{margin:0;color:var(--ink);font-size:19px;font-weight:650;letter-spacing:-.5px}
+.studio .ce-title .qv-modal-close{position:static;border-radius:50%;background:var(--control);cursor:pointer}
+.ce-body{overflow:auto;min-height:0;padding:12px 22px 16px;overscroll-behavior:contain}
+.studio .ce-dialog .qv-field{margin:0;font-size:13px;font-weight:500;color:var(--ink);gap:6px}
+.studio .ce-dialog .qv-field :is(input,select,textarea){border-radius:8px;font:400 14px/1.4 system-ui;width:100%;min-width:0;border:1px solid var(--line);padding:8px 10px;min-height:0;height:38px;color:var(--ink);background:white}
+.studio .ce-dialog .qv-field textarea{height:66px;resize:vertical}
+.ce-name label:first-child{flex:1}
+
+.ce-body>*+*{margin-top:16px!important}
+.ce-type{gap:3px;background:var(--control,#eee);padding:3px;border-radius:10px}
+.ce-type button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;border:0;background:none;font:500 13px system-ui;padding:7px 6px;cursor:pointer;border-radius:8px;color:var(--muted)}
+.ce-type button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #1112}
+.ce-type i{background:var(--swatch);width:15px;height:7px;border-radius:3px}
+.ce-type button+button i{width:8px;height:8px;border-radius:50%}
+.ce-actions{border-top:1px solid var(--separator);padding:14px 22px;justify-content:flex-end}
+.ce-body [role=alert]{color:#af2828}
+.ce-dialog .qv-form-row>*{min-width:0}
+
+.ce-colors{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ce-colors>span{font-size:13px;font-weight:500;margin-right:3px}
+.ce-colors button,.ce-colors label{height:22px;width:22px;border:0;border-radius:50%;cursor:pointer;color:white;display:grid;place-items:center;padding:0}
+.ce-colors button[aria-pressed=true]{outline:1.5px solid var(--ink);outline-offset:2px}
+.ce-colors label{position:relative;overflow:hidden;background:var(--control);color:var(--ink)}
+.studio .ce-dialog .ce-colors input[type=color]{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;cursor:pointer}
+.ce-colors label:focus-within{outline:2px solid var(--teal)}
+.ce-optional{font-weight:400;color:var(--muted);margin-left:3px;font-size:12px}
+.studio .ce-dialog .ce-title .qv-modal-close{margin:0;inset:auto}
+.ce-dialog .ce-type button[disabled]{cursor:default}
+.studio .ce-dialog .ce-body .qv-field input:focus-visible{outline:none;border-color:var(--teal);box-shadow:0 0 0 3px var(--soft)}
+.ce-dialog .ce-body .ce-name{display:block}
+.ce-dialog .ce-actions{flex:none}
+
+.ce-legacy-sources{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;color:var(--muted);font-size:13px}
+.ce-scope{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ce-scope .qv-field{min-width:0}
+.ce-new-book{position:relative}
+.studio .ce-dialog .ce-new-book input{padding-right:32px}
+.ce-new-book button{position:absolute;right:3px;top:50%;transform:translateY(-50%)}
+.ce-library{display:flex;gap:8px;align-items:center;margin:12px 15px 0;font-size:13px}
+.ce-library>:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.studio .ce-library select{width:100%;padding:7px 9px;border-radius:6px;border:1px solid var(--line);background:white}
+@media(max-width:420px){.ce-scope{grid-template-columns:1fr}}

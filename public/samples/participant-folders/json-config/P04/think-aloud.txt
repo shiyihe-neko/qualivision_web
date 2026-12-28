@@ -1,0 +1,5 @@
+Task think-aloud script
+
+I am looking at the options first. I want to compare the alternatives before choosing a route.
+
+Editable synthetic text; no automatic timestamp alignment.

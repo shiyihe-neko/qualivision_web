@@ -1,0 +1,153 @@
+.studio .wp-reader .sp-library{
+  background:#fff;border-bottom:1px solid var(--line);padding:6px 9px 0;font-size:13px
+}
+.sp-groups{max-height:min(33dvh,280px);overflow:auto;overscroll-behavior:contain}
+.sp-title strong{display:block;padding:4px 7px;font-size:12px;font-weight:600;color:var(--muted)}
+.sp-row,.sp-title,.sp-upload,.sp-actions{display:flex;align-items:center;gap:6px}
+.sp-row{border-radius:7px;gap:0}
+.studio .sp-row .sp-choice,.studio .sp-library .sp-more,.studio .sp-library .sp-add,.studio .sp-library .qv-file-link{
+  display:flex;align-items:center;gap:8px;min-height:32px;color:var(--ink);font-size:13px;padding:5px 8px;border-radius:7px
+}
+.studio .sp-library .sp-choice{flex:1;min-width:0;text-align:left}
+.sp-choice span,.sp-choice small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-choice span{flex:1}
+.sp-choice small{max-width:38%;color:var(--muted)}
+.sp-choice svg{flex:none;color:var(--muted)}
+.studio .sp-library .sp-more{color:var(--muted);justify-content:center}
+.studio .sp-library :is(.sp-choice,.sp-more,.sp-add,.qv-file-link):hover,.studio .sp-library .sp-more[aria-expanded=true]{background:var(--control)}
+.sp-row[data-current=true]{background:var(--soft)}
+.studio .sp-row[data-current=true] :is(.sp-choice,.sp-choice svg,.sp-more),.studio .sp-library :is(.sp-add,.qv-file-link){color:var(--teal)}
+.studio .sp-library .sp-add{margin:5px 0;gap:4px}
+.studio .sp-library .sp-groups:not(:empty){border-top:1px solid var(--line);padding:5px 0}
+.studio .wp-reader .sp-new{padding-bottom:10px}
+.sp-title{gap:0;margin-bottom:5px}
+.sp-actions,.sp-upload{flex-wrap:wrap;padding:0 5px}
+.sp-upload{align-items:flex-end;gap:10px}
+.sp-upload .sp-field{display:grid;flex:1 1 115px;min-width:0;gap:4px;font-size:12px;font-weight:500;color:var(--muted)}
+.sp-upload .sp-field:nth-child(2){flex:2.5 1 175px}
+.sp-upload .sp-scope select{color:var(--ink);font-weight:400}
+.sp-scope{display:flex;align-items:center;position:relative;min-width:0;flex:1 1 150px}
+.studio .sp-library .sp-scope select{
+  appearance:none;min-width:0;width:100%;font-size:13px;min-height:32px;border:0;box-shadow:none;
+  border-radius:8px;background:var(--control);padding:5px 30px 5px 10px;text-overflow:ellipsis
+}
+.sp-scope svg{position:absolute;right:9px;pointer-events:none;color:var(--muted)}
+.sp-preview{margin:6px 6px 0;font-size:12px}
+.sp-preview summary{display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--teal);min-height:24px}
+.sp-preview summary::-webkit-details-marker{display:none}
+.sp-preview:not([open]) summary svg{transform:rotate(-90deg)}
+.sp-preview ul{margin:2px 0 0;padding:0 0 0 17px;max-height:132px;overflow:auto;list-style:none}
+.sp-preview li{padding:3px 0;overflow-wrap:anywhere;color:var(--ink)}
+.sp-library [role=alert]{display:block;padding:7px;color:#ad2632}
+.studio .wp-reader>.sp-library~*{display:none}
+.studio .wp-reader>.sp-library{border-bottom:0}
+.studio .wp-reader>.sp-library .sp-groups:empty{display:none}
+
+/* Reading styles are confined to source content, leaving timecodes, labels and codes in system type. */
+.studio .se-dock,.studio .se-list,.studio .em-excerpt{
+  --source-reading:"SFMono-Regular",Menlo,Consolas,"Songti SC","Noto Serif CJK SC",monospace;
+  --source-data:"SFMono-Regular",Menlo,Consolas,monospace
+}
+.studio .se-dock .se-lines p,.studio .wp-layout .wp-reader .se-lines p,
+.studio .se-dock .se-composer blockquote,.studio .se-list article blockquote,.studio .em-excerpt blockquote{
+  font-family:var(--source-reading);font-size:13px;line-height:1.6;letter-spacing:-.015em;
+  font-weight:400;color:var(--ink);overflow-wrap:anywhere
+}
+.studio .se-dock .se-lines[data-structured=true] p,.studio .wp-layout .wp-reader .se-lines[data-structured=true] p,
+.studio .se-dock .se-composer blockquote[data-structured=true]{
+  font-family:var(--source-data);font-size:13px;line-height:1.65;font-variant-ligatures:none
+}
+/* Mirror the text to size each editor to its wrapped lines without a nested scrollbar. */
+.studio .se-dock .se-lines .se-copy{display:grid;grid-template-columns:minmax(0,1fr);position:relative}
+.studio .se-dock .se-lines .se-copy::after,.studio .se-dock .se-lines .se-copy textarea{
+  grid-area:1/1;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;letter-spacing:inherit;
+  line-height:inherit;min-width:0;min-height:0;padding:0;margin:0;border:0
+}
+.studio .se-dock .se-lines .se-copy::after{content:attr(data-copy) " ";visibility:hidden;pointer-events:none}
+.studio .se-dock .se-lines .se-copy textarea{
+  width:100%;height:100%;resize:none;overflow:hidden;border-radius:2px;box-shadow:none;
+  background:transparent;color:inherit;caret-color:var(--teal);outline:none
+}
+.studio .se-dock .se-lines .se-copy textarea:focus-visible{outline:2px solid color-mix(in srgb,var(--teal) 24%,transparent);outline-offset:3px}
+
+.studio .sp-library .sp-format{display:block;margin:6px 6px 0;color:var(--muted);font-size:12px}
+.studio .wp-layout .sp-actions{padding:3px 5px 8px;gap:8px 14px}
+.studio .sp-actions .sp-scope{flex:0 1 175px}
+.studio .sp-actions .qv-transcript-actions{min-width:0;margin:0;align-items:center;gap:8px}
+.studio .sp-actions .qv-transcript-actions .sp-transcribe{
+  display:inline-flex;align-items:center;gap:6px;border:none;border-radius:8px;
+  background:var(--soft);color:var(--teal);font:500 13px/1.3 -apple-system,BlinkMacSystemFont,sans-serif;padding:8px 10px
+}
+.studio .sp-actions .qv-transcript-actions .sp-transcribe:hover{background:var(--teal);color:white}
+.studio .sp-actions .sp-add{padding-inline:4px;margin:0}
+.studio .se-dock .wp-header .sp-trigger[aria-expanded=true]{color:var(--teal);background:var(--soft)}
+/* The text editor and tag button must have separate hit areas, including untimed passages. */
+.studio .se-dock .se-lines article{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:10px;
+  --copy-col:1;--tag-col:2
+}
+.studio .se-dock .se-lines article[data-timed=true]{
+  grid-template-columns:auto minmax(0,1fr) auto;--copy-col:2;--tag-col:3
+}
+.studio .se-dock .se-lines[data-manual=true] article[data-timed=true]{
+  grid-template-columns:minmax(54px,max-content) minmax(0,1fr) auto
+}
+.studio .se-dock .se-lines article>.se-passage-tools{display:contents}
+.studio .se-dock .se-lines :is(.se-time,.se-add-time){grid-area:1/1;justify-self:start;display:flex;align-items:center;min-height:26px;gap:1px}
+.studio .se-dock .se-lines .se-add-time,.studio .se-dock .se-lines .se-clear-time{
+  color:var(--muted);border-radius:5px;padding:3px;justify-content:center
+}
+.studio .se-dock .se-lines .se-add-time{width:26px;margin-left:-6px}
+.studio .se-dock .se-lines .se-clear-time{opacity:0}
+.studio .se-dock .se-lines .se-time:is(:hover,:focus-within) .se-clear-time{opacity:1}
+.studio .se-dock .se-lines :is(.se-add-time,.se-clear-time):hover{background:var(--soft);color:var(--teal)}
+@media(hover:none){.studio .se-dock .se-lines .se-clear-time{opacity:1}}
+.studio .se-dock .se-lines .se-copy{grid-row:1;grid-column:var(--copy-col);min-width:0;margin:2px 0}
+.studio .se-dock .se-lines .se-mark{grid-row:1;grid-column:var(--tag-col);align-self:start;padding:5px;min-height:28px;min-width:28px;justify-content:center}
+.studio .se-dock .se-lines article>.se-chip{grid-column:var(--copy-col);justify-self:start;max-width:100%}
+.studio .wp-layout .wp-reader .se-lines article{padding-block:7px;border-top-color:color-mix(in srgb,var(--line) 52%,transparent)}
+.studio .wp-layout .wp-reader .se-lines article:hover .se-mark{color:var(--teal)}
+.studio .se-dock .se-copy textarea::selection{background:#bcdcff;color:#11233d}
+
+/* The primary transcript stays visible while additional files scroll horizontally. */
+.studio .wp-layout [data-wp=text]>.sp-header{
+  container:reader-heading / inline-size;flex-wrap:nowrap;min-width:0
+}
+.studio .wp-layout .sp-header .wp-toolbar{flex:none}
+.studio .wp-layout .sp-header .sp-pin{
+  flex:none;display:inline-flex;gap:5px;align-items:center;white-space:nowrap;min-height:28px
+}
+.studio .wp-layout [data-folded=true] .sp-pin{display:none}
+.sp-tabs,.sp-strip,.sp-file-tab{display:flex;align-items:center;min-width:0}
+.sp-tabs{gap:12px;cursor:default;flex:0 1 auto}
+.sp-strip{overflow-x:auto;position:relative;scrollbar-width:none;gap:8px;overscroll-behavior-x:contain}
+.sp-strip::-webkit-scrollbar{display:none}
+.sp-file-tab{flex:0 1 auto;min-width:min(76px,100%);max-width:min(190px,100%);gap:1px}
+.sp-file-tab:only-child{min-width:0;flex-shrink:0}
+.sp-file-tab:not(:is(:hover,:focus-within,[data-current=true])) .sp-close{opacity:0}
+@media(hover:none){.sp-file-tab .sp-close{opacity:1!important}}
+.studio .wp-layout .sp-header .sp-tab{
+  display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:13px;font-weight:500;line-height:30px;padding:0 2px;color:var(--muted);
+  border-radius:0;background:none;border:0;box-shadow:none
+}
+.studio .wp-layout .sp-tabs>.sp-tab{flex:none;font-size:15px;font-weight:600;letter-spacing:-.25px;padding:0}
+.studio .wp-layout .sp-header .sp-tab:hover{color:var(--ink)}
+.studio .wp-layout .sp-header .sp-tab[aria-selected=true]{color:var(--teal);box-shadow:inset 0 -2px var(--teal)}
+.studio .wp-layout .sp-header .sp-close{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;
+  padding:0;border-radius:6px;color:var(--muted)
+}
+.studio .wp-layout .sp-header .sp-close:hover{background:var(--control);color:var(--ink)}
+.studio .wp-layout .sp-header :is(.sp-tab,.sp-close):focus-visible{outline-offset:-2px}
+@container reader-heading (max-width:515px){
+  .sp-tabs~.sp-pin span span{display:none}
+}
+@container reader-heading (max-width:390px){
+  .sp-tabs~.sp-pin>span{display:none}
+  .sp-tabs{gap:7px}
+}
+@container reader-heading (max-width:315px){
+  .sp-pin>span{display:none}
+  .studio .wp-layout .sp-tabs>.sp-tab{font-size:13px}
+}

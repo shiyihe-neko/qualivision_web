@@ -1,0 +1,34 @@
+.studio .qv-modal.name-editor{width:740px;max-width:94vw;padding:24px;display:flex;flex-direction:column;gap:12px}
+.studio .name-editor h2{margin:0 32px 0 0}
+.name-tabs{align-self:flex-start}
+.name-table{overflow:auto;max-height:50dvh;border:1px solid var(--line);border-radius:12px}
+.name-line{display:grid;grid-template-columns:18px minmax(100px,2fr) minmax(145px,3fr);align-items:center;padding:7px 14px;gap:12px;font-size:13px;min-width:340px}
+.name-line+.name-line{border-top:1px solid var(--line)}
+.name-line span{min-width:0;overflow-wrap:anywhere}
+.name-line small{display:block;color:var(--muted);margin-top:3px}
+.name-line input[type=checkbox]{accent-color:var(--teal);width:15px;height:15px;cursor:pointer}
+.studio .name-line input:not([type]){min-width:0;width:100%;padding:7px 9px;border-radius:7px;border:1px solid var(--line);background:white;color:var(--ink);font-size:13px}
+.studio .name-line[data-selected=false] input:not(:focus):not([type]){color:var(--muted)}
+.name-line[data-selected=true]{background:color-mix(in srgb,var(--teal) 5%,white)}
+.name-heading{position:sticky;top:0;background:#f5f6f8;color:var(--muted);font-weight:550;font-size:12px;z-index:1}
+.name-editor footer,.name-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.name-tools{gap:18px}
+.name-editor footer{border-top:1px solid var(--line);padding-top:16px;justify-content:flex-end}
+.name-editor footer small{margin-right:auto;color:var(--muted);font-size:12px}
+.studio .ba .name-offer{display:inline-flex;gap:6px;align-items:center;font-size:13px}
+
+.studio .ba .name-source{max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:0;font-size:13px}
+
+
+.name-line[data-active=true]{box-shadow:inset 3px 0 var(--teal)}
+.name-line small{line-height:1.4}
+.name-line[data-active=true] span{font-weight:550}
+.name-line[data-active=true] small{font-weight:400}
+
+.studio .ba .name-id-input{display:flex;gap:4px;align-items:center}
+.studio .ba .name-id-input input{min-width:0;flex:1;width:100%}
+.studio .ba .single-suggestion{font-size:13px;padding:4px}
+
+.name-tabs{max-width:100%;flex-wrap:wrap}
+.name-tabs button small{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:9px;font-size:11px;line-height:15px;font-variant-numeric:tabular-nums;color:var(--teal);background:#e8f1ff}
+.name-tools .name-preview{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted);flex:1;min-width:110px}

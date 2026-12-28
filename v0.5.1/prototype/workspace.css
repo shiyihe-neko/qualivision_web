@@ -1,0 +1,61 @@
+.ws-subhead,.ws-compose,.ws-span,.ws-span label,.ws-note-list>div,.ws-interview{display:flex;align-items:center;gap:8px;min-width:0}
+.ws-subhead{font-size:13px;min-height:26px;flex-wrap:wrap}
+.ws-subhead strong{font-weight:600}
+.ws-subhead small,.ws-span label,.ws-single-result small{color:var(--muted);font-size:12px}
+.ws-subhead>:last-child{margin-left:auto}
+.ws-subhead strong:last-child{margin-left:0}
+.outcome-strip .result-row{margin-top:7px;gap:12px}
+.outcome-strip .result-row p{font-size:12px;color:#475e69;flex-basis:100%;margin:0}
+.outcome-strip .qv-text-button{max-width:42%;overflow-wrap:anywhere;white-space:normal}
+.ws-single-result{min-width:0;margin:4px 0}
+.ws-single-result small{display:block;padding:3px 0}
+.ws-notes{border-top:1px solid var(--line);padding:10px 15px 12px;background:white}
+.ws-compose{margin-top:6px}
+.ws-compose textarea,.ws-note-list textarea,.ws-span input{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px 10px;outline:none;background:white;resize:vertical;min-width:0;flex:1;field-sizing:content;max-height:150px;font-size:13px}
+.ws-compose textarea:focus,.ws-note-list textarea:focus{outline:1px solid var(--teal)}
+.ws-span{flex-wrap:wrap;padding-top:6px}
+.ws-span input{padding:4px 6px;max-width:92px}
+.ws-clock{color:var(--teal);background:var(--soft);border-radius:5px;padding:5px 7px;font:12px ui-monospace,monospace;white-space:nowrap}
+.ws-note-list{max-height:200px;overflow:auto}
+.ws-note-list>div{border-top:1px solid #ecf0f1;margin-top:7px;padding-top:6px}
+.ws-note-list textarea{border-color:transparent}
+.ws-interview{padding:9px 12px;flex-wrap:wrap}
+.ws-interview select{flex:1;width:40%}
+.ws-interview label{font-size:13px}
+.ws-text-compose{padding:10px 12px}
+.ws-text-compose select{width:100%}
+.ws-text-compose blockquote,.qv-material-notes blockquote{overflow-wrap:anywhere;max-height:120px;overflow:auto}
+.ws-replace{margin-left:auto;align-self:center;margin-right:8px;font-size:12px}
+.studio .qv-recording-source label{opacity:1;cursor:pointer}
+.studio .qv-research-right>section{flex-shrink:0}
+.studio .qv-material-notes .ws-compose textarea{min-height:38px;margin:0}
+.studio .qv-material-notes .ws-text-compose{padding:0}
+.studio .ws-below .qv-cue-list{max-height:235px}
+.studio .qv-material-notes .ws-subhead button{margin-left:auto}
+.studio .qv-reference-title>strong,.ws-below strong,.qv-transcript-caption span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.studio .qv-research-main>.static-case{width:100%;padding:14px}
+@media(max-width:550px){.ws-compose{flex-wrap:wrap}.ws-compose textarea{min-width:110px}.ws-span{gap:6px}.ws-interview select{flex-basis:120px}}
+
+.studio .qv-research-right>.ws-notes{order:-1}
+.studio .qv-research-right>.ws-notes textarea{min-height:36px;height:auto;field-sizing:content}
+.studio .qv-research-right>.ws-notes .ws-subhead{min-height:20px}
+.studio .qv-research-right>.ws-notes .ws-note-list:empty{display:none}
+.studio .qv-research-right>.ws-notes .ws-note-list{max-height:125px}
+.studio .qv-task-recording .qv-recording-source label{opacity:.9}
+.studio .qv-research-right .qv-material-notes .qv-icon-button{min-width:28px}
+.studio .qv-code-detail .qv-related-evidence button:disabled{opacity:1;cursor:default}
+.studio .qv-research-layout .qv-panel .ws-compose textarea{field-sizing:content}
+
+.studio .ws-recode{max-width:100%;field-sizing:content;min-width:60px;height:27px;padding:2px 4px;font-size:12px;font-weight:600;border:1px solid transparent;background-color:transparent;color:inherit}
+.studio .ws-recode:hover,.studio .ws-recode:focus{border-color:var(--line)}
+.studio .ws-code-actions{margin-left:auto;display:flex;gap:12px;flex-wrap:wrap}
+.studio .ws-code-actions .qv-text-button{display:flex;gap:4px;align-items:center}
+.studio .qv-scope-coding .qv-panel-heading{gap:14px;flex-wrap:wrap}
+.studio .ws-interview-name{max-width:42%;overflow-wrap:anywhere;font-size:13px;font-weight:500}
+.studio .qv-evidence-labels>span{min-width:0;max-width:100%}
+
+.studio .qv-draft-warning,.studio .qv-save-error{color:#984000;font-size:12px;font-weight:500}
+@media(max-width:720px){
+  .studio .app-header:has(.qv-save-error,.qv-draft-warning){flex-wrap:wrap;height:auto;padding-block:8px}
+  .studio .app-header :is(.qv-save-error,.qv-draft-warning){order:10;width:100%}
+}

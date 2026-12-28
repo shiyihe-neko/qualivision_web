@@ -1,0 +1,3 @@
+Audio-only participant
+
+This synthetic audio is a tone fixture, not a spoken interview. Use it to test audio-only playback and coding.

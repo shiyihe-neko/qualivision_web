@@ -1,0 +1,15 @@
+.studio .qv-help {
+  display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;
+  width:19px;height:19px;margin:-2px 0 -2px 3px;color:#667e87;cursor:help;
+  border-radius:50%;flex:none;line-height:1;
+}
+.studio .qv-help:hover,.studio .qv-help:focus-visible,.studio .qv-help[aria-expanded=true] {
+  color:#00695d;background:#dbf2ee;outline:2px solid #dbf2ee;
+}
+.qv-help-tip {
+  position:fixed;z-index:10000;pointer-events:none;
+  width:max-content;max-width:min(345px,calc(100vw - 20px));
+  padding:10px 13px;background:#19353b;color:white;border-radius:8px;
+  box-shadow:0 5px 20px #142d3630;font:400 13px/1.55 system-ui,sans-serif;
+  overflow-wrap:anywhere;white-space:pre-line;text-align:left;
+}

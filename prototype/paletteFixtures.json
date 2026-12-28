@@ -1,0 +1,362 @@
+[
+  {
+    "key": "P01-Freestyle",
+    "task": "Freestyle",
+    "colors": [
+      "#243762",
+      "#3569BA",
+      "#38A1BB",
+      "#71C6B8",
+      "#F6C572",
+      "#F17D5D"
+    ],
+    "duration": 20,
+    "revert": true,
+    "person": 0
+  },
+  {
+    "key": "P02-Freestyle",
+    "task": "Freestyle",
+    "colors": [
+      "#5A3456",
+      "#A74858",
+      "#EA7666",
+      "#F4AB70",
+      "#E7C996",
+      "#699C94"
+    ],
+    "duration": 27,
+    "revert": false,
+    "person": 1
+  },
+  {
+    "key": "P03-Freestyle",
+    "task": "Freestyle",
+    "colors": [
+      "#483E81",
+      "#7965C0",
+      "#A28BDC",
+      "#E499B6",
+      "#EF735C",
+      "#FBC378"
+    ],
+    "duration": 21,
+    "revert": true,
+    "person": 2
+  },
+  {
+    "key": "P04-Freestyle",
+    "task": "Freestyle",
+    "colors": [
+      "#153B44",
+      "#166B69",
+      "#51A58B",
+      "#A2CB87",
+      "#E5CD70",
+      "#DC8153"
+    ],
+    "duration": 28,
+    "revert": false,
+    "person": 3
+  },
+  {
+    "key": "P05-Freestyle",
+    "task": "Freestyle",
+    "colors": [
+      "#761F45",
+      "#AE3569",
+      "#DE6179",
+      "#F5AA93",
+      "#7199AB",
+      "#394E71"
+    ],
+    "duration": 22,
+    "revert": true,
+    "person": 4
+  },
+  {
+    "key": "P06-Freestyle",
+    "task": "Freestyle",
+    "colors": [
+      "#2C3444",
+      "#40688B",
+      "#8BA9C1",
+      "#F2CF83",
+      "#DF855F",
+      "#A34842"
+    ],
+    "duration": 29,
+    "revert": false,
+    "person": 5
+  },
+  {
+    "key": "P07-Freestyle",
+    "task": "Freestyle",
+    "colors": [
+      "#154D5C",
+      "#2E7989",
+      "#68ABB3",
+      "#A4C9B2",
+      "#D9CC93",
+      "#C48349"
+    ],
+    "duration": 23,
+    "revert": true,
+    "person": 6
+  },
+  {
+    "key": "P08-Freestyle",
+    "task": "Freestyle",
+    "colors": [
+      "#282453",
+      "#514483",
+      "#8464A2",
+      "#BE86AC",
+      "#EEAC9C",
+      "#F6D48C"
+    ],
+    "duration": 30,
+    "revert": false,
+    "person": 7
+  },
+  {
+    "key": "P01-Contrast",
+    "task": "Contrast",
+    "colors": [
+      "#102E35",
+      "#115351",
+      "#3F806C",
+      "#7E9E69",
+      "#B29F57",
+      "#AB6440"
+    ],
+    "duration": 25,
+    "revert": false,
+    "person": 0
+  },
+  {
+    "key": "P02-Contrast",
+    "task": "Contrast",
+    "colors": [
+      "#5C1835",
+      "#872951",
+      "#AD4B5E",
+      "#BF8472",
+      "#587785",
+      "#2C3C58"
+    ],
+    "duration": 32,
+    "revert": true,
+    "person": 1
+  },
+  {
+    "key": "P03-Contrast",
+    "task": "Contrast",
+    "colors": [
+      "#222835",
+      "#31516C",
+      "#6C8396",
+      "#BCA166",
+      "#AD674A",
+      "#7F3833"
+    ],
+    "duration": 26,
+    "revert": false,
+    "person": 2
+  },
+  {
+    "key": "P04-Contrast",
+    "task": "Contrast",
+    "colors": [
+      "#103C47",
+      "#235E6A",
+      "#51858B",
+      "#7F9C8A",
+      "#A99F72",
+      "#986638"
+    ],
+    "duration": 20,
+    "revert": true,
+    "person": 3
+  },
+  {
+    "key": "P05-Contrast",
+    "task": "Contrast",
+    "colors": [
+      "#1F1C40",
+      "#3F3566",
+      "#664E7E",
+      "#946886",
+      "#B98679",
+      "#BFA56D"
+    ],
+    "duration": 27,
+    "revert": false,
+    "person": 4
+  },
+  {
+    "key": "P06-Contrast",
+    "task": "Contrast",
+    "colors": [
+      "#1C2A4C",
+      "#295191",
+      "#2B7D91",
+      "#589A8F",
+      "#BF9958",
+      "#BB6148"
+    ],
+    "duration": 21,
+    "revert": true,
+    "person": 5
+  },
+  {
+    "key": "P07-Contrast",
+    "task": "Contrast",
+    "colors": [
+      "#462843",
+      "#823844",
+      "#B65C4F",
+      "#BE8557",
+      "#B49C75",
+      "#517973"
+    ],
+    "duration": 28,
+    "revert": false,
+    "person": 6
+  },
+  {
+    "key": "P08-Contrast",
+    "task": "Contrast",
+    "colors": [
+      "#383064",
+      "#5E4E95",
+      "#7E6CAB",
+      "#B1778D",
+      "#BA5947",
+      "#C3985D"
+    ],
+    "duration": 22,
+    "revert": true,
+    "person": 7
+  },
+  {
+    "key": "P01-Theme",
+    "task": "Theme",
+    "colors": [
+      "#C48349",
+      "#D9CC93",
+      "#A4C9B2",
+      "#68ABB3",
+      "#2E7989",
+      "#154D5C"
+    ],
+    "duration": 30,
+    "revert": true,
+    "person": 0
+  },
+  {
+    "key": "P02-Theme",
+    "task": "Theme",
+    "colors": [
+      "#F6D48C",
+      "#EEAC9C",
+      "#BE86AC",
+      "#8464A2",
+      "#514483",
+      "#282453"
+    ],
+    "duration": 24,
+    "revert": false,
+    "person": 1
+  },
+  {
+    "key": "P03-Theme",
+    "task": "Theme",
+    "colors": [
+      "#F17D5D",
+      "#F6C572",
+      "#71C6B8",
+      "#38A1BB",
+      "#3569BA",
+      "#243762"
+    ],
+    "duration": 31,
+    "revert": true,
+    "person": 2
+  },
+  {
+    "key": "P04-Theme",
+    "task": "Theme",
+    "colors": [
+      "#699C94",
+      "#E7C996",
+      "#F4AB70",
+      "#EA7666",
+      "#A74858",
+      "#5A3456"
+    ],
+    "duration": 25,
+    "revert": false,
+    "person": 3
+  },
+  {
+    "key": "P05-Theme",
+    "task": "Theme",
+    "colors": [
+      "#FBC378",
+      "#EF735C",
+      "#E499B6",
+      "#A28BDC",
+      "#7965C0",
+      "#483E81"
+    ],
+    "duration": 32,
+    "revert": true,
+    "person": 4
+  },
+  {
+    "key": "P06-Theme",
+    "task": "Theme",
+    "colors": [
+      "#DC8153",
+      "#E5CD70",
+      "#A2CB87",
+      "#51A58B",
+      "#166B69",
+      "#153B44"
+    ],
+    "duration": 26,
+    "revert": false,
+    "person": 5
+  },
+  {
+    "key": "P07-Theme",
+    "task": "Theme",
+    "colors": [
+      "#394E71",
+      "#7199AB",
+      "#F5AA93",
+      "#DE6179",
+      "#AE3569",
+      "#761F45"
+    ],
+    "duration": 20,
+    "revert": true,
+    "person": 6
+  },
+  {
+    "key": "P08-Theme",
+    "task": "Theme",
+    "colors": [
+      "#A34842",
+      "#DF855F",
+      "#F2CF83",
+      "#8BA9C1",
+      "#40688B",
+      "#2C3444"
+    ],
+    "duration": 27,
+    "revert": false,
+    "person": 7
+  }
+]

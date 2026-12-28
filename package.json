@@ -1,20 +1,32 @@
-
 {
   "name": "qualivision-web",
   "private": true,
-  "version": "1.0.0",
+  "version": "0.7.69",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "build:pages": "tsc && node scripts/build-pages.mjs",
+    "preview": "vite preview",
+    "test": "node scripts/test-domain.mjs",
+    "samples:generate": "node scripts/generate-samples.mjs",
+    "ai:mock": "node scripts/mock-adapter.mjs"
   },
   "dependencies": {
     "@google/genai": "latest",
+    "alasql": "^4.22.0",
+    "docx": "^9.5.1",
+    "html2canvas": "^1.4.1",
+    "jstat": "^1.9.6",
+    "jszip": "^3.10.2",
     "lucide-react": "latest",
+    "mediabunny": "^1.66.8",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "recharts": "^2.12.7"
+    "recharts": "^2.12.7",
+    "vega": "^5.33.1",
+    "vega-embed": "^6.29.0",
+    "vega-lite": "^5.23.0"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",

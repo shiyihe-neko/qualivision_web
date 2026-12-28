@@ -1,0 +1,72 @@
+/* Common controls and panel surfaces use the Workspace palette. */
+.qv-app.studio .qv-panel,.qv-app.studio :is(.trial-matrix,.pt-panel,.qa-card,.submission:not(.selected)){
+  background:white;border:1px solid var(--line);border-radius:15px;
+  box-shadow:0 1px 2px #15182806,0 3px 10px #15182804
+}
+.qv-app.studio .qv-panel-heading{min-height:44px;padding:7px 14px;border-color:var(--separator)}
+.qv-app.studio .qv-panel-heading :is(h2,h3){font-size:15px;letter-spacing:-.02em}
+.qv-app.studio .qv-button{border-radius:9px;min-height:33px;font-size:13px;font-weight:500;box-shadow:0 1px 2px #00000008}
+.qv-app.studio .qv-button.qv-primary{background:var(--teal);border-color:var(--teal);color:white}
+.qv-app.studio .qv-button.qv-primary:hover:not(:disabled){background:#004fa3}
+.qv-app.studio .qv-text-button{font-weight:500}
+.qv-app.studio .qv-modal{border-radius:16px;border-color:var(--line)}
+.qv-app.studio .switcher{display:inline-flex;max-width:100%;gap:2px;padding:3px;border:none;border-radius:10px;background:var(--control)}
+.qv-app.studio .switcher button{min-height:28px;border:0;background:transparent;border-radius:7px;color:var(--muted);font-size:13px;font-weight:500;padding:4px 12px}
+.qv-app.studio .switcher button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #0002}
+.qv-app.studio :is(.pf,.qa,.compare-tools,.qv-modal,.qv-code-detail) select:not([multiple]):not(.qv-participant-context select):not(:has(+svg)){
+  appearance:none;border-color:var(--line);border-radius:8px;padding-right:30px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23636874' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 9px center
+}
+.qv-app.studio :is(.pf,.qa,.qv-modal) th{background:var(--surface);color:var(--muted);font-weight:500;text-transform:none;letter-spacing:normal}
+.qv-app.studio .compare-head h1{font-size:18px;letter-spacing:-.03em}
+.qv-app.studio .qv-code-detail-header h2{color:var(--ink);font-size:18px;font-weight:600}
+.qv-app.studio :is(.pt-tabs,.qa-tabs,.qv-code-detail .se-tabs) button[aria-pressed=true]{color:var(--teal);border-color:var(--teal)}
+.qv-app.studio .pf .pt-panel{overflow:hidden}
+.studio .pf{font-size:13px;color:var(--ink)}
+.studio .pf :is(.pf-tools,.pf-bar,.pf-bulk,.pf-columns>.qv-panel>header){display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.studio .pf-tools{margin-bottom:14px}
+.studio .pf .spacer{flex:1}
+.studio .pf-columns{display:grid;grid-template-columns:minmax(248px,26%) minmax(0,1fr);align-items:start;gap:14px}
+.studio .pf-columns>.qv-panel{min-width:0;overflow:hidden}
+.studio .pf-columns>.qv-panel>header,.studio .pf-bar{min-height:44px;padding:6px 14px;border-bottom:1px solid var(--separator)}
+.studio .pf-columns h2{font-size:15px;letter-spacing:-.02em;line-height:1.35;font-weight:600;margin:0;max-width:100%;overflow-wrap:anywhere}
+.studio .pf-count{padding:3px 6px;background:var(--control);color:var(--muted);border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums}
+.studio .pf .qv-tag-intersection{margin:0;min-width:0}
+.studio .pf-people .qv-tag-intersection[open]{width:100%;padding:6px 0}
+.studio .pf-search{display:flex;align-items:center;gap:8px;background:var(--control);padding:0 10px;min-height:33px;border-radius:9px;color:var(--muted)}
+.studio .pf-people .pf-search{margin:12px}
+.studio .pf-search input{background:none;border:0;padding:5px 0;box-shadow:none;font-size:13px;color:var(--ink);width:100%;min-width:0;outline:none}
+.studio .pf-search:focus-within{outline:2px solid var(--teal)}
+.studio .pf-bulk{justify-content:space-between;padding:4px 12px 10px}
+.studio .pf-rows{max-height:calc(100dvh - 340px);min-height:0;overflow:auto;overscroll-behavior:contain}
+.studio .pf-person,.studio .pf-row{display:grid;align-items:center;gap:10px;padding:8px 14px}
+.studio .pf-person{grid-template-columns:auto minmax(0,1fr) auto;padding-block:3px}
+.studio .pf-person>button[aria-pressed]{border:0;background:none;text-align:left;padding:7px 0;min-width:0;color:inherit}
+.studio .pf-columns input[type=checkbox]{margin:0;width:14px;height:14px}
+.studio .pf-person:hover,.studio .pf-row:hover{background:var(--surface)}
+.studio .pf-person[data-active=true]{background:var(--soft);color:var(--teal)}
+.studio .pf-columns :is(small,.pf-row>span){font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.studio .pf-columns small{display:block;margin-top:3px;line-height:1.35}
+.studio .pf-columns strong{font-size:13px;line-height:1.4;font-weight:500;overflow-wrap:anywhere}
+.studio .pf-detail .qv-contextbar{padding:14px 14px 4px;margin:0}
+.studio .pf-detail .pf-bar strong{font-weight:600;font-size:14px}
+.studio .pf-row{grid-template-columns:20px minmax(0,1fr) minmax(84px,16%) minmax(80px,20%) 28px 28px;min-height:52px}
+.studio .pf-row+ .pf-row{border-top:1px solid var(--separator)}
+.studio .pf-row>svg{color:var(--muted)}
+.studio .pf .trial-matrix{overflow:hidden}
+.studio .pf .trial-matrix .ba-bar{padding:10px 14px;margin:0}
+@media(max-height:550px){.studio .pf-rows{max-height:280px}}
+@media(max-width:860px){
+ .studio .pf-columns{grid-template-columns:minmax(0,1fr)}
+ .studio .pf-people .pf-rows{max-height:160px}
+ .studio .pf-detail .pf-rows{max-height:none}
+}
+@media(max-width:600px){
+ .studio .pf-row{grid-template-columns:18px minmax(0,1fr) auto auto;gap:5px 9px}
+ .studio .pf-row>span{grid-column:2}
+ .studio .pf-row>button{grid-row:1}
+ .studio .pf-row>button:first-of-type{grid-column:3}
+ .studio .pf-row>button:last-child{grid-column:4}
+ .studio .pf .switcher button{padding-inline:7px}
+}
