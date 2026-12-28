@@ -7,7 +7,7 @@ import {transitions} from './analysisPatterns';
 export const units={total:'Total',participant:'Per participant',task:'Per task run',minute:'Per minute'};
 export type Unit=keyof typeof units;
 export type Settings={
-  unit:Unit; duration:boolean; frequency:'Bars'|'Heatmap'|'Box plot';
+  unit:Unit; duration:boolean; splitTypes?:boolean; frequency:'Bars'|'Heatmap'|'Box plot';
   share:'Pie'|'Sunburst'|'Stacked'; branch:string[]; directPie:boolean;
   transition:'Count'|'Probability'|'Flow'|'Difference'; left:string;right:string;
 };

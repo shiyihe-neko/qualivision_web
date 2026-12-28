@@ -33,7 +33,7 @@ export function GroupTrack({review,trim,row,track,start,end,recordings,tags,expa
   const duration=Math.max(.001,end-start);
   const marks=expanded?row.marks:row.marks.filter(m=>!m.choice?.rank);
   const count=row.marks.filter(m=>m.choice?.rank).length;
-  const showLive=!!track.live&&bookOf(track.live.code)===row.book;
+  const showLive=!!track.live&&row.codes.some(c=>c.id===track.live?.code.id);
   const action=(expanded?'Collapse':'Expand')+' alternatives for '+row.label;
   return <div className="track-line rel-track">
       <div className="track-name"><div className="tl-book-options">

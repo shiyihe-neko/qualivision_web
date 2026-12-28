@@ -1,3 +1,4 @@
+import StudioBrand from './StudioBrand';
 import {useIconHints} from './iconHints';
 import {participantTarget} from './workspaceSelection';
 import {resolveClipLink} from './evidenceLinks';
@@ -29,7 +30,7 @@ import './projectUI.css';
 import './chevrons.css';
 import Compare from './Compare';
 
-import { Columns2, PanelsTopLeft } from 'lucide-react';
+import { Columns2 } from 'lucide-react';
 
 import {Library,readLibrary,useLibrarySave,useHasDraft} from './libraryStorage';
 
@@ -150,8 +151,8 @@ function ProjectApp({initial}:{initial:Initial}){
   const openParticipant = (id: string) => { const observation = participantTarget(study.observations,id,study.observations.find(o=>o.id===observationId)); if (observation) openEvidence(observation.id); else {setObservationId('materials:'+id);setPage('workspace');} };
   return <ResearchProvider study={study} key={study.id}><div className="qv-app studio">
     <header className="app-header">
-      <div className="studio-brand"><span><PanelsTopLeft size={19}/></span>QualiVision</div>
-      <small className="version-label">v0.7.70</small>
+      <StudioBrand/>
+      <small className="version-label">v0.7.71</small>
       <div className="study-select"><select aria-label="Current study" value={study.id} onChange={async e=>{
         const active=e.target.value;
         if(!await canLeave())return;

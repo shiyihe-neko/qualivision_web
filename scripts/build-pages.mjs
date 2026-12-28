@@ -25,4 +25,4 @@ for(const path of ['favicon.svg','samples/room.mp4','samples/screen.mp4',...fixt
   await copyFile('public/'+path,outDir+'/'+path);
 }
 const html=await readFile(outDir+'/index.html','utf8');
-await writeFile(outDir+'/index.html',html.replace('href="/favicon.svg"','href="./favicon.svg"'));
+await writeFile(outDir+'/index.html',html.replace('href="/favicon.svg','href="./favicon.svg'));

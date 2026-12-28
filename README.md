@@ -13,7 +13,7 @@ npm run dev -- --host 127.0.0.1
 
 Open the printed address, normally `http://127.0.0.1:5173/`.
 
-- [v0.7.70](http://127.0.0.1:5173/) starts with a project name. Add one participant or import folders, then create codes as needed. Tasks, conditions, and repeat visits can coexist. No template, CSV, or preset codebook is required.
+- [v0.7.71](http://127.0.0.1:5173/) starts with a project name. Add one participant or import folders, then create codes as needed. Tasks, conditions, and repeat visits can coexist. No template, CSV, or preset codebook is required.
 - [v0.5.1](http://127.0.0.1:5173/v0.5.1/) retains the three project templates and the original project library. The archived implementation is under `v0.5.1/prototype/`. Both apps are built and served together. Older Color Study and assignment demo links open the archive.
 - The two versions use different local project libraries and AI settings. The same origin still provides the original media by file ID. To work with an old project in v0.6, use **Export JSON** in v0.5.1 and **Restore project backup** in v0.6. Changes stay in that version. A v0.6 backup with an empty codebook or no template cannot be opened in v0.5.1.
 - `/legacy`: the original workspace. Its saved data uses a separate storage key.

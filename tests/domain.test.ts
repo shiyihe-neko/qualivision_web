@@ -4056,6 +4056,38 @@ test('first and additional recordings use one session and are visible in partici
   assert.ok(isStudy(removed));
 });
 
+test('By type preserves every mark, codebook order and unused codes without empty lanes',()=>{
+  const s=createSample('tasks');
+  const point=s.codes.find(c=>c.kind==='point')!;
+  s.codes=[point,{...point,id:'other-point',book:'Second'},...s.codes.filter(c=>c!==point)];
+  const before=JSON.stringify(s);
+  const combined=workspaceRows(s,'',s.evidence,'stream');
+  const split=workspaceRows(s,'',s.evidence,'type');
+  assert.deepEqual(split.map(r=>[r.book,r.label]),[['Main','Time ranges'],['Main','Single points'],['Second','Single points']]);
+  assert.equal(new Set(split.map(r=>r.key)).size,3);
+  assert.equal(split[2].marks.length,0);
+  assert.ok(split[0].marks.length&&split[1].marks.length);
+  assert.ok(split[0].marks.every(m=>m.clip.end!==undefined));
+  assert.ok(split[1].marks.every(m=>m.clip.end===undefined));
+  const ids=(rows:typeof split)=>rows.flatMap(r=>r.marks.map(m=>m.assignmentId)).sort();
+  assert.deepEqual(ids(split),ids(combined));
+  assert.deepEqual(workspaceRows(s,'Second',[],'type'),[split[2]]);
+  assert.equal(JSON.stringify(s),before);
+});
+
+test('Counts split into time ranges and single points without changing coverage',()=>{
+  const s=createSample('tasks');
+  const rows=observationRows(s,filters,'all','');
+  assert.equal(rows[0].range_count,2);
+  assert.equal(rows[0].event_count,3);
+  assert.equal(rows[0].duration_seconds,19);
+  for(const row of [...rows,...codeRuns(s,rows)]){
+    if(row.coding_included)assert.equal(row.mark_count,Number(row.range_count)+Number(row.event_count));
+    else assert.equal(row.range_count,null);
+  }
+  assert.deepEqual(measureOrigins(rows,s,['range_count']),measureOrigins(rows,s,['duration_seconds']));
+});
+
 test('By codebook combines legacy tracks without changing saved groups or losing alternatives',()=>{
   const s=threeReadings();
   const group=[...relations(s).values()][0];

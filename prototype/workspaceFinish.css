@@ -9,7 +9,6 @@
 .qv-app.studio :is(button,select,input,textarea){accent-color:var(--teal)}
 .qv-app.studio :is(input,textarea)::placeholder{color:#646872;opacity:1}
 .qv-app.studio .app-header{border:none;background:white;min-height:54px}
-.qv-app.studio .studio-brand span{border-radius:9px;background:#1d1d1f}
 .qv-app.studio .app-tabs{gap:6px;padding-block:4px 9px;align-items:center;border-bottom:1px solid #dedfe4}
 .qv-app.studio .app-tabs button{height:32px;padding:0 12px;gap:7px;border:none;border-radius:9px;font-size:13px;color:#454852;font-weight:500}
 .qv-app.studio .app-tabs button:hover{background:var(--control)}

@@ -62,15 +62,19 @@ export function colorChoices(codes:Code[],draft:Code){
   return results;
 }
 
-export type TimelineMode='stream'|'code'|'book';
+export const timelineLayouts={stream:'By codebook',type:'By type',code:'By code'} as const;
+export const typeLabels={interval:'Time ranges',point:'Single points'} as const;
+export type TimelineLayout=keyof typeof timelineLayouts;
+export const layoutKeys=Object.keys(timelineLayouts) as TimelineLayout[];
+export type TimelineMode=TimelineLayout|'book';
 export type Mark={choice?:{id:string;rank:number};assignmentId:string;clip:Evidence;code:Code;lane:number};
 export type Lane={source?:string;key:string;book:string;label:string;codes:Code[];marks:Mark[];height:number};
 export function timelineRows(study:Study,codes:Code[],clips:Evidence[],mode:TimelineMode,minimum=0,source?:(clip:Evidence)=>string){
   const rows=new Map<string,Lane>(),byCode=new Map<string,{code:Code;row:Lane}>();
   for(const code of codes){
     const book=bookOf(code);
-    const key=mode==='code'?code.id:book;
-    const label=mode==='code'?code.label:book;
+    const key=mode==='code'?code.id:mode==='type'?JSON.stringify([book,code.kind]):book;
+    const label=mode==='code'?code.label:mode==='type'?typeLabels[code.kind]:book;
     const row:Lane=rows.get(key)??{key,book,label,codes:[],marks:[],height:1};
     row.codes.push(code);rows.set(key,row);byCode.set(code.id,{code,row});
   }
@@ -79,7 +83,12 @@ export function timelineRows(study:Study,codes:Code[],clips:Evidence[],mode:Time
     const clip=selected.get(a.evidenceId),target=byCode.get(a.codeId);
     if(clip&&target)target.row.marks.push({assignmentId:a.id,clip,code:target.code,lane:0,choice:a.relation?.kind==='choice'?a.relation:undefined});
   }
-  const tracks=[...rows.values()].flatMap(row=>{
+  const ordered=[...rows.values()];
+  if(mode==='type'){
+    const order=new Map(booksOf(codes).map((book,i)=>[book,i]));
+    ordered.sort((a,b)=>order.get(a.book)!-order.get(b.book)! || Number(a.codes[0].kind==='point')-Number(b.codes[0].kind==='point'));
+  }
+  const tracks=ordered.flatMap(row=>{
     if(!source||!row.marks.length)return [row];
     const groups=new Map<string,Lane>();
     for(const mark of row.marks){
@@ -147,5 +156,5 @@ export function workspaceRows(study:Study,book:string,clips:Evidence[],mode:Time
   const marked=new Set(study.assignments.filter(a=>visibleClips.has(a.evidenceId)).map(a=>a.codeId));
   const codes=study.codes.filter(c=>(!book||bookOf(c)===book)&&(!scope||bookOf(c)===scope)&&!c.deletedAt&&!c.textOnly&&!c.archived&&(!c.synthesizedFrom||marked.has(c.id)));
   const ordered=booksOf(codes).flatMap(name=>codeHierarchy(codes.filter(c=>bookOf(c)===name)).ordered);
-  return timelineRows(study,ordered,clips,mode==='code'?'code':'book',minimum);
+  return timelineRows(study,ordered,clips,mode,minimum);
 }

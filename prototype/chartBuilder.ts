@@ -17,7 +17,7 @@ export const templates:{title:string;hint:string;config:Builder}[]=[
   {title:'Repeated trials',hint:'Track mean counts over trial numbers.',config:{...base,kind:'line',x:'trial',color:'task',aggregate:'mean'}}
 ];
 export const preset=(kind:Kind)=>templates.find(t=>t.config.kind===kind)!.config;
-export const codeMetrics=['mark_count','event_count','events_per_minute','duration_seconds','duration_percent'];
+export const codeMetrics=['mark_count','range_count','event_count','events_per_minute','duration_seconds','duration_percent'];
 export const dimensions=(condition:string):Record<string,string>=>({code:'Code',participant:'Participant',condition,task:'Task',group:'Participant group',trial:'Trial',execution_order:'Execution order'});
 export const byCode=(b:Builder)=>[b.x,b.color,b.kind==='heat'?b.row:''].includes('code');
 export function patchBuilder(b:Builder,change:Partial<Builder>){
@@ -59,7 +59,7 @@ export function codeRuns(study:Study,rows:Row[]){
       const items=[...clips.get(run.id)?.get(id)?.values()??[]];
       const points=items.filter(c=>c.end===undefined).length;
       const seconds=unionDuration(items.flatMap(c=>c.end===undefined?[]:[[Math.max(run.start,c.start),Math.min(run.end,c.end)]]));
-      return {...row,code,code_id:id,mark_count:items.length,event_count:points,events_per_minute:60*points/length,
+      return {...row,code,code_id:id,mark_count:items.length,range_count:items.length-points,event_count:points,events_per_minute:60*points/length,
         duration_seconds:seconds,duration_percent:100*seconds/length} as Row;
     });
   });

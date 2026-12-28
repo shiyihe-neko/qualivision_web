@@ -1,9 +1,10 @@
+import StudioBrand from './StudioBrand';
 import {upgradeCodebooks} from './codebookMigration';
 import {independentCodes} from './codeUsage';
 import {pages} from './site';
 import {createSample} from './samples';
 import React, {useState} from 'react';
-import {ArrowRight, ArrowUpFromLine, PanelsTopLeft, X} from 'lucide-react';
+import {ArrowRight, ArrowUpFromLine, X} from 'lucide-react';
 import {isStudy, Study, newStudy} from './model';
 import {upgradeMaterials} from './materials';
 import {migrateSampleToEnglish} from './sampleMigration';
@@ -36,8 +37,8 @@ export function ProjectStart({onCreate,unavailable}:{onCreate:Props['onCreate'];
   const [error,setError]=useState('');
   return <div className="qv-app studio">
     <header className="app-header">
-      <div className="studio-brand"><span><PanelsTopLeft size={19}/></span>QualiVision</div>
-      <small className="version-label">v0.7.70</small><div className="spacer"/>
+      <StudioBrand/>
+      <small className="version-label">v0.7.71</small><div className="spacer"/>
       {!pages&&<a className="qv-text-button" href="/v0.5.1/">Open v0.5.1 ↗</a>}
     </header>
     <main className="project-start">

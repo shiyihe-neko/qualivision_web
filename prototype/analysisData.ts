@@ -59,7 +59,7 @@ export function observationRows(study: Study, filters: Filters, codeId: string, 
       condition_label:o.conditionLabel||'Condition', condition: o.condition, task: o.task, trial: o.trial, execution_order:o.order??null, coding_reviewed: reviewed, started, coding_included:included, mark_count:included?evidence.length:null, completed_streams:status.done.join(', '), pending_streams:status.remaining.join(', '), observed_seconds: o.end>o.start ? o.end - o.start : null,
       workspace_seconds:o.end>o.start?kept:null,
       excluded_seconds:o.end>o.start?+(o.end-o.start-kept).toFixed(6):null,
-      event_count: included ? pointCount : null, events_per_minute: included ? pointCount / (o.end - o.start) * 60 : null,
+      range_count: included ? evidence.length - pointCount : null, event_count: included ? pointCount : null, events_per_minute: included ? pointCount / (o.end - o.start) * 60 : null,
       duration_seconds: included ? duration : null, duration_percent: included ? duration / (o.end - o.start) * 100 : null, ...fields };
   });
 }

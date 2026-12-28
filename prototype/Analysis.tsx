@@ -46,7 +46,7 @@ import { DataTable } from './Resources';
 import type { View } from 'vega';
 
 interface Props { inspect:(id:string)=>void; filterTags: string[]; setFilterTags: (tags: string[]) => void; study: Study; setStudy: React.Dispatch<React.SetStateAction<Study>>; openEvidence: (id: string, time?: number, recordingIds?: string[]) => void; notify: (s: string) => void }
-const metrics: Record<string, string> = { mark_count:"Coded clips & points", event_count: "Point-event count", events_per_minute: "Point events per minute", duration_seconds: "Coded coverage (seconds)", duration_percent: "Coded coverage (%)" };
+const metrics: Record<string, string> = { mark_count:"Total marks (ranges & points)", range_count:"Time range count", event_count: "Single point count", events_per_minute: "Single points per minute", duration_seconds: "Coded coverage (seconds)", duration_percent: "Coded coverage (%)" };
 const initialQuery=sqlTemplates['By participant'];
 export default function Analysis({ inspect,study, setStudy, openEvidence, notify, filterTags, setFilterTags }: Props) {
   const [preview,setPreview]=useState(true);
@@ -231,7 +231,7 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
   const personCount=new Set(plotted.map(r=>r.participant)).size;
   const chartNote=[personCount+' '+(personCount===1?'participant':'participants'),runCount+' '+(runCount===1?'run':'runs'),
     builder.color&&'Color by '+dimensions(conditionLabel)[builder.color],built.split&&'Split by '+dimension,group!=='overall'&&!built.split&&dimension+' is already shown in this chart.',
-    byCode(builder)&&(builder.y.startsWith('duration_')?'Coverage is merged within each code. Overlaps across codes count separately.':builder.y==='mark_count'?'Each direct code on a clip counts once, even across recordings.':'Only point events are counted.'),
+    byCode(builder)&&(builder.y.startsWith('duration_')?'Coverage is merged within each code. Overlaps across codes count separately.':builder.y==='mark_count'?'Each direct code on a clip counts once, even across recordings.':builder.y==='range_count'?'Only time ranges are counted.':'Only single points are counted.'),
     !byCode(builder)&&['bar','line','heat','box'].includes(builder.kind)&&'Each valid task run contributes one value.',
     builder.kind==='line'&&new Set(plotted.map(r=>r[builder.x])).size===1&&'Only one position has data. A line needs at least two.',
     builder.kind==='box'&&runCount===1&&'One run cannot show a distribution. Try code frequency.'].filter(Boolean).join(' · ');

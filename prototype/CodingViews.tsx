@@ -15,14 +15,14 @@ import {GroupTrack,AlternativeCount,CodingLane,LiveBar} from './GroupTrack';
 import './clipChoices.css';
 import './plans.css';
 import {comparisonMarks} from './clipChoices';
-import {storagePrefix} from './site';
+import {useView,useTimelineLayout} from './useView';
 import {ClipEditor} from './ClipEditor';
 import {codePath,sourceKey,displayClipRange} from './clipEditing';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ChevronRight,BookOpen,Undo2} from 'lucide-react';
 import {evidenceCSV} from './sourceEvidence';
 import {Study,Code,Evidence,Recording,Observation,clock,download} from './model';
-import {bookOf,workspaceRows} from './codeGroups';
+import {bookOf,workspaceRows,layoutKeys,timelineLayouts,type TimelineLayout} from './codeGroups';
 import {evidenceBooks,evidenceQuery,evidenceSummary} from './evidenceSearch';
 import {textFileLabel} from './recordingEvidence';
 import './evidenceList.css';
@@ -34,14 +34,6 @@ import './codingViews.css';
 import type {RecordItem} from './sourceEvidence';
 import type {RenderMatch} from './EvidenceMatch';
 
-function useView<T extends string>(id:string,section:string,choices:readonly T[]){
-  const key=storagePrefix+'qv-view:'+id+':'+section;
-  const [view,setView]=useState<T>(()=>{
-    try{const saved=localStorage.getItem(key) as T;if(choices.includes(saved))return saved}catch{}
-    return choices[0];
-  });
-  return [view,(v:T)=>{setView(v);try{localStorage.setItem(key,v)}catch{}}] as const;
-}
 type Shared={study:Study;codes:Code[];clips:Evidence[]};
 type TimelineProps=Omit<Shared,'codes'> & {focused:boolean;cuts:{start:number;end:number}[];panels:Panels;book:string;recordings:Recording[];commit:(next:Study)=>void;undo?:()=>void;selectMark:(t:number,id:string)=>void;clearMark:(id:string)=>void;start:number;end:number;time:number;seek:(t:number)=>void;children:React.ReactNode;
   transcriptRows:RecordItem[];openText:(row:RecordItem,t:number)=>void;pause:()=>void;notify:(s:string)=>void;
@@ -52,7 +44,7 @@ function BookTitle({name}:{name:string}){
 }
 
 export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openText,pause,notify,study,book,clips,start:begin,end:limit,time,seek,children,recordings,commit,undo,selectMark,clearMark,action,review,controls,toolsOpen,setup}:TimelineProps){
-  const [mode,setMode]=useView(study.id,'timeline-layout',['stream','code'] as const);
+  const [mode,setMode]=useTimelineLayout(study.id);
   const [collapsed,setCollapsed]=useState<Set<string>>(new Set());
   const [selected,setSelected]=useState('');
   const [editing,setEditing]=useState(false);
@@ -110,7 +102,7 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
       primary.set(a.relation.id,names.get(a.codeId)??'');
     return primary;
   },[study.assignments,study.codes]);
-  const rows=useMemo(()=>workspaceRows(display,book,clips,mode==='stream'?'book':'code'),[display,clips,mode,book]);
+  const rows=useMemo(()=>workspaceRows(display,book,clips,mode),[display,clips,mode,book]);
   const hasTracks=rows.length>0||quotes.length>0;
   useEffect(()=>{
     if(!ruler.current)return;
@@ -158,9 +150,9 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
     if(id===selected){clear();return}
     // The brush is a playback boundary. Inspecting a clip never moves it.
     selectMark(seekInRange(t,selection),id);
-    const mark=marks.find(m=>m.assignmentId===id);
-    if(mark?.choice?.rank&&collapsed.has(bookOf(mark.code)))setCollapsed(prev=>{
-      const next=new Set(prev);next.delete(bookOf(mark.code));return next;
+    const row=rows.find(r=>r.marks.some(m=>m.assignmentId===id&&m.choice?.rank));
+    if(row&&collapsed.has(row.key))setCollapsed(prev=>{
+      const next=new Set(prev);next.delete(row.key);return next;
     });
     setSelected(id);
   };
@@ -171,8 +163,8 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
   async function removeSelection(){
     if(selection&&!live&&!editing&&!range.removeProblem&&await range.remove())clear();
   }
-  const viewPicker=rows.length>0&&<select aria-label="Timeline view" value={mode} onChange={e=>setMode(e.target.value as 'code'|'stream')}>
-        <option value="stream">By codebook</option><option value="code">By code</option>
+  const viewPicker=rows.length>0&&<select aria-label="Timeline view" title="By type separates time ranges and single points within each codebook" value={mode} onChange={e=>setMode(e.target.value as TimelineLayout)}>
+        {layoutKeys.map(k=><option key={k} value={k}>{timelineLayouts[k]}</option>)}
       </select>;
   const ticks=[0,1,2,3,4].map(i=><span key={i}>{clock(start+duration*i/4)}</span>);
   const cutBands=cuts.filter(c=>c.start<end&&c.end>start).map(c=><i key={c.start} className="ws-cut-band"
@@ -222,7 +214,7 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
         onChange={e=>pan(Number(e.target.value)+duration/2)}/></label>
       {(time<start||time>end)&&<button className="qv-text-button" onClick={()=>pan(time)}>Go to playhead</button>}
     </div>}
-    <div ref={tracks} className={'track-body tl-'+mode+(hasTracks?'':' tl-empty')+(solo?' tl-solo':'')} key={JSON.stringify([mode,book])} aria-label="Code tracks">
+    <div ref={tracks} className={'track-body tl-'+(mode==='type'?'stream tl-type':mode)+(hasTracks?'':' tl-empty')+(solo?' tl-solo':'')} key={JSON.stringify([mode,book])} aria-label="Code tracks">
       {solo&&<div className="tl-solo-codes"><BookTitle name={rows[0].book}/><TimelineCodes codes={rows[0].codes} all={study.codes} action={action}/></div>}
       {!focused?hasTracks&&<div className="track-line tl-quick-scale">
         <span/>
@@ -273,18 +265,18 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
         </div>
       </div>}
       {rows.map((row,i)=><div key={row.key} className="track-group">
-        {mode==='stream'?<>
-          <GroupTrack review={toolsOpen&&review(row.book)} {...{trim,row,recordings,track,selected,start,end,tags,width,select,highlighted,primaryLabels}} hover={setHover} expanded={!collapsed.has(row.key)}
+        {mode!=='stream'&&(!i||rows[i-1].book!==row.book)&&<div className="cr-lane-title"><BookTitle name={row.book}/>{toolsOpen&&review(row.book)}</div>}
+        {mode!=='code'?<>
+          <GroupTrack review={mode==='stream'&&toolsOpen&&review(row.book)} {...{trim,row,recordings,track,selected,start,end,tags,width,select,highlighted,primaryLabels}} hover={setHover} expanded={!collapsed.has(row.key)}
             toggle={()=>{
-              if(active?.choice?.rank&&bookOf(active.code)===row.book)clear();
+              if(active?.choice?.rank&&row.marks.includes(active))clear();
               setCollapsed(prev=>{const next=new Set(prev);if(!next.delete(row.key))next.add(row.key);return next});
             }}/>
           {!solo&&<div className="track-line tl-actions">
-            <BookTitle name={row.book}/>
+            {mode==='type'?<strong className="tl-kind">{row.label}</strong>:<BookTitle name={row.book}/>}
             <TimelineCodes codes={row.codes} all={study.codes} action={action}/>
           </div>}
         </>:<>
-          {(!i||rows[i-1].book!==row.book)&&<div className="cr-lane-title"><BookTitle name={row.book}/>{toolsOpen&&review(row.book)}</div>}
           <div className="track-line">
             <div className="tl-code-label">
               <CodeButton code={row.codes[0]} action={action} all={study.codes}/>

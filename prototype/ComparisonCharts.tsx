@@ -8,7 +8,7 @@ import {type Code,type Row,type Study,download,toCsv} from './model';
 import {entries,type Entry} from './clipRelations';
 import {codedIds,recordingNames} from './recordingEvidence';
 import {clipRange} from './clipEditing';
-import {streamKey} from './codeGroups';
+import {streamKey,typeLabels} from './codeGroups';
 import {describe,codeSeries,transitions} from './analysisPatterns';
 import {cell,distribution,divisor,focusBranches,hierarchy,sections,runContext,units,weight,type Section,type Settings,type AnalysisScope,type Tree,type Unit} from './comparison';
 
@@ -73,6 +73,12 @@ function Frequency(p:View){
   const {config:c,update,groups,show}=p,d=c.duration,grouped=p.by!=='overall';
   const intervalIds=new Set(groups.flatMap(g=>g.marks.flatMap(m=>m.clip.end===undefined?[]:[m.code.id])));
   const codes=d?p.codes.filter(code=>intervalIds.has(code.id)):p.codes;
+  const mixed=!d&&codes.some(c=>c.kind!==codes[0].kind);
+  const split=mixed&&!!c.splitTypes;
+  const columns=codes.map((code,index)=>({code,index}));
+  const panels=split?(['interval','point'] as const).map(kind=>({
+    label:typeLabels[kind],items:columns.filter(({code})=>code.kind===kind)
+  })):[{label:'',items:columns}];
   const style=!d&&c.frequency==='Box plot'||!grouped&&c.frequency==='Heatmap'?'Bars':c.frequency;
   const box=style==='Box plot',heat=style==='Heatmap';
   const rows=groups.map(g=>{
@@ -91,7 +97,7 @@ function Frequency(p:View){
   const stats=describe(codeSeries(entries(p.study)).flatMap(x=>x.durations));
   const count=rows.reduce((n,r)=>n+r.cells.reduce((m,x)=>m+x.ms.length,0),0);
   const csv=rows.flatMap(({g,cells})=>cells.map(x=>({group:g.label,participants:g.people,tasks:g.rows.length,minutes:g.minutes,
-    codebook:streamKey(x.code),code:x.code.label,marks:x.ms.length,measure:box?'Interval length (s)':d?'Duration (s)':'Count',unit:box?'Seconds':units[c.unit],value:box?x.q?.median??null:x.v,...x.q})));
+    codebook:streamKey(x.code),code:x.code.label,code_type:typeLabels[x.code.kind],marks:x.ms.length,measure:box?'Interval length (s)':d?'Duration (s)':'Count',unit:box?'Seconds':units[c.unit],value:box?x.q?.median??null:x.v,...x.q})));
   function inspect(g:Section,x:typeof rows[number]['cells'][number]){
     show({title:g.label+' · '+x.code.label,items:x.ms.filter(m=>!d||m.clip.end!==undefined).map(m=>[m])});
   }
@@ -99,13 +105,16 @@ function Frequency(p:View){
     <div className="qa-line"><strong>{box?'Clip length distribution':d?'Duration by code':'Frequency by code'}</strong>
       <span>{grouped?groups.length+(groups.length===1?' group':' groups'):count+(count===1?' mark · ':' marks · ')+sample(groups[0])} · {box?'Seconds':units[c.unit]}</span>
       <Switch values={['Count','Duration']} value={d?'Duration':'Count'} on={v=>update({duration:v==='Duration',frequency:v==='Count'&&box?'Bars':style})}/>
+      {mixed&&<Switch values={['Combined','By type']} value={split?'By type':'Combined'} on={v=>update({splitTypes:v==='By type'})}/>}
       {!box&&<select className="qx-control" aria-label="Frequency unit" value={c.unit} onChange={e=>update({unit:e.target.value as Unit})}>{Object.entries(units).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>}
       {(grouped||d)&&<select className="qx-control" aria-label="Frequency chart" value={style} onChange={e=>update({frequency:e.target.value as Settings['frequency']})}><option>Bars</option>{grouped&&<option>Heatmap</option>}{d&&<option>Box plot</option>}</select>}
-      {!!codes.length&&<AddFigure origins={()=>markOrigins(p.study,rows.flatMap(r=>r.cells.flatMap(x=>x.ms.filter(m=>!d||m.clip.end!==undefined))))} title={(box?'Clip length':d?'Duration':'Frequency')+' by code · '+style} rows={csv} restricted={grouped} note={box?'Median and quartiles in seconds.':(d?'Interval seconds':'Direct marks')+' · '+units[c.unit]}/>}
+      {!!codes.length&&<AddFigure origins={()=>markOrigins(p.study,rows.flatMap(r=>r.cells.flatMap(x=>x.ms.filter(m=>!d||m.clip.end!==undefined))))} title={(box?'Clip length':d?'Duration':'Frequency')+' by code · '+style} rows={csv} restricted={grouped} note={box?'Median and quartiles in seconds.':(d?'Interval seconds':split?'Direct marks by type':'Direct marks')+' · '+units[c.unit]}/>}
       {save(p,'frequency',csv)}</div>
-    {!codes.length?<p>No intervals in this selection. Switch to Count to include point events.</p>:heat?<div className="qa-scroll"><table className="qa-heat"><thead><tr><th>{p.dimension}</th>{codes.map(code=><th key={code.id}><Key code={code} all={codes}/></th>)}</tr></thead>
-      <tbody>{rows.map(({g,cells},i)=><tr key={i}><th>{g.label}<small>{sample(g)}</small></th>{cells.map(x=><td key={x.code.id} style={{background:'rgba(8,122,105,'+x.v/max*.42+')'}}><button disabled={!x.v} onClick={()=>inspect(g,x)}>{round(x.v,d)}</button></td>)}</tr>)}</tbody></table></div>:
-      <div className="qa-bars qx-bars">{codes.map((code,i)=><div key={code.id}>
+    {!codes.length?<p>No intervals in this selection. Switch to Count to include point events.</p>:panels.map(({label,items})=><React.Fragment key={label}>
+      {label&&<h4 className="qa-type-heading">{label}</h4>}
+      {heat?<div className="qa-scroll"><table className="qa-heat"><thead><tr><th>{p.dimension}</th>{items.map(({code})=><th key={code.id}><Key code={code} all={codes}/></th>)}</tr></thead>
+      <tbody>{rows.map(({g,cells},i)=><tr key={i}><th>{g.label}<small>{sample(g)}</small></th>{items.map(({index})=>cells[index]).map(x=><td key={x.code.id} style={{background:'rgba(8,122,105,'+x.v/max*.42+')'}}><button disabled={!x.v} onClick={()=>inspect(g,x)}>{round(x.v,d)}</button></td>)}</tr>)}</tbody></table></div>:
+      <div className="qa-bars qx-bars">{items.map(({code,index:i})=><div key={code.id}>
         {grouped&&<strong><Key code={code} all={codes}/></strong>}
         {rows.map(({g,cells},j)=>{
           const x=cells[i],q=x.q;
@@ -117,6 +126,7 @@ function Frequency(p:View){
             </span>:<i style={{background:code.color,width:100*x.v/max+'%'}}/>}</span>
             <b>{box?q?round(q.median,true):'—':round(x.v,d)}</b></button>;
         })}</div>)}</div>}
+    </React.Fragment>)}
     <p>{box?'Whiskers span min to max. Boxes show the middle 50%. The line and value show the median.':d?'Each interval adds its length, including overlaps. Points have no duration.':'One direct use per code and clip, even across cameras.'} {!box&&c.unit!=='total'&&'Totals divided by '+({task:'included task runs',participant:'distinct included participants',minute:'included task minutes'})[c.unit]+'. '} {!p.report&&<span data-html2canvas-ignore> Select a value to inspect its clips.</span>}</p>
     {grouped&&<details className="qx-method"><summary>Sample size by group</summary><div className="qa-scroll"><table><thead><tr><th>{p.dimension}</th><th>Participants</th><th>Task runs</th><th>Minutes</th></tr></thead><tbody>{groups.map((g,i)=><tr key={i}><th>{g.label}</th><td>{g.people}</td><td>{g.rows.length}</td><td>{num(g.minutes)}</td></tr>)}</tbody></table></div></details>}
     {stats&&<div className="qa-stats"><b>All codes · {stats.n} intervals</b><span>Mean {round(stats.mean,true)}</span><span>Median {round(stats.median,true)}</span><span>Sample SD {stats.sd===null?'—':round(stats.sd,true)}</span></div>}

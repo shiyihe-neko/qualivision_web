@@ -47,7 +47,7 @@ export function ChartBuilderPanel({b,set,reset,metrics,condition,split,dataset,t
       {kind!=='histogram'&&<Field label={kind==='donut'?'Slices':'X-axis'} value={x} options={axes} change={x=>patch({x})}/>}
       {kind==='heat'&&<Field label="Y-axis" value={row} options={omit(categories,x)} change={row=>patch({row})}/>}
       <Field label={['heat','donut','histogram'].includes(kind)?'Measure':'Y-axis'} value={y}
-        options={kind==='donut'?{mark_count:metrics.mark_count,event_count:metrics.event_count,duration_seconds:metrics.duration_seconds}:metrics}
+        options={kind==='donut'?{mark_count:metrics.mark_count,range_count:metrics.range_count,event_count:metrics.event_count,duration_seconds:metrics.duration_seconds}:metrics}
         change={y=>patch({y})}/>
       {['bar','line','heat'].includes(kind)&&<Field label="Summarize" value={aggregate} options={y==='duration_percent'||y==='events_per_minute'?{mean:'Mean',median:'Median'}:{sum:'Total',mean:'Mean',median:'Median'}} change={v=>patch({aggregate:v as Builder['aggregate']})}/>}
       {!['heat','donut'].includes(kind)&&<Field label="Color" value={color} options={{'':kind==='bar'&&x==='code'?'Code colors':'None',...omit(categories,x)}} change={color=>patch({color})}/>}

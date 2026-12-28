@@ -46,6 +46,7 @@
 .qa-options button{font-size:13px;padding:5px 12px;border-radius:5px}
 .qa-options button[aria-pressed=true]{background:white;color:var(--teal);box-shadow:0 1px 4px #18273018;font-weight:600}
 .qa-bars,.qa-share{margin:14px 0}
+.qa .qa-type-heading{margin:16px 0 6px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;font-weight:600;color:var(--ink)}
 .qa .qa-bar{display:grid;align-items:center;grid-template-columns:minmax(95px,18%) 1fr minmax(65px,9%);gap:12px;width:100%;font-size:14px;border-radius:5px;padding:9px 8px;text-align:left}
 .qa .qa-bar>span:nth-child(2){height:17px;background:#f3f6f7;border-radius:4px}
 .qa .qa-bar>span:nth-child(2) i{display:block;height:100%;border-radius:4px}
