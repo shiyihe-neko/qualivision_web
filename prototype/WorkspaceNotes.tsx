@@ -1,3 +1,4 @@
+import {participantLabel} from './model';
 
 import {notesInWorkspace} from './workspaceDock';
 import React,{useState} from 'react';
@@ -49,7 +50,7 @@ export default function WorkspaceNotes({study,setStudy,o}:Shared & {o:Pick<Obser
   return <section className="ws-notes qv-panel" aria-label="General notes">
     <button className="se-notes-toggle" aria-expanded={open} onClick={()=>toggle(!open)}>
       <NotebookPen size={15}/><strong>General notes</strong><span className="qv-count">{notes.length}</span>
-      <small>{o.participantId} · All tasks</small><ChevronDown size={14}/></button>
+      <small>{participantLabel(study,o.participantId)} · All tasks</small><ChevronDown size={14}/></button>
     {open&&<>
     <div className="ws-compose">
       <textarea rows={2} aria-label="New general note" value={text} placeholder="Across this participant’s tasks…"

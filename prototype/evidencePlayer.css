@@ -42,3 +42,9 @@
   .ev-controls input{flex:1 0 100%;order:2}
   .ev-screen{height:28dvh}
 }
+
+.studio .clip-actions{display:inline-flex;align-items:center;gap:5px;max-width:100%;vertical-align:middle}
+.studio .clip-actions .clip-play{display:inline-flex;gap:6px;align-items:center;min-width:0;font-variant-numeric:tabular-nums;text-align:left;padding:4px 2px}
+.studio .clip-actions .clip-play svg{flex:none}
+.studio .clip-actions .clip-jump{flex:none;width:27px;height:27px;padding:4px;color:var(--muted)}
+.studio .clip-actions .clip-jump:hover{color:var(--teal);background:var(--soft)}

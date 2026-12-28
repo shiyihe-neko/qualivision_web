@@ -5,7 +5,7 @@ import {restoreCodeAlternatives} from './alternatives';
 import {reviseStreams,streamStatus} from './streamReviews';
 import {textSource,excerptTime} from './sourceEvidence';
 import {materialCues} from './materialContent';
-import {codedIds,recordingNames,textRecordingId} from './recordingEvidence';
+import {codedIds,recordingDisplayNames,textFileLabel,textRecordingId} from './recordingEvidence';
 import {scopeCaption} from './scopes';
 import {clipRange,timeLabel} from './clipEditing';
 import {descendantIds} from './analysisData';
@@ -58,7 +58,7 @@ export function codeUsage(study:Study,code:Code){
     const role=!rel?'Independent':(primary?primary.tag.id===tag.id:rel.rank===0)?'Primary':'Alternative';
     uses.push({id:tag.id,label:c.label,clipId:clip.id,participant:task.participantId,task,version:tag.codeVersion,role,
       source:ids.length&&rs.filter(r=>ids.includes(r.id)).every(r=>r.kind==='audio')?'Audio':'Video',
-      location:recordingNames(rs,ids)||'Recording unspecified',ids,start:clip.start,range:clipRange(clip),note:clip.memo,
+      location:recordingDisplayNames(rs,ids),ids,start:clip.start,range:clipRange(clip),note:clip.memo,
       group:rel?.id,primaryLabel:rel?.kind==='choice'?primary?.code.label:undefined,
       peers:members?.filter(m=>m.tag.id!==tag.id&&!m.code.archived&&(role!=='Alternative'||m!==primary)).map(m=>m.code.label).join(', ')});
   }
@@ -79,7 +79,7 @@ export function codeUsage(study:Study,code:Code){
       const task=taskId?tasks.get(taskId):start!==undefined&&m.context!=='independent'?
         bySession.get(m.sessionId??'')?.find(o=>start>=o.start&&start<o.end):undefined;
       uses.push({id:m.id+'/'+a.id,label:labels.get(a.codeId!)!,participant:m.participantId,task,version:a.codeVersion,
-        role:'Independent',source:textSource(m),location:[m.label,recordingNames(rs,ids),!task&&scopeCaption(m)].filter(Boolean).join(' · '),
+        role:'Independent',source:textSource(m),location:[textFileLabel(m),!task&&scopeCaption(m)].filter(Boolean).join(' · '),
         ids,start:m.context==='independent'?undefined:start,range:start===undefined?'':timeLabel(start)+(end===undefined?'':'–'+timeLabel(end)),
         note:[a.quote,a.text].filter(Boolean).join(' · ')});
     }

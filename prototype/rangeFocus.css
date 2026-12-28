@@ -45,7 +45,7 @@ body:has(.wp-layout.range-focus){overflow:hidden}
 .studio .wp-layout.range-focus [data-wp=coding]>.wp-header .tl-zoom{margin-left:auto;flex:1;justify-content:center;gap:6px;padding:0;border:0}
 .studio .wp-layout.range-focus [data-wp=coding]>.wp-header .tl-zoom select{margin-left:10px}
 .studio .wp-layout.range-focus .wp-targets:not([open]){padding:6px 15px;float:none}
-.studio .wp-layout.range-focus :is(.tl-parent-link,.stream-complete){display:none}
+.studio .wp-layout.range-focus .tl-parent-link{display:none}
 .studio .wp-layout.range-focus .tl-actions{grid-template-columns:var(--label) minmax(0,1fr)}
 .studio .wp-layout.range-focus [data-wp=coding]>.track-body.tl-empty{min-height:104px}
 .studio .wp-layout.range-focus [data-wp=coding]:has(.mark-editor,.qv-interval-draft){min-height:fit-content}

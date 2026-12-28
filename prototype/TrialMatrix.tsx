@@ -6,7 +6,7 @@ import {groupName} from './projectTables';
 import {isShared} from './scopes';
 import React,{useState} from 'react';
 import { ArrowUpRight, Download } from 'lucide-react';
-import { Study, Observation, download, toCsv, uid,taskLabel } from './model';
+import { Study, Observation, download, toCsv, uid,participantLabels,taskLabel } from './model';
 import {outcomesFor,hasOutcome} from './workspaceData';
 import { EditOutcome } from './Outcome';
 import { mediaDuration, storeFiles } from './fileStore';
@@ -25,7 +25,7 @@ export default function TrialMatrix({study,setStudy,open,ids,notify}:Props){
   const showCondition=observations.some(o=>o.condition&&o.condition!=='Unspecified');
   const showOrder=observations.some(o=>o.order!=null);
   const showTask=observations.some(o=>o.task&&o.task!=='Task activity'&&o.task!==o.condition);
-  const names=new Map(study.participants.map(p=>[p.id,p.name||p.id]));
+  const names=participantLabels(study.participants);
   const showGroup=study.participants.some(p=>p.group&&p.group!=='Ungrouped');
   const all=new Map(ids.map(id=>[id,participantMaterials(study,id)]));
   const rows=observations.map(o=>{

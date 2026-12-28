@@ -1,12 +1,14 @@
+import {participantLabel} from './model';
 import {repeatedTasks,repeatLabel} from './taskRepetitions';
 import {conditionTask} from './taskContext';
 import {markOrigins} from './reporting';
 import {AddFigure} from './AddFigure';
 import React,{useMemo,useState} from 'react';
-import {ChevronRight,Download,Play,X} from 'lucide-react';
+import {ClipActions} from './ClipActions';
+import {ChevronRight,Download,X} from 'lucide-react';
 import {type Code,type Row,type Study,download,toCsv} from './model';
 import {entries,type Entry} from './clipRelations';
-import {codedIds,recordingNames} from './recordingEvidence';
+import {codedIds,recordingDisplayNames} from './recordingEvidence';
 import {clipRange} from './clipEditing';
 import {streamKey,typeLabels} from './codeGroups';
 import {describe,codeSeries,transitions} from './analysisPatterns';
@@ -47,16 +49,16 @@ function Drilldown({study,open,dismiss,detail}:{study:Study;open:Props['open'];d
     <div className="qa-drill">{detail.items.map((ms,i)=>{
       const o=os.get(ms[0].clip.observationId)!;
       const rs=study.sessions.find(s=>s.id===o.sessionId)?.recordings??[];
-      return <div key={i}><strong>{o.participantId} · {[conditionTask(o,study),repeatLabel(repeats,o.id)].filter(Boolean).join(' · ')}</strong>{ms.map(({clip,code},j)=>{
+      return <div key={i}><strong>{participantLabel(study,o.participantId)} · {[conditionTask(o,study),repeatLabel(repeats,o.id)].filter(Boolean).join(' · ')}</strong>{ms.map(({clip,code},j)=>{
         const ids=codedIds(rs,clip);
-        return <button key={j} onClick={()=>open(o.id,clip.start,ids)}><Play size={12}/>{code.label} · {clipRange(clip)} <small>{recordingNames(rs,ids)||'Recording unspecified'}</small></button>;
+        return <ClipActions key={j} {...{study,clip,open}} task={o} label={<>{code.label} · {clipRange(clip)} <small>{recordingDisplayNames(rs,ids)||'Recording unspecified'}</small></>}/>;
       })}</div>;
     })}</div></aside>;
 }
 export function Patterns(p:Props){
   const {study,rows,by,mode}=p;
   const marks=useMemo(()=>entries(study),[study]);
-  const groups=useMemo(()=>sections(rows,marks,by),[rows,marks,by]);
+  const groups=useMemo(()=>sections(rows,marks,by,study),[rows,marks,by,study]);
   const codes=codeSeries(marks).map(x=>x.code);
   const [focus,setFocus]=useState<{study:Study;config:Settings;by:string;mode:string;detail:Drill}>();
   const props={...p,groups,codes,show:(detail:Drill)=>setFocus({study,config:p.config,by,mode,detail})};
@@ -299,8 +301,8 @@ function TransitionView(p:View){
   const valid=all.filter(x=>x.t.total);
   const style=c.transition==='Difference'&&valid.length<2?'Probability':c.transition;
   const diff=style==='Difference',flow=style==='Flow',prob=style==='Probability';
-  const first=valid.find(x=>x.g.label===c.left)??valid[0];
-  const second=valid.find(x=>x!==first&&x.g.label===c.right)??valid.find(x=>x!==first);
+  const first=valid.find(x=>x.g.key===c.left)??valid[0];
+  const second=valid.find(x=>x!==first&&x.g.key===c.right)??valid.find(x=>x!==first);
   const displayed=diff?[first,second!]:all;
   const max=Math.max(1,...displayed.flatMap(x=>[...x.t.matrix.values()].map(row=>Math.max(...row.values()))));
   const total=displayed.reduce((n,x)=>n+x.t.total,0);
@@ -327,11 +329,11 @@ function TransitionView(p:View){
     <p>{diff?'Row probabilities in the first group minus the second. Teal is higher, orange is lower. Values are percentage points.':flow?'Band width shows transition counts on the same scale across groups.':prob?'Each row divides the pair count by all valid transitions from that code. A dash means no outgoing transitions.':'Rows show the starting code. Columns show which code started next.'} {!p.report&&<span data-html2canvas-ignore>Select a {flow?'band':'cell'} to inspect both clips.</span>}</p>
     <details className="qx-method"><summary>How transitions are counted</summary><p>Order the selected marks by start time within each task run and codebook. Count adjacent starts, including repeated codes. Skip pairs touching simultaneous starts of different codes. Never connect runs or participants. Group probabilities pool outgoing counts across runs.</p></details>
     {diff&&<div className="qa-key qx-delta"><b>{first.g.label} − {second!.g.label}</b>
-      {[first,second!].map((v,i)=><select className="qx-control" key={i} aria-label={i?'Subtract group':'First group'} value={v.g.label} onChange={e=>{
+      {[first,second!].map((v,i)=><select className="qx-control" key={i} aria-label={i?'Subtract group':'First group'} value={v.g.key} onChange={e=>{
         const other=i?first:second!,label=e.target.value;
-        const next=other.g.label===label?v.g.label:other.g.label;
+        const next=other.g.key===label?v.g.key:other.g.key;
         update(i?{right:label,left:next}:{left:label,right:next});
-      }}>{valid.map(({g})=><option key={g.label}>{g.label}</option>)}</select>)}</div>}
+      }}>{valid.map(({g})=><option key={g.key} value={g.key}>{g.label}</option>)}</select>)}</div>}
     <div className="qx-panels">{(diff?[first]:all).map(({g,t},i)=><div className="qx-card" key={i}>
       <div className="qx-heading"><b data-review-heading={p.by==='overall'?'Overall':undefined}>{diff?'Difference (pp)':p.by==='overall'?runContext(g.rows).label||g.label:g.label}</b><small>{diff?displayed.map(x=>x.g.label+' · '+x.t.total+' transitions').join(' / '):sample(g)+' · '+t.total+' transitions'}</small></div>
       {!t.total?<p>No consecutive, unambiguous starts in this codebook.</p>:flow?<Flow result={t} peak={Math.max(...valid.map(v=>v.t.total))} codes={codes} inspect={(a,b)=>inspect(a,b,[{g,t}])}/>:<div className="qa-scroll"><table className="qa-heat" style={{minWidth:Math.max(315,codes.length*85+125)}}>

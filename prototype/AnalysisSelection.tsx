@@ -1,4 +1,4 @@
-import {personLabel,taskLabel} from './model';
+import {participantLabel,taskLabel} from './model';
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {ChevronDown,ListChecks,Search,Users} from 'lucide-react';
 import {runCounts} from './comparison';
@@ -30,18 +30,18 @@ export function AnalysisSelection({study,candidateRows,participantIds,taskNames,
   const selected=person?participantIds:taskNames;
   const change=person?setParticipants:setTasks;
   const noun=person?'participants':'tasks';
-  const options=!open?[]:person?study.participants.map(p=>({id:p.id,label:personLabel(p)}))
+  const options=!open?[]:person?study.participants.map(p=>({id:p.id,label:participantLabel(study,p.id)}))
     .sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true})):
     [...new Set(study.observations.map(o=>o.task))].map(id=>({id,label:taskLabel(study,id)}));
   const counts=open&&candidateRows?runCounts(candidateRows,open,participantIds,taskNames):undefined;
-  const matches=options.filter(x=>x.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const matches=options.filter(x=>(x.label+' '+x.id).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   function finish(){
     root.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
     setOpen(undefined);
   }
   function picker(axis:Axis,values:string[]){
     const people=axis==='participant',Icon=people?Users:ListChecks,label=people?'participants':'tasks';
-    const names=people?values:values.map(t=>taskLabel(study,t));
+    const names=people?values.map(id=>participantLabel(study,id)):values.map(t=>taskLabel(study,t));
     const text=values.length>2?values.length+' '+label:names.join(', ')||'All '+label;
     return <button className="qa-picker" aria-label={'Filter '+label+' · '+text} aria-expanded={open===axis}
       aria-controls={open===axis?panel:undefined} data-filtered={!!values.length} title={values.join(', ')||text}

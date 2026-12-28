@@ -26,8 +26,8 @@ export function CodingLane({track,marks,showLive,children}:{track:TrackProps;mar
   </RangeStrip>;
 }
 
-export function GroupTrack({review,trim,row,track,start,end,recordings,tags,expanded,toggle,selected,select,width,hover,highlighted,primaryLabels}:{
-  review:React.ReactNode;trim:Trim;primaryLabels:Map<string,string>;highlighted?:string;row:Lane;tags:Map<string,Assignment>;start:number;end:number;track:TrackProps;recordings:Recording[];width:number;
+export function GroupTrack({completion,trim,row,track,start,end,recordings,tags,expanded,toggle,selected,select,width,hover,highlighted,primaryLabels}:{
+  completion:React.ReactNode;trim:Trim;primaryLabels:Map<string,string>;highlighted?:string;row:Lane;tags:Map<string,Assignment>;start:number;end:number;track:TrackProps;recordings:Recording[];width:number;
   expanded:boolean;toggle:()=>void;selected:string;select:(id:string,t:number)=>void;hover:(id:string)=>void
 }){
   const duration=Math.max(.001,end-start);
@@ -37,7 +37,7 @@ export function GroupTrack({review,trim,row,track,start,end,recordings,tags,expa
   const action=(expanded?'Collapse':'Expand')+' alternatives for '+row.label;
   return <div className="track-line rel-track">
       <div className="track-name"><div className="tl-book-options">
-        {review}
+        {completion}
         {count>0&&<button className="lane-disclosure" aria-expanded={expanded} aria-label={action} title={action} onClick={toggle}>
           <ChevronRight size={14}/><AlternativeCount count={count}/>
         </button>}

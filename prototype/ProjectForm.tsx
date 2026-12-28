@@ -38,7 +38,7 @@ export function ProjectStart({onCreate,unavailable}:{onCreate:Props['onCreate'];
   return <div className="qv-app studio">
     <header className="app-header">
       <StudioBrand/>
-      <small className="version-label">v0.7.71</small><div className="spacer"/>
+      <small className="version-label">v0.7.72</small><div className="spacer"/>
       {!pages&&<a className="qv-text-button" href="/v0.5.1/">Open v0.5.1 ↗</a>}
     </header>
     <main className="project-start">

@@ -39,7 +39,4 @@
 .ce-new-book{position:relative}
 .studio .ce-dialog .ce-new-book input{padding-right:32px}
 .ce-new-book button{position:absolute;right:3px;top:50%;transform:translateY(-50%)}
-.ce-library{display:flex;gap:8px;align-items:center;margin:12px 15px 0;font-size:13px}
-.ce-library>:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.studio .ce-library select{width:100%;padding:7px 9px;border-radius:6px;border:1px solid var(--line);background:white}
 @media(max-width:420px){.ce-scope{grid-template-columns:1fr}}

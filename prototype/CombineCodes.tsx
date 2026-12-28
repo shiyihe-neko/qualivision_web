@@ -1,3 +1,4 @@
+import {participantLabel} from './model';
 import {repeatedTasks,repeatLabel} from './taskRepetitions';
 import {conditionTask} from './taskContext';
 import React,{useMemo,useState} from 'react';
@@ -6,7 +7,7 @@ import {mergeCodes,mergePreview,selectMatchingClips} from './mergeCodes';
 import {bookOf} from './codeGroups';
 import {combineCodes,entries,relations} from './clipRelations';
 import {clipRange} from './clipEditing';
-import {codedIds,recordingNames} from './recordingEvidence';
+import {codedIds,recordingDisplayNames} from './recordingEvidence';
 import type {Study,Code} from './model';
 import {useDraftWarning} from './libraryStorage';
 import {Pager,count} from './CodeUsagePanel';
@@ -36,8 +37,8 @@ export function CombineCodes({study,code,close,save}:{study:Study;code:Code;clos
       const rel=tag.relation;
       const group=rel&&groups.get(rel.id);
       const rs=sessions.get(task.sessionId)??[];
-      const source=recordingNames(rs,codedIds(rs,clip))||'Recording unspecified';
-      const context=[task.participantId,conditionTask(task,study),repeatLabel(repeats,task.id)].filter(Boolean).join(' · ');
+      const source=recordingDisplayNames(rs,codedIds(rs,clip))||'Recording unspecified';
+      const context=[participantLabel(study,task.participantId),conditionTask(task,study),repeatLabel(repeats,task.id)].filter(Boolean).join(' · ');
       return [{id:tag.id,clipId:clip.id,group:rel?.id,rank:rel?.rank,kind:c.kind,context,caption:c.label+' · '+clipRange(clip)+' · '+source,
         primary:group?.[0].code.label??c.label}];
     });

@@ -21,7 +21,7 @@ export interface Outcome {
   note: string;
   evidenceIds: string[];
 }
-export interface StreamReview {stream:string;complete:boolean;at?:string;versions:{id:string;version:number}[]}
+export interface StreamReview {carried?:boolean;recheck?:boolean;stream:string;complete:boolean;at?:string;versions:{id:string;version:number}[]}
 export interface Observation { workspaceCuts?:{start:number;end:number}[]; streamReviews?:StreamReview[]; additionalSubmissions?: {id:string;value:Outcome}[]; conditionLabel?:string; cameraOutcomes?: Record<string,Outcome>; order?: number; outcome?: Outcome; id: string; sessionId: string; participantId: string; task: string; condition: string; trial: number; start: number; end: number; reviewed: boolean }
 export interface Code { textSources?:("Transcript"|"Interview"|"Other text")[]; textOnly?:boolean; deletedAt?:string; synthesizedFrom?:string[]; variantOf?:{id:string;version:number}; alternativeOf?:{id:string;version:number}; book?:string; stream?: string; id: string; label: string; definition: string; color: string; kind: 'point' | 'interval'; parentId?: string; archived: boolean; version: number }
 export interface Evidence {
@@ -29,8 +29,12 @@ export interface Evidence {
   linkedMaterialIds?: string[];
   id: string; observationId: string; start: number; end?: number; memo: string; recordingIds?: string[]; mediaTimes?: { recordingId: string; start: number; end?: number }[] }
 export type ClipRelation={id:string;kind:'choice'|'keep';rank:number};
-export type ClipEvent={id:string;action:string;at:string;task:string;items:{codeId:string;label:string;start:number;end?:number;source?:string}[]};
-export interface Assignment { relation?:ClipRelation; primaryForClip?:boolean; alternative?:{codeId:string;codeVersion:number}; id: string; evidenceId: string; codeId: string; codeVersion: number }
+export type ClipEvent={id:string;action:string;at:string;task:string;items:{groupId?:string;assignmentId?:string;clipId?:string;replacementId?:string;replacementLabel?:string;codeId:string;label:string;start:number;end?:number;source?:string}[]};
+export type ClipReviewDecision={
+  action:'pending'|'apply'|'keep'|'replace';at:string;
+  fromId:string;fromVersion:number;toId:string;toVersion:number;
+};
+export interface Assignment { reviewLog?:ClipReviewDecision[]; relation?:ClipRelation; primaryForClip?:boolean; alternative?:{codeId:string;codeVersion:number}; id: string; evidenceId: string; codeId: string; codeVersion: number }
 export interface Revision { merge?:{targetId:string;targetLabel:string}; id: string; codeId: string; at: string; reason: string; before: Code | null; after: Code }
 export interface Dataset { id: string; name: string; grain: 'participant' | 'observation'; key: string; rows: Row[]; importedAt: string }
 export interface Transcript { id: string; sessionId: string; start: number; end: number; text: string; source: 'sample' | 'ai'; recordingId?: string }
@@ -54,6 +58,22 @@ export type PlanEdit={id:string;observationId:string;source?:string;marks:Versio
 export type CodingPlan={id:string;book:string;name:string;primary?:boolean;edits:PlanEdit[]};
 export type DisplayNames = Partial<Record<'participants'|'tasks'|'files',Record<string,string>>>;
 export const alias=(names:Record<string,string>|undefined,key:string)=>names&&Object.hasOwn(names,key)?names[key]:undefined;
+// Display names are resolved at render time. Keys, joins and imported paths stay unchanged.
+export function participantLabels(people:Study['participants']){
+  const names=new Map(people.map(p=>[p.id,p.name?.trim()||p.id]));
+  const seen=new Set<string>(),duplicates=new Set<string>();
+  for(const name of names.values()){
+    if(seen.has(name))duplicates.add(name);
+    seen.add(name);
+  }
+  for(const [id,name] of names)if(duplicates.has(name)&&id!==name)names.set(id,name+' · '+id);
+  return names;
+}
+export function participantLabel(study:Study,id:string){
+  const name=study.participants.find(p=>p.id===id)?.name?.trim();
+  if(!name||name===id)return id;
+  return study.participants.some(p=>p.id!==id&&(p.name?.trim()||p.id)===name)?name+' · '+id:name;
+}
 export const taskLabel=(study:Study,task:string)=>alias(study.taskAliases,task)||task;
 export interface Study {
   codebookModel?:1;
@@ -135,11 +155,15 @@ export function isStudy(value: unknown): value is Study {
   const s = value as Study;
   if (s.schemaVersion !== 1 || typeof s.id !== 'string' || typeof s.title !== 'string' || typeof s.subtitle !== 'string' || (s.template!==undefined&&!['sessions', 'tasks'].includes(s.template))) return false;
   if (![s.participants, s.sessions, s.observations, s.codes, s.evidence, s.assignments, s.revisions, s.datasets, s.transcripts, s.views].every(Array.isArray)) return false;
+  if(s.assignments.some(a=>a.reviewLog!==undefined&&(!Array.isArray(a.reviewLog)||a.reviewLog.some(d=>
+    !['pending','apply','keep','replace'].includes(d.action)||typeof d.at!=='string'||
+    typeof d.fromId!=='string'||typeof d.toId!=='string'||!Number.isInteger(d.fromVersion)||d.fromVersion<1||
+    !Number.isInteger(d.toVersion)||d.toVersion<1))))return false;
   if(s.observations.some(o=>o.workspaceCuts!==undefined&&(!Array.isArray(o.workspaceCuts)||o.workspaceCuts.some(c=>
     !Number.isFinite(c.start)||!Number.isFinite(c.end)||c.start<o.start||c.end>o.end||c.start>=c.end)||
     (o.workspaceCuts.length>0&&workspaceLength(o)<=0))))return false;
   if(s.observations.some(o=>o.streamReviews!==undefined&&(!Array.isArray(o.streamReviews)||o.streamReviews.some(r=>
-    typeof r.stream!=='string'||typeof r.complete!=='boolean'||(r.at!==undefined&&typeof r.at!=='string')||
+    (r.carried!==undefined&&typeof r.carried!=='boolean')||(r.recheck!==undefined&&typeof r.recheck!=='boolean')||typeof r.stream!=='string'||typeof r.complete!=='boolean'||(r.at!==undefined&&typeof r.at!=='string')||
     !Array.isArray(r.versions)||!r.versions.every(c=>typeof c.id==='string'&&Number.isInteger(c.version)&&c.version>0)))))return false;
   if(s.observations.some(o=>o.conditionLabel!==undefined&&typeof o.conditionLabel!=='string'))return false;
   for(const names of [s.taskAliases,s.assignmentDraft?.names?.participants,s.assignmentDraft?.names?.tasks,s.assignmentDraft?.names?.files]){
@@ -219,7 +243,7 @@ export function isStudy(value: unknown): value is Study {
     const known=new Set(s.codes.map(bookOf).filter(name=>!books.some(b=>b.name===name)));
     for(const b of books){if(!known.has(b.source))return false;known.add(b.name)}
   }
-  if(s.clipEvents!==undefined&&(!Array.isArray(s.clipEvents)||!s.clipEvents.every(e=>typeof e.id==='string'&&typeof e.at==='string'&&typeof e.task==='string'&&typeof e.action==='string'&&Array.isArray(e.items)&&e.items.every(i=>(i.source===undefined||typeof i.source==='string')&&typeof i.codeId==='string'&&typeof i.label==='string'&&Number.isFinite(i.start)&&(i.end===undefined||Number.isFinite(i.end))))))return false;
+  if(s.clipEvents!==undefined&&(!Array.isArray(s.clipEvents)||!s.clipEvents.every(e=>typeof e.id==='string'&&typeof e.at==='string'&&typeof e.task==='string'&&typeof e.action==='string'&&Array.isArray(e.items)&&e.items.every(i=>[i.groupId,i.assignmentId,i.clipId,i.replacementId,i.replacementLabel,i.source].every(v=>v===undefined||typeof v==='string')&&typeof i.codeId==='string'&&typeof i.label==='string'&&Number.isFinite(i.start)&&(i.end===undefined||Number.isFinite(i.end))))))return false;
   if(s.legacyKeptMarks!==undefined&&(!Array.isArray(s.legacyKeptMarks)||!s.legacyKeptMarks.every(m=>
     m&&typeof m.assignmentId==='string'&&typeof m.groupId==='string'&&Number.isInteger(m.rank)&&m.rank>=0)))return false;
   const rels=new Map<string,{task:string;book:string;kind:string;ranks:Set<number>}>();

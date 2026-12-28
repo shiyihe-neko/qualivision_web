@@ -1,6 +1,7 @@
+import {participantLabel} from './model';
 import {conditionTask} from './taskContext';
 import {streamKey} from './codeGroups';
-import {codedIds,recordingLabel} from './recordingEvidence';
+import {codedIds,shortRecording} from './recordingEvidence';
 import {type Study,type StreamPair,type Code,type Evidence} from './model';
 import {type Entry} from './clipRelations';
 
@@ -67,7 +68,7 @@ export function coderSources(study:Study,pair:StreamPair,ids:Set<string>){
       const tracks=t.marks.map(ms=>ms.filter(m=>codedIds(rs,m.clip).includes(r.id)));
       const start=Math.max(o.start,-r.offset),end=Math.min(o.end,(r.duration??Infinity)-r.offset);
       if(!tracks.every(ms=>ms.length)||end<=start)return [];
-      return [{observationId:o.id,key:JSON.stringify([o.id,r.id]),name:[o.participantId,conditionTask(o),'Trial '+o.trial,recordingLabel(rs,r.id)].join(' · '),tracks,start,end}];
+      return [{observationId:o.id,key:JSON.stringify([o.id,r.id]),name:[participantLabel(study,o.participantId),conditionTask(o,study),'Trial '+o.trial,shortRecording(rs,r.id)].join(' · '),tracks,start,end}];
     });
   });
 }

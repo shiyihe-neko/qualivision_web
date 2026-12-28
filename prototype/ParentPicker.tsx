@@ -2,7 +2,7 @@ import React,{useMemo,useState} from 'react';
 import {Check,GitBranch,Plus} from 'lucide-react';
 import type {Code,Study,Recording} from './model';
 import {clipRange} from './clipEditing';
-import {recordingNames,codedIds} from './recordingEvidence';
+import {recordingDisplayNames,codedIds} from './recordingEvidence';
 import type {Entry} from './clipRelations';
 import {parentPlan} from './clipParents';
 import {useDraftWarning} from './libraryStorage';
@@ -38,7 +38,7 @@ export default function ParentPicker({study,codes,members,recordings,save,cancel
       {annotate?<div>
         <label>Copy timing and recording from
           <select value={anchor} onChange={e=>setAnchor(e.target.value)}>
-            {members.map(m=><option key={m.tag.id} value={m.tag.id}>{m.code.label} · {clipRange(m.clip)} · {recordingNames(recordings,codedIds(recordings,m.clip))||'Recording unspecified'}</option>)}
+            {members.map(m=><option key={m.tag.id} value={m.tag.id}>{m.code.label} · {clipRange(m.clip)} · {recordingDisplayNames(recordings,codedIds(recordings,m.clip))||'Recording unspecified'}</option>)}
           </select>
         </label>
         <small>{members[0].code.label} stays primary. Other clips and participants stay unchanged.</small>

@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
-import {ArrowRight,ChevronRight,GitCompareArrows} from 'lucide-react';
+import {ArrowRight,ChevronRight,GitCompareArrows,GitMerge,GitBranch,Plus,Archive,RotateCcw,Pencil,Palette,Type,Layers,FileText} from 'lucide-react';
 import type {Study,Code} from './model';
-import {changeTitle,isKeyRevision,revisionSummary,Field,parentName,Version,versionDiff,versionsOf} from './revisionData';
+import {codeTimeline,changeTitle,isKeyRevision,revisionSummary,Field,parentName,Version,versionDiff,versionsOf} from './revisionData';
 import {bookOf} from './codeGroups';
 import Help from './Help';
 import {usageCounts,restoreDraft,type Usage} from './codeUsage';
@@ -16,6 +16,33 @@ function Value({field,value,study,at}:{field:Field;value:string;study:Study;at?:
   return <>{value||'—'}</>;
 }
 
+function EventLabel({study,v,related=false}:{study:Study;v:Version;related?:boolean}){
+  const {code,revision:r}=v;
+  const prev=r?.before;
+  const changes=prev?versionDiff(prev,code):[];
+  const moved=changes.some(d=>d.field==='Parent');
+  const renamed=prev&&prev.label!==code.label;
+  const recolored=prev&&prev.color!==code.color;
+  const combined=code.synthesizedFrom&&!code.alternativeOf&&JSON.stringify(prev?.synthesizedFrom)!==JSON.stringify(code.synthesizedFrom);
+  const Icon=r?.merge?GitMerge:combined?Layers:!prev?Plus:prev.archived!==code.archived?
+    (code.archived?Archive:RotateCcw):moved?GitBranch:renamed?Type:recolored?Palette:
+    changes.some(d=>d.field==='Definition')?FileText:Pencil;
+  const tag=(label:string,color?:string)=><span className="rev-tag">{color&&<i style={{background:color}}/>}{label}</span>;
+  const arrow=<ArrowRight size={14} aria-label="to"/>;
+  const parent=(id?:string)=>tag(id?parentName(study,id,r?.at):'Top level');
+  const action=r?.merge?'Merged':related?'Included in':combined?(prev?'Summary updated':'Combined'):changeTitle(v);
+  return <>
+    <span className="rev-icon" aria-hidden="true"><Icon size={15}/></span>
+    <span className="rev-event">
+      <span className="rev-action">{action}</span>
+      {r?.merge?<>{tag(code.label,code.color)}{arrow}{tag(r.merge.targetLabel)}</>
+        :combined&&!related?<>{code.synthesizedFrom!.map((id,i)=><React.Fragment key={id}>{i>0&&<Plus size={12}/>}{tag(parentName(study,id,r?.at))}</React.Fragment>)}{arrow}{tag(code.label,code.color)}</>
+        :<>{prev&&(renamed||recolored)&&<>{tag(prev.label,prev.color)}{arrow}</>}{tag(code.label,code.color)}
+          {prev&&moved&&<span className="rev-move">{parent(prev.parentId)}{arrow}{parent(code.parentId)}</span>}</>}
+    </span>
+  </>;
+}
+
 export default function RevisionHistory({study,code,select,initialVersion,usage:uses,inspect,restore}:{usage:Usage[];inspect:(n:number)=>void;restore:(c:Code)=>void;study:Study;code:Code;initialVersion?:number;select:(c:Code)=>void}){
   const versions=versionsOf(study,code);
   const initial=versions.findIndex(v=>v.code.version===initialVersion);
@@ -24,13 +51,14 @@ export default function RevisionHistory({study,code,select,initialVersion,usage:
   const [all,setAll]=useState(false);
   const [expanded,expand]=useState(initial>=0);
   const [showAll,reveal]=useState(initial>=0&&!isKeyRevision(versions[initial],code.version));
-  const [older,showOlder]=useState(initial>=0&&versions.length-initial>8);
-  const visible=versions.map((v,i)=>({v,i})).reverse().filter(({v})=>showAll||isKeyRevision(v,code.version));
+  const [older,showOlder]=useState(initial>=0);
+  const visible=codeTimeline(study,code,versions,showAll);
+  const minor=versions.filter(v=>!isKeyRevision(v,code.version)).length;
   const current=versions[to],base=versions[from];
   const diff=versionDiff(base?.code,current.code);
   const choose=(index:number)=>{
     if(index<0)return;
-    if(versions.length-index>8)showOlder(true);
+    if(visible.findIndex(entry=>entry.index===index)>=8||!isKeyRevision(versions[index],code.version))showOlder(true);
     setTo(index);setFrom(index-1);expand(true);
     if(!isKeyRevision(versions[index],code.version))reveal(true);
   };
@@ -46,17 +74,22 @@ export default function RevisionHistory({study,code,select,initialVersion,usage:
     return [count(participants,'participant'),clips&&count(clips,'clip'),quotes&&count(quotes,'excerpt')].filter(Boolean).join(' · ');
   };
   const restorable=expanded&&!code.archived&&current.code.version!==code.version&&versionDiff(code,restoreDraft(study,code,current.code)).length>0;
-  const changes=all?study.revisions.filter(r=>bookOf(r.after)===bookOf(code)&&[r.after.label,r.before?.label,r.reason,changeTitle({code:r.after,revision:r})].join(' ').toLowerCase().includes(query.trim().toLowerCase())).reverse():[];
+  const term=query.trim().toLowerCase();
+  const changes=all?study.revisions.filter(r=>{
+    if(bookOf(r.after)!==bookOf(code))return false;
+    const v={code:r.after,revision:r};
+    return !term||[r.after.label,r.before?.label,r.reason,changeTitle(v),revisionSummary(study,v)].join(' ').toLowerCase().includes(term);
+  }).reverse().sort((a,b)=>b.at.localeCompare(a.at)):[];
   return <div className="revision-view">
     <div className="rev-top">
       <div role="group" aria-label="History scope">
         <button aria-pressed={!all} onClick={()=>setAll(false)}>This code</button>
         <button aria-pressed={all} onClick={()=>setAll(true)}>Whole codebook</button>
       </div>
-      {!all&&<Help label="Code changes">Expand a change to see the reason, compare earlier settings or find evidence coded with those settings. Grouping clips does not change the code.</Help>}
+      {!all&&<Help label="History">Expand a change to see the reason, compare earlier settings or find evidence coded with those settings. Grouping clips does not change the code.</Help>}
     </div>
-    {all?<><input type="search" className="cu-logsearch" aria-label="Find change" value={query} placeholder="Search code, change or reason" onChange={e=>{search(e.target.value);go(0)}}/><div className="rev-log">
-      {!changes.length&&<small>No changes recorded for this codebook.</small>}
+    {all?<><input type="search" className="cu-logsearch" aria-label="Find change" value={query} placeholder="Search code, change or reason" onChange={e=>{search(e.target.value);go(0)}}/><div className="rev-list rev-log">
+      {!changes.length&&<small>{query.trim()?'No matching changes.':'No changes recorded for this codebook.'}</small>}
       {changes.slice(page*10,page*10+10).map(r=>{
         const target=study.codes.find(c=>c.id===r.codeId);
         const jump=()=>{
@@ -64,32 +97,29 @@ export default function RevisionHistory({study,code,select,initialVersion,usage:
           if(code.id===target.id){choose(versions.findIndex(v=>v.code.version===r.after.version));setAll(false)}
           else select(r.after);
         };
-        return <button key={r.id} disabled={!target} onClick={jump}>
-          <time>{date(r.at)}</time><i style={{background:r.after.color}}/>
-          <span><strong>{r.after.label}</strong></span>
-          <span>{revisionSummary(study,{code:r.after,revision:r})}</span><ArrowRight size={14}/>
-        </button>;
+        return <section key={r.id}><button className="rev-summary" disabled={!target} onClick={jump}>
+          <EventLabel study={study} v={{code:r.after,revision:r}}/>
+          <time>{date(r.at)}</time><ArrowRight size={15}/>
+        </button></section>;
       })}
     </div><Pager page={page} total={changes.length} change={go}/></>:<>
-
       <div className="rev-list">
-        {study.revisions.filter(r=>r.merge?.targetId===code.id).reverse().map(r=>
-          <section key={r.id}><button className="rev-summary" onClick={()=>select(r.after)}>
-            <ArrowRight size={15}/><strong>Merged “{r.after.label}” into “{r.merge!.targetLabel}”</strong><span>View source history</span><time>{date(r.at)}</time>
-          </button></section>)}
-        {study.revisions.filter(r=>r.after.synthesizedFrom?.includes(code.id)&&!r.before?.synthesizedFrom?.includes(code.id)).reverse().map(r=>
-          <section key={r.id}><button className="rev-summary" onClick={()=>select(r.after)}>
-            <ArrowRight size={15}/><strong>Included in “{r.after.label}”</strong><span>Summary parent</span><time>{date(r.at)}</time>
-          </button></section>)}
-        {(older?visible:visible.slice(0,8)).map(({v,i})=>{
+        {(older?visible:visible.slice(0,8)).map(({v,index:i,related})=>{
+          if(related)return <section key={v.revision!.id}><button className="rev-summary" onClick={()=>select(v.code)}>
+            <EventLabel study={study} v={v} related/>
+            <time>{date(v.revision?.at)}</time><ArrowRight size={15}/>
+          </button></section>;
           const active=expanded&&i===to;
           const number=v.code.version;
-          return <section key={number}>
+          return <section key={number} className={number===code.version?'rev-current':''}>
             <button className="rev-summary" aria-expanded={active} onClick={()=>active?expand(false):choose(i)}>
+              <EventLabel study={study} v={v}/>
+              <span className="rev-info">
+                {number===code.version&&<small>Current</small>}
+                {byVersion.has(number)&&<span>{usage(v)}</span>}
+                <time>{date(v.revision?.at)}</time>
+              </span>
               <ChevronRight size={15}/>
-              <strong>{revisionSummary(study,v)}{number===code.version&&<small>Current</small>}</strong>
-              <span>{byVersion.has(number)&&usage(v)}</span>
-              <time>{date(v.revision?.at)}</time>
             </button>
             {active&&<div className="rev-expanded">
               {current.code.variantOf&&<p className="cu-note">Originally copied from {study.codes.find(c=>c.id===current.code.variantOf?.id)?.label??'another code'}. This code is independent.</p>}
@@ -119,8 +149,8 @@ export default function RevisionHistory({study,code,select,initialVersion,usage:
         })}
       </div>
       {visible.length>8&&<button className="qv-text-button rev-more" onClick={()=>showOlder(!older)}>{older?'Show latest 8':'Show '+(visible.length-8)+' older changes'}</button>}
-      {(showAll||visible.length<versions.length)&&<button className="qv-text-button rev-more" onClick={()=>{reveal(!showAll);showOlder(!showAll);expand(false)}}>
-        {showAll?'Show key changes only':'Show all '+versions.length+' changes · '+(versions.length-visible.length)+' minor '+(versions.length-visible.length===1?'edit':'edits')+' hidden'}
+      {minor>0&&<button className="qv-text-button rev-more" onClick={()=>{reveal(!showAll);showOlder(!showAll);expand(false)}}>
+        {showAll?'Show key changes only':'Show all '+versions.length+' changes · '+minor+' minor '+(minor===1?'edit':'edits')+' hidden'}
       </button>}
     </>}
   </div>

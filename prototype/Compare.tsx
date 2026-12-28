@@ -1,5 +1,8 @@
+import {participantLabel} from './model';
 import {conditionTask,conditionName} from './taskContext';
-import {personLabel,taskLabel} from './model';
+import {taskLabel} from './model';
+import {clipRange} from './clipEditing';
+import {codedIds,preferredSources} from './recordingEvidence';
 import {EvidencePlayer} from './EvidencePlayer';
 import {initialPlayback} from './playback';
 import {saveExcerpt} from './evidencePlayback';
@@ -77,8 +80,8 @@ function CaseColumn({study,setStudy,o,openEvidence,edit,fields,repeats}:CaseProp
   const clips=study.evidence.filter(e=>e.observationId===o.id).sort((a,b)=>a.start-b.start);
   const linked=linkedClips(study,o);
   return <article className="case-column qv-panel">
-    <header><div><b>{personLabel(study.participants.find(p=>p.id===o.participantId)!)}{conditionName(o.condition)&&' · '+o.condition}</b><small>{taskLabel(study,o.task)}{repeats.has(o.id)?' · '+repeatLabel(repeats,o.id):''}{o.order?' · Order '+o.order:''}</small></div>
-      <button className="qv-icon-button" aria-label={'Edit outcome '+o.participantId} title="Edit outcome" onClick={edit}><Pencil size={15}/></button>
+    <header><div><b>{participantLabel(study,o.participantId)}{conditionName(o.condition)&&' · '+o.condition}</b><small>{taskLabel(study,o.task)}{repeats.has(o.id)?' · '+repeatLabel(repeats,o.id):''}{o.order?' · Order '+o.order:''}</small></div>
+      <button className="qv-icon-button" aria-label={'Edit outcome '+participantLabel(study,o.participantId)} title="Edit outcome" onClick={edit}><Pencil size={15}/></button>
       <button className="qv-button" onClick={()=>openEvidence(o.id,time,r?[r.id]:undefined)}>Workspace <ArrowUpRight size={14}/></button>
     </header>
     <Result localOnly study={study} o={o} large/>
@@ -103,12 +106,15 @@ function CaseColumn({study,setStudy,o,openEvidence,edit,fields,repeats}:CaseProp
         <time>{clock(Math.max(o.start,c.start))}</time>{c.text}</button>):transcript.text}</div></>}
     {!!r&&<><div className="case-label"><b>Evidence</b><small>{linked.size} linked</small></div>
     {clips.map(e=><div key={e.id} className="clip-row">
-      <button onClick={()=>inspectClip(e)}>
+      <button title="Play clip" onClick={()=>inspectClip(e)}>
         <time><Play size={11}/>{clock(e.start)}</time><span>{study.assignments.filter(a=>a.evidenceId===e.id).map(a=>{
           const c=study.codes.find(c=>c.id===a.codeId)!;
           return <span key={a.id} title={streamOf(c)} style={{borderColor:c.color}}>{study.alternativeBooks?.length&&bookOf(c)+" / "}{c.label}</span>
         })}<small>{e.memo}</small></span>
-      </button><LinkClip study={study} o={o} id={e.id} setStudy={setStudy}/>
+      </button>
+      <button className="qv-icon-button" title="Open in Workspace" aria-label={'Open in Workspace · '+participantLabel(study,o.participantId)+' · '+clipRange(e)}
+        onClick={()=>openEvidence(o.id,e.start,preferredSources(codedIds(session.recordings,e),r.id))}><ArrowUpRight size={15}/></button>
+      <LinkClip study={study} o={o} id={e.id} setStudy={setStudy}/>
     </div>)}
     {!clips.length&&<small>No coded clips</small>}</>}
     {preview&&<EvidencePlayer key={preview.id} project={study.id} clip={preview} observation={o} recordings={session.recordings} playback={initialPlayback}
@@ -173,7 +179,7 @@ export default function Compare({study,setStudy,openEvidence,filterTags,setFilte
       <h2>{scope==='participant'?'Participant':factor} outcomes <small>{items.length}</small></h2>
       <div className={'shared-grid'+(comparing?' inspecting':'')}>{items.map(({participantId,condition,conditionLabel,row})=>
         <article className="qv-panel" key={JSON.stringify([participantId,conditionLabel,condition,row.id])}>
-          <header><strong>{participantId}{condition?' · '+condition:''}</strong><small>{row.label}</small></header>
+          <header><strong>{participantLabel(study,participantId)}{condition?' · '+condition:''}</strong><small>{row.label}</small></header>
           <SingleResult study={study} value={row.value} large={comparing}/>
           {row.value?.note&&<p>{row.value.note}</p>}
         </article>)}</div>
@@ -194,7 +200,7 @@ export default function Compare({study,setStudy,openEvidence,filterTags,setFilte
         <button title={selected.length?"Review selected outcomes":"Select outcomes using the checkboxes"} className="qv-button qv-primary" disabled={!selected.length} onClick={()=>focus(selected)}><Columns2 size={16}/>Compare{selected.length?' ('+selected.length+')':''}</button>
       </div>
       <div className="compare-tools">
-        <select aria-label="Filter by participant" value={person} onChange={e=>setPerson(e.target.value)}><option value="">All participants</option>{study.participants.map(p=><option key={p.id} value={p.id}>{personLabel(p)}</option>)}</select>
+        <select aria-label="Filter by participant" value={person} onChange={e=>setPerson(e.target.value)}><option value="">All participants</option>{study.participants.map(p=><option key={p.id} value={p.id}>{participantLabel(study,p.id)}</option>)}</select>
         {allConditions.some(conditionName)&&<select aria-label="Filter by condition" value={condition} onChange={e=>setCondition(e.target.value)}><option value="">All conditions</option>{allConditions.map(c=><option key={c} value={c}>{conditionName(c)||"No condition"}</option>)}</select>}
         {(tasks.length>1||!!task)&&(tasks.length>5?<select aria-label="Filter by task" value={task} onChange={e=>setTask(e.target.value)}><option value="">All tasks</option>{tasks.map(t=><option key={t} value={t}>{taskLabel(study,t)}</option>)}</select>:<div className="switcher">{[...tasks,''].map(t=><button key={t} aria-pressed={task===t} onClick={()=>setTask(t)}>{t?taskLabel(study,t):'All tasks'}</button>)}</div>)}
         <label>Group by<select value={group} onChange={e=>setGroup(e.target.value as typeof group)}>
@@ -212,14 +218,14 @@ export default function Compare({study,setStudy,openEvidence,filterTags,setFilte
       {!!shared.length&&!!visible.length&&<h2 className="local-heading">Task &amp; recording outcomes</h2>}
       {!visible.length&&!shared.length&&<div className="qv-empty">No matches <button className="qv-text-button" onClick={()=>{setTask('');setPerson('');setCondition('');setCode('');setFilterTags([])}}>Clear filters</button></div>}
       <div className="submission-grid" style={{'--cols':Math.min(4,groups.length)} as React.CSSProperties}>{groups.map(name=><section key={name}>
-        <h2>{name}<small>{visible.filter(o=>groupOf(o)===name).length}</small></h2>
+        <h2>{group==='participantId'?participantLabel(study,name):group==='task'?taskLabel(study,name):name}<small>{visible.filter(o=>groupOf(o)===name).length}</small></h2>
         {visible.filter(o=>groupOf(o)===name).map(o=>{
           const count=linkedClips(study,o).size;
           const checked=selected.includes(o.id);
           const has=outcomesFor(study,o).some(r=>!isShared(r.scope)&&hasOutcome(r.value));
-          const label=[o.participantId,conditionTask(o,study),repeatLabel(repeats,o.id),o.order?'Order '+o.order:''].filter(Boolean).join(' · ');
+          const label=[participantLabel(study,o.participantId),conditionTask(o,study),repeatLabel(repeats,o.id),o.order?'Order '+o.order:''].filter(Boolean).join(' · ');
           return <article key={o.id} className={'submission'+(checked?' selected':'')}>
-            <header><label><input type="checkbox" aria-label={'Select '+label} checked={checked} onChange={()=>setSelection(checked?selected.filter(x=>x!==o.id):[...selected,o.id])}/>{personLabel(study.participants.find(p=>p.id===o.participantId)!)}</label>
+            <header><label><input type="checkbox" aria-label={'Select '+label} checked={checked} onChange={()=>setSelection(checked?selected.filter(x=>x!==o.id):[...selected,o.id])}/>{participantLabel(study,o.participantId)}</label>
               <small title={label}>{group!=='condition'?conditionTask(o,study):taskLabel(study,o.task)}{repeats.has(o.id)?' · '+repeatLabel(repeats,o.id):''}{o.order?' · Order '+o.order:''}</small>
               <button className="qv-icon-button" aria-label={'Edit '+label} title="Edit outcome" onClick={()=>setEditing(o.id)}><Pencil size={14}/></button></header>
             <button className="result-button" aria-label={'Inspect '+label} onClick={()=>has?focus([o.id]):setEditing(o.id)}><Result localOnly study={study} o={o} chart={chart}/></button>

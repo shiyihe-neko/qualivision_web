@@ -32,7 +32,7 @@ export function nearby(s:Study,a:Assignment){
   return [...members,...all.filter(x=>!x.code.archived&&!x.tag.relation&&x.tag.id!==a.id&&bookOf(x.code)===bookOf(first.code)
     &&members.some(m=>m.clip.id===x.clip.id||overlaps(m.clip,x.clip)))];
 }
-function log(s:Study,action:string,list:Entry[]):Study{
+function log(s:Study,action:string,list:Entry[],groupId?:string):Study{
   if(!list.length)return s;
   const byTask=new Map<string,Entry[]>();
   for(const row of list){
@@ -44,8 +44,12 @@ function log(s:Study,action:string,list:Entry[]):Study{
     const session=s.observations.find(o=>o.id===task)?.sessionId;
     const rs=s.sessions.find(r=>r.id===session)?.recordings??[];
     return {id:uid('event'),task,at:new Date().toISOString(),action,
-      items:rows.map(({code,clip})=>({codeId:code.id,label:code.label,start:clip.start,end:clip.end,
-        source:recordingNames(rs,codedIds(rs,clip))||undefined}))};
+      items:rows.map(({tag,code,clip})=>{
+        const replacementId=action==='Replaced mark'?s.assignments.find(a=>a.id===tag.id)?.codeId:undefined;
+        return {groupId:groupId??tag.relation?.id,assignmentId:tag.id,clipId:clip.id,codeId:code.id,label:code.label,
+          replacementId,replacementLabel:replacementId?s.codes.find(c=>c.id===replacementId)?.label:undefined,
+          start:clip.start,end:clip.end,source:recordingNames(rs,codedIds(rs,clip))||undefined};
+      })};
   });
   return {...s,clipEvents:[...s.clipEvents??[],...events]};
 }
@@ -76,6 +80,22 @@ export function recordRemovals(before:Study,next:Study){
   const recoded=old.filter(({tag})=>now.has(tag.id)&&now.get(tag.id)?.codeId!==tag.codeId);
   return log(log(removed.length?normalizeRelations(next):next,'Deleted mark',removed),'Replaced mark',recoded);
 }
+// Reverting an edit restores the prior annotations, never an older copy of
+// the event stream. Log the restored order if the group itself changed.
+export function restoreCoding(current:Study,prior:Study){
+  let next=recordRemovals(current,{...prior,clipEvents:current.clipEvents});
+  const active=relations(current),restored=relations(prior);
+  for(const [id,members] of active){
+    if(!restored.has(id)&&members[0].tag.relation?.kind==='choice')next=log(next,'Removed alternative relationship',members,id);
+  }
+  for(const [id,members] of restored){
+    if(members[0].tag.relation?.kind!=='choice')continue;
+    const last=active.get(id);
+    if(last?.length===members.length&&last.every((m,i)=>m.tag.id===members[i].tag.id))continue;
+    next=log(next,'Alternatives · primary first',members,id);
+  }
+  return next;
+}
 export function groupClips(s:Study,ids:string[],kind:ClipRelation['kind'],primary=ids[0],allowSeparate=false):Study{
   const all=new Map(entries(s).map(x=>[x.tag.id,x]));
   const order=[primary,...ids.filter(id=>id!==primary)];
@@ -93,7 +113,7 @@ export function groupClips(s:Study,ids:string[],kind:ClipRelation['kind'],primar
     if(rank>=0)return {...a,relation:{id,kind,rank},primaryForClip:true};
     return a.relation?.id===id?{...a,relation:undefined}:a;
   });
-  return log({...s,assignments},kind==='keep'?'Kept together':'Alternatives · primary first',rows);
+  return log({...s,assignments},kind==='keep'?'Kept together':'Alternatives · primary first',rows,id);
 }
 export type AlternativeScope='entire'|'overlap';
 export function setAlternatives(s:Study,ids:string[],primary:string,scope:AlternativeScope,allowSeparate=false){
@@ -242,7 +262,7 @@ export function combineCodes(s:Study,sourceIds:string[],name:string,targets:stri
     added.push(reading);
     changes.push([...ordered.filter(m=>!m.code.archived),reading]);
   }
-  const events=changes.flatMap(list=>log({...next,clipEvents:[]},'Alternatives · primary first',list).clipEvents??[]);
+  const events=changes.flatMap(list=>log({...next,clipEvents:[]},'Alternatives · primary first',list,list.at(-1)!.tag.relation!.id).clipEvents??[]);
   return {...next,assignments:[...s.assignments.map(a=>updated.get(a.id)??a),...added.map(m=>m.tag)],
     evidence:[...s.evidence,...added.map(m=>m.clip)],clipEvents:[...s.clipEvents??[],...events]};
 }

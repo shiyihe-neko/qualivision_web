@@ -1,3 +1,4 @@
+import {participantLabel,taskLabel} from './model';
 import {conditionTask,conditionName} from './taskContext';
 import {FigureContext,AddFigure} from './AddFigure';
 import {StageAssist} from './Research';
@@ -19,7 +20,8 @@ import {ProgressGrid,Agreement} from './PatternViews';
 import {AnalysisImport} from './AnalysisImport';
 import {ChartPie,ArrowRightLeft,Users,ChartGantt,SlidersHorizontal} from 'lucide-react';
 import './analysis.css';
-import {preferredSources,recordingNames,codedIds} from './recordingEvidence';
+import {ClipActions} from './ClipActions';
+import {recordingDisplayNames,codedIds} from './recordingEvidence';
 import SourceReport from './SourceReport';
 import {collectEvidence} from './sourceEvidence';
 import {linkedClips} from './workspaceData';
@@ -35,7 +37,7 @@ import {repeatedTasks,repeatField,repeatLabel} from './taskRepetitions';
 import Help from './Help';
 import {useDraftWarning} from './libraryStorage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowRight, BookmarkPlus, Braces, ChartColumn, Code2, Database, Filter, Play, Save, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, BookmarkPlus, Braces, ChartColumn, Code2, Database, Filter, Play, Save, X } from 'lucide-react';
 import { compareClipTotals, descendantIds, defaultSpec, externalMetrics, observationRows, summarize } from './analysisData';
 import { Result } from './Outcome';
 import { streamOf, streamsOf } from './outcomes';
@@ -176,8 +178,8 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
   const available=useMemo(()=>selectedRuns(candidateRows,participantIds,taskNames),[candidateRows,participantIds,taskNames]);
   const groups=comparisonOptions(available,conditionLabel,custom&&!report);
   const context=runContext(available);
-  const inferred=[participantIds.length!==1&&context.people===1&&available[0]?.participant,
-    taskNames.length!==1&&context.tasks===1&&available[0]?.task].filter(Boolean).join(' · ');
+  const inferred=[participantIds.length!==1&&context.people===1&&participantLabel(study,String(available[0]?.participant)),
+    taskNames.length!==1&&context.tasks===1&&taskLabel(study,String(available[0]?.task))].filter(Boolean).join(' · ');
   const group=Object.hasOwn(groups,requestedGroup)?requestedGroup:'overall';
   const grouped=useMemo(()=>summarize(comparisonRows,group,metric,weighting),[comparisonRows,group,metric,weighting]);
   const visibleRows=selectedGroup&&group!=='overall'?comparisonRows.filter(r=>
@@ -202,7 +204,6 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
     return compareClipTotals(before,rows,affected);
   },[projected,readings,rows,choice,bookFilter,baseStream,condition,filterTags,codeId,datasetId]);
   const inScope=new Set(scopedAssignments.map(a=>a.evidenceId));
-  const openResult=(id:string,clip?:Study['evidence'][number])=>openEvidence(id,clip?.start,clip?.recordingIds);
   const selectedObservation = study.observations.find(o => o.id === evidenceObservation);
   const taskSources=useMemo(()=>evidenceObservation&&!report?collectEvidence(data,{observationId:evidenceObservation}):[],[data,evidenceObservation,report]);
   const activeClips=new Map(taskSources.filter(r=>r.clip&&r.code&&scopeIds.has(r.code.id)).map(r=>[r.id,r]));
@@ -334,9 +335,9 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
   const datasetControl=study.datasets.length>0&&<label>Dataset<select aria-label="External dataset" value={datasetId} onChange={e => { setDatasetId(e.target.value); if (metric.startsWith('external_')) changeMetric('mark_count'); if(builder.y.startsWith('external_')||builder.x.startsWith('external_'))setBuilder(preset('bar')); }}><option value="">No external dataset</option>{study.datasets.map(d => <option key={d.id} value={d.id}>{d.name} · {d.grain === 'participant' ? "Participant-level" : "Observation-level"}</option>)}</select></label>;
   const measureControls=<>{datasetControl}<label>Measure<select aria-label="Comparison measure" value={metric} onChange={e=>changeMetric(e.target.value)}>
     {Object.entries(allMetrics).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></>;
-  const taskDetails=compare&&!report&&(!custom||editorTab!=='templates')&&<details className="qv-details"><summary>Inspect task data</summary><DataTable rows={comparisonRows.map(r=>({Participant:r.participant,...(hasCondition?{Condition:r.condition}:{}),Task:r.task,Complete:r.coding_reviewed?'Yes':'No',Value:r[activeMetric]??null}))}/><button className="qv-button" onClick={() => download(preview&&!choice?'analysis-preview.csv':'analysis-observations.csv',toCsv(tableRows.filter(r=>preview&&!choice||r.coding_reviewed)), 'text/csv')}><ArrowDownToLine size={14}/>Export analysis table</button></details>;
+  const taskDetails=compare&&!report&&(!custom||editorTab!=='templates')&&<details className="qv-details"><summary>Inspect task data</summary><DataTable rows={comparisonRows.map(r=>({Participant:participantLabel(study,String(r.participant)),...(hasCondition?{Condition:r.condition}:{}),Task:taskLabel(study,String(r.task)),Complete:r.coding_reviewed?'Yes':'No',Value:r[activeMetric]??null}))}/><button className="qv-button" onClick={() => download(preview&&!choice?'analysis-preview.csv':'analysis-observations.csv',toCsv(tableRows.filter(r=>preview&&!choice||r.coding_reviewed)), 'text/csv')}><ArrowDownToLine size={14}/>Export analysis table</button></details>;
   const addResult:AddResult=result=>{
-    const snapshotScope=[scopeLabel,participantIds.join(', ')||'All participants',taskNames.join(', ')||'All tasks',
+    const snapshotScope=[scopeLabel,participantIds.map(id=>participantLabel(study,id)).join(', ')||'All participants',taskNames.map(t=>taskLabel(study,t)).join(', ')||'All tasks',
       condition,...filterTags,dimension,(stats||custom&&(!building||builder.y.startsWith('external_')||builder.x.startsWith('external_')))&&external?.name,...new Set(comparisonRows.map(r=>r.clip_choices).filter(Boolean))].filter(Boolean).join(' · ');
     const scoped=rows.filter(r=>r.coding_included);
     const progress=result.title==='Coding progress';
@@ -383,17 +384,17 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
       <button className="qv-text-button" onClick={editFinding}>View finding →</button><button className="qv-icon-button" aria-label="Dismiss" onClick={()=>setAdded('')}><X size={15}/></button></div>}
     {pending!==undefined&&<FindingDialog study={study} active={active} result={pending} close={()=>pick(undefined)} save={saveFinding}/>}
     {!report&&!dataView&&!agreementView&&<ProgressGrid rows={tableRows} study={study} selected={evidenceObservation} select={setEvidenceObservation}/>}
-    {!report&&!dataView&&!agreementView&&selectedObservation && <div className="qv-observation-evidence"><div className="qv-panel-heading"><strong>{selectedObservation.participantId} · {conditionTask(selectedObservation,study)}</strong><button className="qv-button" onClick={() => openResult(selectedObservation.id)}><Play size={13}/>Open in Workspace</button><button className="qv-icon-button" aria-label="Close task details" onClick={()=>setEvidenceObservation('')}><X size={15}/></button></div>{selectedObservation.outcome&&<div className="qr-submission"><button className="analysis-result" onClick={()=>inspect(selectedObservation.id)}><Result study={study} o={selectedObservation}/><span data-html2canvas-ignore>Inspect outcome ↗</span></button><AddFigure target=".qr-submission" origins={()=>rowOrigins([{participant:selectedObservation.participantId,task:selectedObservation.task}])} title="Task outcome" note={[selectedObservation.participantId,selectedObservation.task,selectedObservation.condition].join(" · ")}/></div>}{supportingQuotes.length>0&&<details className="se-analysis-quotes" open>
+    {!report&&!dataView&&!agreementView&&selectedObservation && <div className="qv-observation-evidence"><div className="qv-panel-heading"><strong>{participantLabel(study,selectedObservation.participantId)} · {conditionTask(selectedObservation,study)}</strong><button className="qv-button" onClick={() => openEvidence(selectedObservation.id)}>Open in Workspace <ArrowUpRight size={13}/></button><button className="qv-icon-button" aria-label="Close task details" onClick={()=>setEvidenceObservation('')}><X size={15}/></button></div>{selectedObservation.outcome&&<div className="qr-submission"><button className="analysis-result" onClick={()=>inspect(selectedObservation.id)}><Result study={study} o={selectedObservation}/><span data-html2canvas-ignore>Inspect outcome ↗</span></button><AddFigure target=".qr-submission" origins={()=>rowOrigins([{participant:selectedObservation.participantId,task:selectedObservation.task}])} title="Task outcome" note={[participantLabel(study,selectedObservation.participantId),conditionTask(selectedObservation,study)].join(" · ")}/></div>}{supportingQuotes.length>0&&<details className="se-analysis-quotes" open>
           <summary>Linked excerpts · {supportingQuotes.length}</summary>
           {supportingQuotes.map(row=><article key={row.id}>
             <small>{[row.source,row.recording,row.file,row.range,row.code?.label].filter(Boolean).join(' · ')}</small>
             <blockquote>{row.quote}</blockquote>
             <div>{row.links?.map(id=>{
               const mark=activeClips.get(id);
-              return mark&&<button className="qv-text-button" key={id} title={mark.recording} onClick={()=>openEvidence(selectedObservation.id,mark.clip!.start,preferredSources(mark.recordingIds,row.recordingIds[0]))}><Play size={12}/>{mark.source} · {mark.range} · {mark.recording}</button>;
+              return mark?.clip&&mark.task&&<ClipActions key={id} study={study} task={mark.task} clip={mark.clip} preferred={row.recordingIds[0]} open={openEvidence} label={[mark.source,mark.range,mark.recording].filter(Boolean).join(' · ')}/>;
             })}</div>
           </article>)}
-        </details>}{data.evidence.filter(e => inScope.has(e.id) && e.observationId === selectedObservation.id).map(e => <button key={e.id} onClick={() => openResult(e.observationId,e)}><span className="qv-mono">{clipRange(e)}</span><span>{scopedAssignments.filter(a => a.evidenceId === e.id).map(a => study.codes.find(c => c.id === a.codeId)?.label).join(' / ')}</span><p><small>Coded on {recordingNames(taskRecordings,codedIds(taskRecordings,e))||'unspecified recording'}</small>{e.memo&&<><br/>{e.memo}</>}</p><ArrowRight size={14}/></button>)}</div>}
+        </details>}{data.evidence.filter(e => inScope.has(e.id) && e.observationId === selectedObservation.id).map(e => <div className="qa-evidence-row" key={e.id}><ClipActions study={study} task={selectedObservation} clip={e} open={openEvidence}/><span>{scopedAssignments.filter(a => a.evidenceId === e.id).map(a => study.codes.find(c => c.id === a.codeId)?.label).join(' / ')}</span><p><small>Coded on {recordingDisplayNames(taskRecordings,codedIds(taskRecordings,e))||'unspecified recording'}</small>{e.memo&&<><br/>{e.memo}</>}</p></div>)}</div>}
     <section className="qv-panel qa-main">
       {report&&<ReportNav page={page} go={p=>{go(p);setAdded('')}}/>}
       {report&&page!=='Evidence library'?<Reporting options={exportOptions} setOptions={setExportOptions} study={study} setStudy={setStudy} page={page} go={go} active={active} select={select} add={pick} analyze={()=>{setReport(false);if(mode==='Data')setMode('Frequency')}} open={openEvidence} notify={notify}/>:<>
@@ -561,7 +562,7 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
       </>}
     </section>
       {selectedGroup&&<div className="qa-panel"><div className="qa-line"><strong>{selectedGroup} · {visibleRows.length} {visibleRows.length===1?'task run':'task runs'}</strong><button className="qv-text-button" onClick={()=>setSelectedGroup('')}>Clear selection</button></div>
-        <div className="qa-key">{visibleRows.map(r=><button className="qv-button" key={String(r.observation_id)} onClick={()=>openResult(String(r.observation_id))}>{r.participant} · {conditionTask({condition:String(r.condition??''),task:String(r.task??'')},study)} {repeatLabel(repeats,String(r.observation_id))}</button>)}</div></div>}
+        <div className="qa-key">{visibleRows.map(r=><button className="qv-button" key={String(r.observation_id)} onClick={()=>openEvidence(String(r.observation_id))}>{participantLabel(study,String(r.participant))} · {conditionTask({condition:String(r.condition??''),task:String(r.task??'')},study)} {repeatLabel(repeats,String(r.observation_id))}</button>)}</div></div>}
       {taskDetails}
     {saving && <div className="qv-modal-backdrop"><section className="qv-modal" role="dialog" aria-modal="true" aria-label="Save view"><button className="qv-modal-close" aria-label="Close" onClick={() => setSaving(false)}><X size={20}/></button><h2>Save analysis view<Help label="Saved view">Saves the chart settings and filters. Reopen a view to use current data. Report snapshots keep the original results.</Help></h2><label className="qv-field">View name<input value={viewName} onChange={e => setViewName(e.target.value)} placeholder="For example: A/B comparison for route planning"/></label><button className="qv-button qv-primary" disabled={!viewName.trim()||editorTab==='dsl'&&spec!==appliedSpec} onClick={saveView}><Save size={15}/>Save</button></section></div>}
       </>:empty?emptyScope:!included.size&&narrowed?<div className="qa-empty">

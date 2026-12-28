@@ -2,6 +2,7 @@ import React,{useState,useRef,useEffect} from 'react';
 import {ArrowUp,ArrowDown,Plus,X,ChartColumn,Library,FileText,Quote,Film,Table2,ArrowUpRight,Trash2} from 'lucide-react';
 import {type Study,type Finding,type ReportRef,type AnalysisResult,type ReportDraft} from './model';
 import {draftFor,move,unused,findingCoverage,type ReportOptions} from './reporting';
+import {ClipActions} from './ClipActions';
 import {ResultTable} from './ResultTable';
 import {ReportPreview} from './ReportPreview';
 import './reporting.css';
@@ -98,6 +99,8 @@ export function Reporting({options,setOptions,study,setStudy,page,go,active,sele
       {f.items.map((ref,i)=>{
         const a=items.get(ref.id);if(!a)return null;
         const e=a.evidence;
+        const task=e?.observationId&&study.observations.find(o=>o.id===e.observationId);
+        const clip=task&&a.origins?.clips.length===1&&study.evidence.find(c=>c.id===a.origins!.clips[0]&&c.observationId===task.id);
         return <article className="qr-item" key={a.id}>
           <div className="qr-row"><strong><ItemIcon a={a}/>{a.title}</strong>
             <div className="qr-actions">
@@ -112,7 +115,8 @@ export function Reporting({options,setOptions,study,setStudy,page,go,active,sele
           {a.image&&<details open={f.items.length<=2}><summary>Chart snapshot · {new Date(a.created).toLocaleDateString()}</summary><img src={a.image} alt={a.title}/></details>}
           {!!a.rows.length&&!a.image&&<details><summary>Results · {a.rows.length} rows</summary><ResultTable rows={a.rows}/></details>}
           {e?.quote&&<blockquote>{e.quote}</blockquote>}
-          {e?.observationId&&study.observations.some(o=>o.id===e.observationId)&&<button className="qv-text-button" onClick={()=>open(e.observationId!,e.start,e.recordingIds)}>Open in Workspace <ArrowUpRight size={14}/></button>}
+          {task&&e&&(clip?<ClipActions study={study} task={task} clip={clip} open={open} label="Play clip"/>:
+            <button className="qv-text-button" onClick={()=>open(task.id,e.start,e.recordingIds)}>Open in Workspace <ArrowUpRight size={14}/></button>)}
           <input aria-label={'Caption for '+a.title} value={ref.caption??''} placeholder="Add a caption…" onChange={ev=>update(ref.id,{caption:ev.target.value})}/>
         </article>;
       })}

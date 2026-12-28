@@ -1,3 +1,5 @@
+import {ClipActions,ClipPreview} from './ClipActions';
+import {participantLabel} from './model';
 import {conditionTask} from './taskContext';
 import {markOrigins} from './reporting';
 import {AddFigure} from './AddFigure';
@@ -10,11 +12,12 @@ import {sections} from './comparison';
 import type {Row,Study} from './model';
 import {repeatedTasks,repeatLabel} from './taskRepetitions';
 import Help from './Help';
-import {recordingNames,codedIds} from './recordingEvidence';
+import {recordingDisplayNames,codedIds} from './recordingEvidence';
 import {clipRange} from './clipEditing';
 
 type Props={by:string;eligible:Row[];open:(id:string,time?:number,recordings?:string[])=>void;study:Study;tasks:Set<string>;book:string;stream:string};
 export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props){
+  const [preview,play]=useState<Study['evidence'][number]>();
   const [mode,setMode]=useTimelineLayout(study.id);
   const [choice,choose]=useState(''),[task,setTask]=useState('');
   const [focused,setFocused]=useState('');
@@ -35,7 +38,7 @@ export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props
   if(!o||!name)return <div className="time-compare">No tasks or active codes in this selection.</div>;
   const repeats=repeatedTasks(study.observations);
   if(by!=='overall'){
-    const groups=sections(eligible,[],by);
+    const groups=sections(eligible,[],by,study);
     const taskMap=new Map(study.observations.map(t=>[t.id,t]));
     const longest=Math.max(...eligible.map(r=>Number(r.observed_seconds)));
     const lanesByRun=new Map(eligible.map(r=>{
@@ -43,7 +46,9 @@ export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props
       const lanes=timelineRows(study,codes,study.evidence.filter(e=>e.observationId===t.id),mode,(relative?t.end-t.start:longest)*.005).filter(l=>l.marks.length);
       return [t.id,{lanes,spans:visibleTimes(lanes.flatMap(l=>l.marks),filter)}] as const;
     }));
+    const previewTask=preview&&taskMap.get(preview.observationId);
     return <section className="qa-panel qx">
+      {preview&&previewTask&&<ClipPreview study={study} task={previewTask} clip={preview} open={open} close={()=>play(undefined)}/>}
       <div className="qa-line"><strong>Aligned timelines</strong><span>{cases.length} runs with marks · {name}</span>
         {!book&&books.length>1&&<select aria-label="Timeline codebook" value={name} onChange={e=>choose(e.target.value)}>{books.map(b=><option key={b}>{b}</option>)}</select>}
         <div className="qa-options" role="group" aria-label="Timeline layout">{layoutOptions}</div>
@@ -59,14 +64,14 @@ export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props
           const rs=study.sessions.find(s=>s.id===t.sessionId)?.recordings??[];
           const len=relative?t.end-t.start:longest;
           const {lanes,spans}=lanesByRun.get(t.id)!;
-          return <div key={t.id} className="qx-case"><div>{t.participantId} · {[conditionTask(t,study),repeatLabel(repeats,t.id)].filter(Boolean).join(' · ')} · {+(t.end-t.start).toFixed(2)} s</div>
+          return <div key={t.id} className="qx-case"><div>{participantLabel(study,t.participantId)} · {[conditionTask(t,study),repeatLabel(repeats,t.id)].filter(Boolean).join(' · ')} · {+(t.end-t.start).toFixed(2)} s</div>
             {!spans.length?'No matching marks':lanes.map(l=>{
               const ids=new Set(l.marks.map(m=>m.assignmentId));
               return <div className="qx-lane" key={l.key}><span>{l.label}</span><div style={{height:16*l.height+4,width:(t.end-t.start)/len*100+'%'}}>
               {spans.filter(m=>ids.has(m.assignmentId)).map((m,j)=>{
                 const sources=codedIds(rs,m.clip);
-                const label=m.code.label+' · '+clipRange(m.clip)+' · '+recordingNames(rs,sources);
-                return <button key={j} title={label} aria-label={label} style={{background:m.code.color,top:m.lane*16+3,left:100*(m.part.start-t.start)/(t.end-t.start)+'%',width:m.part.end===undefined?5:100*(m.part.end-m.part.start)/(t.end-t.start)+'%'}} onClick={()=>open(t.id,m.clip.start,sources)}/>;
+                const label=m.code.label+' · '+clipRange(m.clip)+' · '+recordingDisplayNames(rs,sources);
+                return <button key={j} title={'Play clip · '+label} aria-label={'Play clip · '+label} style={{background:m.code.color,top:m.lane*16+3,left:100*(m.part.start-t.start)/(t.end-t.start)+'%',width:m.part.end===undefined?5:100*(m.part.end-m.part.start)/(t.end-t.start)+'%'}} onClick={()=>play(m.clip)}/>;
               })}</div></div>;
             })}</div>;
         })}</div>)}</div>
@@ -86,7 +91,7 @@ export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props
       {!book&&books.length>1?<select aria-label="Overlap codebook" value={name} onChange={e=>{choose(e.target.value);hide([])}}>
         {books.map(b=><option key={b}>{b}</option>)}</select>:<b>{name}</b>}
       <select aria-label="Overlap task" value={o.id} onChange={e=>{setTask(e.target.value);hide([])}}>
-        {cases.map(x=><option key={x.id} value={x.id}>{[x.participantId,conditionTask(x,study),repeatLabel(repeats,x.id)].filter(Boolean).join(' · ')}</option>)}
+        {cases.map(x=><option key={x.id} value={x.id}>{[participantLabel(study,x.participantId),conditionTask(x,study),repeatLabel(repeats,x.id)].filter(Boolean).join(' · ')}</option>)}
       </select>
       <div role="group" aria-label="Timeline layout">{layoutOptions}</div>
       <div role="group" aria-label="Compare time ranges">
@@ -94,7 +99,7 @@ export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props
           <button key={id} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}
       </div>
       <Help label="Code overlap">By type separates time ranges and single points. Overlap shows when at least two different codes occur at the same task time across recordings. Use Clip choices to select the primary mark or an alternative. Time filters only change this chart.</Help>
-      <AddFigure origins={()=>markOrigins(study,parts)} title="Timeline" disabled={!parts.length} note={[o.participantId,conditionTask(o,study),repeatLabel(repeats,o.id),timelineLayouts[mode],filter+' ranges'].join(' · ')}/>
+      <AddFigure origins={()=>markOrigins(study,parts)} title="Timeline" disabled={!parts.length} note={[participantLabel(study,o.participantId),conditionTask(o,study),repeatLabel(repeats,o.id),timelineLayouts[mode],filter+' ranges'].join(' · ')}/>
     </div></div>
     <div className="track-body overlap-chart">
       <div className="track-line">{rows.length?<label><input type="checkbox" checked={included.length===rows.length} ref={el=>{if(el)el.indeterminate=!!included.length&&included.length<rows.length}} onChange={e=>hide(e.target.checked?[]:rows.map(r=>r.key))}/><span data-html2canvas-ignore>Select all</span></label>:<span/>}
@@ -114,9 +119,9 @@ export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props
       })}
       {!rows.length?'No coding for this task and codebook.':!included.length?'Select a row to compare.':!parts.length?(filter==='overlap'?'No overlap between these codes.':'No separate ranges for these codes.'):null}
       {mode!=='code'&&<div className="qa-key">{codes.filter(c=>rows.some(r=>r.marks.some(m=>m.code.id===c.id))).map(c=><span key={c.id}><i style={{background:c.color}}/>{c.label}</span>)}</div>}
-      {focus&&<div className="qa-stats"><strong>{focus.code.label} · {clipRange(focus.clip)}</strong>
-        <span>{recordingNames(recordings,sources)||'Recording unspecified'}</span>
-        <button className="qv-text-button" onClick={()=>open(o.id,focus.clip.start,sources)}>Open in Workspace ↗</button>
+      {focus&&<div className="qa-stats"><strong>{focus.code.label}</strong>
+        <span>{recordingDisplayNames(recordings,sources)||'Recording unspecified'}</span>
+        <ClipActions study={study} task={o} clip={focus.clip} open={open}/>
       </div>}
     </div>
   </section>

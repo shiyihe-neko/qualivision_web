@@ -13,6 +13,8 @@ import { ArrowDownToLine, ArrowUpFromLine, ChartNoAxesCombined, Check, CircleHel
 import {ProjectForm,ProjectStart,projectFromFile} from './ProjectForm';
 import { migrateSampleToEnglish } from './sampleMigration';
 import { download, isStudy, Page, Study } from './model';
+import {RecodeProvider} from './ClipRecode';
+import {WorkspaceJump} from './ClipActions';
 import Workspace,{type WorkspaceSeek} from './Workspace';
 import Codebook from './Codebook';
 import ParticipantLibrary from './ParticipantLibrary';
@@ -152,7 +154,7 @@ function ProjectApp({initial}:{initial:Initial}){
   return <ResearchProvider study={study} key={study.id}><div className="qv-app studio">
     <header className="app-header">
       <StudioBrand/>
-      <small className="version-label">v0.7.71</small>
+      <small className="version-label">v0.7.72</small>
       <div className="study-select"><select aria-label="Current study" value={study.id} onChange={async e=>{
         const active=e.target.value;
         if(!await canLeave())return;
@@ -178,6 +180,8 @@ function ProjectApp({initial}:{initial:Initial}){
       {page==='compare'&&<StageAssist stage="comparison"/>}
       {page==='codes'&&<StageAssist stage="codebook"/>}
       {page==='data'&&<StageAssist stage="preparation"/>}
+      <WorkspaceJump.Provider value={async(id,t,ids)=>{if(await canLeave())openEvidence(id,t,ids)}}>
+      <RecodeProvider {...{study,page,setStudy}} open={async(...args)=>{if(await canLeave())openEvidence(...args)}}>
       <FileManager study={study} setStudy={setStudy} hasDraft={hasDraft}>
       {(page==='compare'||comparedStudy===study.id)&&<div hidden={page!=='compare'}><Compare key={study.id} {...{study,setStudy,openEvidence,filterTags,setFilterTags,focusId}} clearFocus={()=>setFocusId('')} onImport={()=>setImporting(true)}/></div>}
         {page === 'workspace' && <Workspace configureAI={() => setPage('ai')} filterTags={filterTags} setFilterTags={setFilterTags} key={study.id} study={study} setStudy={setStudy} observationId={observationId} setObservationId={async (id,row)=>{
@@ -194,6 +198,8 @@ function ProjectApp({initial}:{initial:Initial}){
         {page === 'ai' && <AISettings notify={notify}/>}
         {page === 'guide' && <Guide navigate={setPage} demo={()=>setImporting('demo')}/>}
       </FileManager>
+      </RecodeProvider>
+      </WorkspaceJump.Provider>
     </main>
     <DialogHost/>
     {(importing===true||importing==='demo')&&<BatchImport key={'batch-'+study.id} study={study} setStudy={setStudy} close={dismissImport} demo={importing==='demo'} single={()=>setImporting('single')} done={(before,next)=>{

@@ -77,3 +77,17 @@ export function revisionSummary(study:Study,v:Version){
     :field+' · '+(old||'None')+' → '+(next||'None');
   return summary+(main.length>1?' + '+(main.length-1)+' more':'');
 }
+
+// A merge into this code or its inclusion in a summary belongs on the same
+// timeline, but neither action creates a new version of the selected code.
+export function codeTimeline(study:Study,code:Code,versions:Version[],showAll:boolean){
+  const entries=versions.flatMap((v,index)=>showAll||isKeyRevision(v,code.version)
+    ?[{v,index,related:false}]:[]);
+  for(const revision of study.revisions){
+    if(revision.merge?.targetId===code.id||
+      (revision.after.synthesizedFrom?.includes(code.id)&&!revision.before?.synthesizedFrom?.includes(code.id))){
+      entries.push({v:{code:revision.after,revision},index:-1,related:true});
+    }
+  }
+  return entries.reverse().sort((a,b)=>(b.v.revision?.at??'').localeCompare(a.v.revision?.at??''));
+}

@@ -1,7 +1,7 @@
 import React from 'react';
 import {type MaterialAnnotation as Annotation,type Code} from './model';
 import {clipOptions,linkIds,type NewClip} from './sourceEvidence';
-import {recordingNames,recordingLabel} from './recordingEvidence';
+import {recordingDisplayNames,recordingLabel} from './recordingEvidence';
 import type {Recording} from './model';
 
 export function Seconds({title,start,end,update}:{title:string;start:number;end?:number;update:(start:number,end?:number)=>void}){
@@ -50,7 +50,7 @@ export function ExcerptClips({preview,draft,options,recordings,target,timed,code
     {create&&<div className="se-new-clip"><div className="se-link-title"><strong>New {code.kind==='point'?'event':'clip'}</strong>
 
       <button className="qv-text-button" onClick={()=>setCreate(undefined)}>Cancel clip</button></div>
-      <small>Code on · {recordingNames(recordings,targets)||'No recording selected'}</small>
+      <small>Code on · {recordingDisplayNames(recordings,targets)||'No recording selected'}</small>
       <Seconds title="Video"  start={create.start} end={create.end} update={(start,end)=>setCreate({...create,start,end})}/>
       <small>Only the new video mark uses these times.</small>
     </div>}

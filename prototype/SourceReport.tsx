@@ -1,11 +1,14 @@
 /// <reference types="vite/client" />
+import {groupDisplayName} from './comparison';
+import {participantLabel,taskLabel} from './model';
 import {conditionTask} from './taskContext';
 import {evidenceResult} from './reporting';
 import type {AnalysisResult} from './model';
 import {groupName} from './projectTables';
 import {labels} from './comparison';
 import type {Row} from './model';
-import {preferredSources,recordingLabel} from './recordingEvidence';
+import {ClipActions} from './ClipActions';
+import {shortRecording,textFileLabel,recordingDisplayNames} from './recordingEvidence';
 import React,{useEffect,useMemo,useState} from 'react';
 import {Download,Plus} from 'lucide-react';
 import {download,type Study,type Material,type MaterialAnnotation} from './model';
@@ -26,9 +29,9 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
     const active=new Set(records.map(r=>r.sessionId));
     return study.sessions.filter(s=>active.has(s.id)).flatMap(s=>s.recordings.map(r=>({
       id:r.id,session:s.id,key:JSON.stringify([s.id,r.id]),
-      name:[s.participantId,s.label,recordingLabel(s.recordings,r.id)].filter(Boolean).join(' · ')
+      name:[participantLabel(study,s.participantId),taskLabel(study,s.label),shortRecording(s.recordings,r.id)].filter(Boolean).join(' · ')
     })));
-  },[study.sessions,records]);
+  },[study,records]);
   const selected=workspaceRecording??choices.find(r=>r.key===recording);
   useEffect(()=>{
     onSessionChange?.(selected?.session??'');
@@ -68,7 +71,7 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
       evidenceGroups.get(key)!.push(r);
     }
   }
-  const reportScope=[reading,filter.participantIds?.length?'Participants · '+filter.participantIds.join(', '):'',filter.taskNames?.length?'Tasks · '+filter.taskNames.join(', '):'',by!=='overall'&&'Compare by '+dimension].filter(Boolean).join(' · ');
+  const reportScope=[reading,filter.participantIds?.length?'Participants · '+filter.participantIds.map(id=>participantLabel(study,id)).join(', '):'',filter.taskNames?.length?'Tasks · '+filter.taskNames.map(task=>taskLabel(study,task)).join(', '):'',by!=='overall'&&'Compare by '+dimension].filter(Boolean).join(' · ');
 
   const visible=new Set(rows.map(r=>r.id));
   const countLinks=all.reduce((sum,r)=>sum+(r.links?.filter(id=>visible.has(r.id)||visible.has(id)).length??0),0);
@@ -81,6 +84,8 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
   }
   const byCode=new Map<string,RecordItem[]>();
   for(const r of rows)if(r.code){const list=byCode.get(r.code.id)??[];list.push(r);byCode.set(r.code.id,list)}
+  const sourceName=(r:RecordItem)=>recordingDisplayNames(study.sessions.find(s=>s.id===r.sessionId)?.recordings??[],r.recordingIds)||r.recording;
+  const fileName=(r:RecordItem)=>r.material?textFileLabel(r.material):r.file;
   function card(r:RecordItem):React.ReactNode{
     const parents=(r.links??[]).flatMap(id=>index.get(id)??[]);
     const clip=r.clip?r:undefined;
@@ -92,19 +97,21 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
         {!compact&&r.clip&&r.task&&complete&&!complete.has(r.task.id)&&<small className="qa-preview">In progress</small>}
         {pick&&<button className="qv-text-button" onClick={()=>pick({...evidenceResult(r,roles?.get(r.id)),preliminary:!!r.task&&!!complete&&!complete.has(r.task.id)})}><Plus size={14}/>Add to finding</button>}
         {onText&&r.material&&r.annotation&&<button className="qv-text-button" onClick={()=>onText(r.material!,r.annotation!)}>Edit</button>}
-        {clip?.task&&clip.recordingIds.length>0&&<button className="qv-text-button" onClick={()=>playClip?playClip(clip.clip!,selected?.id):openEvidence(clip.task!.id,clip.clip!.start,preferredSources(clip.recordingIds,selected?.id))}>{playClip?'Preview':'Go to clip'}</button>}
+        {clip?.task&&clip.clip&&(playClip?
+          <button className="qv-text-button" onClick={()=>playClip(clip.clip!,selected?.id)}>Preview</button>:
+          <ClipActions study={study} task={clip.task} clip={clip.clip} preferred={selected?.id} open={openEvidence} label="Play clip"/>)}
       </div>
-      <small>{[r.participant,r.task&&conditionTask(r.task,study),!r.clip&&r.scope,!r.clip&&r.file,r.range].filter(Boolean).join(' · ')}</small>
-      {r.recording&&<div className="em-attribution"><strong>{r.clip?'Coded on':r.source==='Transcript'?'Transcript from':'Source'}</strong> {r.recording}</div>}
+      <small>{[participantLabel(study,r.participant),r.task&&conditionTask(r.task,study),!r.clip&&r.scope,!r.clip&&fileName(r),r.range].filter(Boolean).join(' · ')}</small>
+      {r.recording&&<div className="em-attribution"><strong>{r.clip?'Coded on':r.source==='Transcript'?'Transcript from':'Source'}</strong> {sourceName(r)}</div>}
       {r.quote&&<blockquote>“{r.quote}”</blockquote>}
       {r.memo&&<p>{r.memo}</p>}
       {compact&&r.annotation&&renderMatch?.(r,visibleClips)}
       {compact&&r.clip&&supporting.get(r.id)?.map(q=><details key={q.id} className="se-support">
-        <summary>Linked · {q.source} {q.recording&&'from '+q.recording} · {q.range||q.file}</summary><blockquote>{q.quote}</blockquote>
+        <summary>Linked · {q.source} {q.recording&&'from '+sourceName(q)} · {q.range||fileName(q)}</summary><blockquote>{q.quote}</blockquote>
       </details>)}
       {!compact&&parents.map(p=><div className="se-connected" key={p.id}>
-        <small>Linked to {p.source.toLowerCase()} · {p.task?.task} · {p.range} · {p.recording}</small>
-        <button className="qv-text-button" onClick={()=>openEvidence(p.task!.id,p.clip!.start,preferredSources(p.recordingIds,r.recordingIds[0]??selected?.id))}>Go to clip</button>
+        <small>Linked to {p.source.toLowerCase()} · {p.task&&conditionTask(p.task,study)} · {p.range} · {sourceName(p)}</small>
+        {p.task&&p.clip&&<ClipActions study={study} task={p.task} clip={p.clip} preferred={r.recordingIds[0]??selected?.id} open={openEvidence} label="Play clip"/>}
       </div>)}
       {r.stale&&<small className="se-stale">Some linked clips are outside this view or unavailable.</small>}
     </article>
@@ -132,7 +139,7 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
       <div className="se-totals">{compact&&workspaceRecording&&<small>Timeline filter · {selection?.name??'Selected recording'}</small>}{counts.clips} {counts.clips===1?'clip':'clips'} · {counts.quotes} coded {counts.quotes===1?'excerpt':'excerpts'}{(countLinks>0||counts.quotes>0)&&<> · {countLinks} {countLinks===1?'link':'links'}</>}{counts.notes?' · '+counts.notes+(counts.notes===1?' note':' notes'):''}</div>
       {comparison&&by!=='overall'&&rows.length>0&&<div className="se-summary">
         <table><thead><tr><th>{dimension}</th><th>Participants</th><th>Tasks with evidence</th>{sources.filter(accepts).map(s=><th key={s}>{s}</th>)}</tr></thead>
-        <tbody>{[...evidenceGroups].sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})).map(([key,list])=><tr key={key}><td>{key}</td><td>{new Set(list.map(r=>r.participant)).size}</td><td>{new Set(list.flatMap(r=>r.task?[r.task.id]:[])).size}</td>
+        <tbody>{[...evidenceGroups].sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})).map(([key,list])=><tr key={key}><td>{groupDisplayName(study,by,key)}</td><td>{new Set(list.map(r=>r.participant)).size}</td><td>{new Set(list.flatMap(r=>r.task?[r.task.id]:[])).size}</td>
           {sources.filter(accepts).map(s=>{const t=evidenceTotals(list.filter(r=>r.source===s));return <td key={s}>{t.clips+t.quotes+t.notes}</td>})}</tr>)}</tbody></table>
         <small>Distinct clips and text records by source. Shared text stays separate from individual tasks.{by==='tag'?' A participant may have several tags.':''}</small>
       </div>}
@@ -151,7 +158,7 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
       <div className="se-list">{compact?groups.map(bundle):[...participants].sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})).map(([person,sets])=>{
         const totals=evidenceTotals(sets.flat());
         return <details key={person} className="qa-group" open={participants.size===1}>
-          <summary>{person}<span>{totals.clips} clips · {totals.quotes} excerpts{totals.notes?' · '+totals.notes+' notes':''}</span></summary>
+          <summary>{participantLabel(study,person)}<span>{totals.clips} clips · {totals.quotes} excerpts{totals.notes?' · '+totals.notes+' notes':''}</span></summary>
           {sets.map(bundle)}
         </details>;
       })}{!rows.length&&<p className="se-hint">{'No evidence matches these filters.'}</p>}</div>

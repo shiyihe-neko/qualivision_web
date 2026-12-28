@@ -89,8 +89,19 @@ export function removeMark(study:Study,tag:Assignment){
 
 export type ClipCodeAction='replace'|'additional';
 
+// The same code may legitimately describe different bounds in one group.
+export const readingKey=(group:string,clip:Evidence)=>JSON.stringify([group,clip.start,clip.end]);
+
 export function clipCodeOptions(study:Study,tag:Assignment,clip:Evidence,source:Code,action:ClipCodeAction){
   const assigned=new Set(study.assignments.filter(a=>a.evidenceId===clip.id).flatMap(a=>[a.codeId,a.alternative?.codeId]));
+  if(action==='replace'&&tag.relation){
+    const group=tag.relation.id;
+    for(const a of study.assignments){
+      if(a.relation?.id!==group)continue;
+      const other=study.evidence.find(e=>e.id===a.evidenceId);
+      if(other&&readingKey(group,other)===readingKey(group,clip))assigned.add(a.codeId);
+    }
+  }
   return study.codes.filter(c=>!c.deletedAt&&!c.archived&&!c.synthesizedFrom&&!c.textOnly&&
     c.kind===(clip.end===undefined?'point':'interval')&&!assigned.has(c.id)&&
     (action==='replace'?canRecode(study,tag.id,source,c):canShareClip(study,source,c)));

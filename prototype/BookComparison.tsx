@@ -1,3 +1,4 @@
+import {participantLabel} from './model';
 import {conditionTask} from './taskContext';
 import {rowOrigins} from './reporting';
 import {AddFigure} from './AddFigure';
@@ -94,7 +95,7 @@ export function BookComparison({study,current,initial,analyze,observations,openT
         </tbody></table>
         {!results.count?<small>Mark the relevant codebooks Complete in Workspace for the same task in both books.</small>:
           <details><summary>By task · clips and coded seconds</summary><table><thead><tr><th>Task</th><th>{left}</th><th>{right}</th></tr></thead><tbody>
-            {results.left.rows.map(({task:o},i)=><tr key={o.id}><td><button className="qv-text-button" onClick={()=>openTask?.(o.id)}>{o.participantId} · {conditionTask(o,study)} {o.order?'· #'+o.order:''}</button></td>
+            {results.left.rows.map(({task:o},i)=><tr key={o.id}><td><button className="qv-text-button" onClick={()=>openTask?.(o.id)}>{participantLabel(study,o.participantId)} · {conditionTask(o,study)} {o.order?'· #'+o.order:''}</button></td>
               {[results.left,results.right].map((v,j)=><td key={j}>{v.rows[i].clips} · {+v.rows[i].seconds.toFixed(3)} s</td>)}</tr>)}
           </tbody></table></details>}
       </>}

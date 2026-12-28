@@ -1,3 +1,4 @@
+import {participantLabels} from './model';
 import {participantTarget} from './workspaceSelection';
 import ParticipantFiles from './ParticipantFiles';
 import Help from './Help';
@@ -15,6 +16,7 @@ export default function ParticipantLibrary({ observationId,selectContext,single,
   const [matrix,setMatrix]=useState(false);
   const [query, setQuery] = useState(''), [advanced, setAdvanced] = useState(false);
   const [selected, setSelected] = useState<string[]>([]), [editing, setEditing] = useState<TagEdit | null>(null), [tagDraft, setTagDraft] = useState('');
+  const names=participantLabels(study.participants);
   const visible = study.participants.filter(p => `${p.id} ${p.name}`.toLowerCase().includes(query.toLowerCase()) && matchesTags(p.tags, filterTags));
   const selectedIds = selected.filter(id => study.participants.some(p => p.id === id));
   const allVisibleSelected = visible.length > 0 && visible.every(p => selectedIds.includes(p.id));
@@ -68,15 +70,14 @@ export default function ParticipantLibrary({ observationId,selectContext,single,
             <button className="qv-text-button" onClick={()=>setSelected([])}>Clear</button>
           </div>}
           <div className="pf-rows">{visible.map(p=><div key={p.id} className="pf-person" data-active={p.id===person?.id}>
-            <input type="checkbox" aria-label={'Select participant '+p.id} checked={selectedIds.includes(p.id)}
+            <input type="checkbox" aria-label={'Select participant '+names.get(p.id)} checked={selectedIds.includes(p.id)}
               onChange={e=>setSelected(e.target.checked?[...selected,p.id]:selected.filter(id=>id!==p.id))}/>
             <button aria-pressed={p.id===person?.id} title={p.id}
               onClick={()=>selectContext(participantTarget(study.observations,p.id,current)?.id??'materials:'+p.id)}>
-              <strong>{p.name||p.id}</strong>
-              {p.name&&p.name!==p.id&&<small>{p.id}</small>}
+              <strong>{names.get(p.id)}</strong>
               {(!!p.tags?.length||p.group&&p.group!=='Ungrouped')&&<small>{[p.group!=='Ungrouped'&&p.group,...p.tags??[]].filter(Boolean).join(' · ')}</small>}
             </button>
-            <button className="qv-icon-button" title="Edit tags" aria-label={'Edit tags for '+p.id} onClick={()=>edit([p.id],'replace',p.tags?.join(', ')??'')}><Tag size={14}/></button>
+            <button className="qv-icon-button" title="Edit tags" aria-label={'Edit tags for '+names.get(p.id)} onClick={()=>edit([p.id],'replace',p.tags?.join(', ')??'')}><Tag size={14}/></button>
           </div>)}</div>
           {!person&&<div className="qv-empty">No matching participants</div>}
         </section>

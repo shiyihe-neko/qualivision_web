@@ -1,3 +1,4 @@
+import {participantLabel} from './model';
 import {repeatedTasks,repeatLabel} from './taskRepetitions';
 import {conditionTask} from './taskContext';
 import React,{useState} from 'react';
@@ -159,7 +160,7 @@ export function ReadingFilter({study,picks,setPicks,book,tasks,stream}:{study:St
     const [id,ms]=groups[0];
     const o=study.observations.find(x=>x.id===ms[0].clip.observationId)!;
     const rs=study.sessions.find(s=>s.id===o.sessionId)?.recordings??[];
-    return <label className="qa-choice">Clip choice · {o.participantId} · {o.task}
+    return <label className="qa-choice">Clip choice · {participantLabel(study,o.participantId)} · {conditionTask(o,study)}
       <select aria-label="Clip choice" value={ms.find(m=>m.tag.id===selected.get(id))?.tag.id??ms[0].tag.id} onChange={e=>{
         if(e.target.value===ms[0].tag.id)selected.delete(id);else selected.set(id,e.target.value);
         setPicks([...selected]);
@@ -173,7 +174,7 @@ export function ReadingFilter({study,picks,setPicks,book,tasks,stream}:{study:St
     {groups.map(([id,ms])=>{
       const o=study.observations.find(x=>x.id===ms[0].clip.observationId)!;
       const rs=study.sessions.find(s=>s.id===o.sessionId)?.recordings??[];
-      return <label className="rel-row" key={id}>{[o.participantId,conditionTask(o,study),repeatLabel(repeats,o.id),bookOf(ms[0].code)].filter(Boolean).join(' · ')}
+      return <label className="rel-row" key={id}>{[participantLabel(study,o.participantId),conditionTask(o,study),repeatLabel(repeats,o.id),bookOf(ms[0].code)].filter(Boolean).join(' · ')}
         <select value={ms.some(m=>m.tag.id===selected.get(id))?selected.get(id):ms[0].tag.id} onChange={e=>{if(e.target.value===ms[0].tag.id)selected.delete(id);else selected.set(id,e.target.value);setPicks([...selected])}}>
           {ms.map((m,i)=><option key={m.tag.id} value={m.tag.id}>{i?'Alternative '+i:'Primary'} · {m.code.label} · {clipRange(m.clip)}{rs.length>1?' · '+sourceKey(rs,m.clip):''}</option>)}
         </select>

@@ -16,12 +16,13 @@ import './clipChoices.css';
 import './plans.css';
 import {comparisonMarks} from './clipChoices';
 import {useView,useTimelineLayout} from './useView';
+import {RecodeNotice} from './RecodePicker';
 import {ClipEditor} from './ClipEditor';
 import {codePath,sourceKey,displayClipRange} from './clipEditing';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ChevronRight,BookOpen,Undo2} from 'lucide-react';
 import {evidenceCSV} from './sourceEvidence';
-import {Study,Code,Evidence,Recording,Observation,clock,download} from './model';
+import {Study,Code,Evidence,Recording,Observation,clock,download,taskLabel} from './model';
 import {bookOf,workspaceRows,layoutKeys,timelineLayouts,type TimelineLayout} from './codeGroups';
 import {evidenceBooks,evidenceQuery,evidenceSummary} from './evidenceSearch';
 import {textFileLabel} from './recordingEvidence';
@@ -37,13 +38,16 @@ import type {RenderMatch} from './EvidenceMatch';
 type Shared={study:Study;codes:Code[];clips:Evidence[]};
 type TimelineProps=Omit<Shared,'codes'> & {focused:boolean;cuts:{start:number;end:number}[];panels:Panels;book:string;recordings:Recording[];commit:(next:Study)=>void;undo?:()=>void;selectMark:(t:number,id:string)=>void;clearMark:(id:string)=>void;start:number;end:number;time:number;seek:(t:number)=>void;children:React.ReactNode;
   transcriptRows:RecordItem[];openText:(row:RecordItem,t:number)=>void;pause:()=>void;notify:(s:string)=>void;
-  range:WorkspaceRange;action:CodingAction; review:(name:string)=>React.ReactNode; controls:React.ReactNode;toolsOpen:boolean;setup:(viewPicker:React.ReactNode)=>React.ReactNode;
+  range:WorkspaceRange;action:CodingAction; completion:(name:string)=>React.ReactNode; controls:React.ReactNode;toolsOpen:boolean;setup:(viewPicker:React.ReactNode)=>React.ReactNode;
 };
 function BookTitle({name}:{name:string}){
   return <strong className="tl-book-title"><BookOpen aria-hidden size={15}/>{name}</strong>;
 }
 
-export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openText,pause,notify,study,book,clips,start:begin,end:limit,time,seek,children,recordings,commit,undo,selectMark,clearMark,action,review,controls,toolsOpen,setup}:TimelineProps){
+// TODO(AI): Offer opt-in code and boundary suggestions during playback, flag
+// potentially missed clips and learn from corrections. Suggestions remain
+// separate from evidence until explicitly accepted by the coder.
+export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openText,pause,notify,study,book,clips,start:begin,end:limit,time,seek,children,recordings,commit,undo,selectMark,clearMark,action,completion,controls,toolsOpen,setup}:TimelineProps){
   const [mode,setMode]=useTimelineLayout(study.id);
   const [collapsed,setCollapsed]=useState<Set<string>>(new Set());
   const [selected,setSelected]=useState('');
@@ -194,7 +198,7 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
       <div className="track-heading">
         <Help label="Coding timeline">{focused
           ? 'Drag to select. Use Code entire range to tag the selection, or click a code to start and stop as you play. Click to seek without losing the selection. Delete range removes the selected time and its video coding. Undo restores both.'
-          : 'Click a code to start, then click it again to finish. Point codes mark one instant. Drag a block or its edges to adjust it. Click a block to edit or delete it. Open Codes to choose a codebook or review your coding. Use Select range in Recordings to zoom, code a whole range or exclude time.'}</Help>
+          : 'Click a code to start, then click it again to finish. Point codes mark one instant. Drag a block or its edges to adjust it. Click a block to edit or delete it. Check Complete under a codebook when you finish this task. Review changes in Evidence or Codebook. Use Select range in Recordings to zoom, code a whole range or exclude time.'}</Help>
       </div>
       {focused&&zoomControls}
       <div className="wp-toolbar">
@@ -215,7 +219,7 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
       {(time<start||time>end)&&<button className="qv-text-button" onClick={()=>pan(time)}>Go to playhead</button>}
     </div>}
     <div ref={tracks} className={'track-body tl-'+(mode==='type'?'stream tl-type':mode)+(hasTracks?'':' tl-empty')+(solo?' tl-solo':'')} key={JSON.stringify([mode,book])} aria-label="Code tracks">
-      {solo&&<div className="tl-solo-codes"><BookTitle name={rows[0].book}/><TimelineCodes codes={rows[0].codes} all={study.codes} action={action}/></div>}
+      {solo&&<div className="tl-solo-codes"><div className="tl-book-options"><BookTitle name={rows[0].book}/>{completion(rows[0].book)}</div><TimelineCodes codes={rows[0].codes} all={study.codes} action={action}/></div>}
       {!focused?hasTracks&&<div className="track-line tl-quick-scale">
         <span/>
         <div ref={ruler} className={'track-ruler'+(cuts.length?' has-cuts':'')} title={cuts.length?'Original time · Click to seek':'Click to seek'}
@@ -265,9 +269,9 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
         </div>
       </div>}
       {rows.map((row,i)=><div key={row.key} className="track-group">
-        {mode!=='stream'&&(!i||rows[i-1].book!==row.book)&&<div className="cr-lane-title"><BookTitle name={row.book}/>{toolsOpen&&review(row.book)}</div>}
+        {mode!=='stream'&&(!i||rows[i-1].book!==row.book)&&<div className="cr-lane-title"><div className="tl-book-options"><BookTitle name={row.book}/>{completion(row.book)}</div></div>}
         {mode!=='code'?<>
-          <GroupTrack review={mode==='stream'&&toolsOpen&&review(row.book)} {...{trim,row,recordings,track,selected,start,end,tags,width,select,highlighted,primaryLabels}} hover={setHover} expanded={!collapsed.has(row.key)}
+          <GroupTrack completion={mode==='stream'&&!solo&&completion(row.book)} {...{trim,row,recordings,track,selected,start,end,tags,width,select,highlighted,primaryLabels}} hover={setHover} expanded={!collapsed.has(row.key)}
             toggle={()=>{
               if(active?.choice?.rank&&row.marks.includes(active))clear();
               setCollapsed(prev=>{const next=new Set(prev);if(!next.delete(row.key))next.add(row.key);return next});
@@ -304,8 +308,8 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
   </section>
 }
 
-type EvidenceProps=Shared & {pause:()=>void;playback:Playback;origin:Observation;tags:string[];open:(row:RecordItem)=>void;rows:RecordItem[];openText:(r:RecordItem)=>void;excerpts:RecordItem[];renderMatch:RenderMatch;renderClip:(e:Evidence,group?:Code)=>React.ReactNode;filter:string;setFilter:(value:string)=>void};
-export function EvidenceList({study,origin,tags,open,pause,playback,clips:availableClips,codes,excerpts:availableText,rows,openText,renderMatch,renderClip,filter,setFilter}:EvidenceProps){
+type EvidenceProps=Shared & {reviews:React.ReactNode;pause:()=>void;playback:Playback;origin:Observation;tags:string[];open:(row:RecordItem)=>void;rows:RecordItem[];openText:(r:RecordItem)=>void;excerpts:RecordItem[];renderMatch:RenderMatch;renderClip:(e:Evidence,group?:Code)=>React.ReactNode;filter:string;setFilter:(value:string)=>void};
+export function EvidenceList({reviews,study,origin,tags,open,pause,playback,clips:availableClips,codes,excerpts:availableText,rows,openText,renderMatch,renderClip,filter,setFilter}:EvidenceProps){
   const [related,setRelated]=useState(false);
   const [source,pick]=useState('');
   const [query,setQuery]=useState('');
@@ -349,7 +353,7 @@ export function EvidenceList({study,origin,tags,open,pause,playback,clips:availa
         {r.quote&&<blockquote>“{r.quote}”</blockquote>}
       </div>
       {r.memo&&<small>{r.memo}</small>}
-      {r.linkedTasks?.map(t=><small key={t.id}>Linked to this task · {t.task}</small>)}
+      {r.linkedTasks?.map(t=><small key={t.id}>Linked to this task · {taskLabel(study,t.task)}</small>)}
       {renderMatch(r,selected?undefined:visible)}
     </div>)}
   </div>;
@@ -357,12 +361,14 @@ export function EvidenceList({study,origin,tags,open,pause,playback,clips:availa
     <header className="qv-panel-heading">
       <strong>Evidence</strong>
       {summary&&<span className="ev-count">{summary}</span>}
-      <Help label="Evidence">A clip with several codes appears under each one and counts once in the total. Link excerpts to clips to keep them together.</Help>
+      <Help label="Evidence">A clip with several codes appears under each one and counts once in the total. Review codebook changes here. After replacing a code, choose Review similar clips to update selected matches.</Help>
       <button className="qv-text-button" onClick={()=>setRelated(true)}><Search size={15}/>Find similar</button>
       {mode==='code'&&groups.length>1&&<button className="qv-icon-button" aria-label={allOpen?'Collapse all':'Expand all'}
         onClick={()=>setExpanded(new Set(allOpen?[]:groups.map(g=>g.code.id)))}>{allOpen?<ChevronsDownUp size={16}/>:<ChevronsUpDown size={16}/>}</button>}
       <button aria-label="Export evidence CSV" title="Export evidence CSV" className="qv-icon-button" disabled={!exportRows.length} onClick={()=>download('qualivision-evidence.csv',evidenceCSV(exportRows,rows),'text/csv')}><Download size={15}/></button>
     </header>
+    {reviews}
+    <RecodeNotice area="evidence" taskId={origin.id}/>
     <section className="ev-tools">
       <EvidenceSearch value={query} change={setQuery}/>
       {sources.length>1&&<select aria-label="Evidence source" value={selected} onChange={e=>pick(e.target.value)}><option value="">All sources</option>{sources.map(s=><option key={s}>{s}</option>)}</select>}

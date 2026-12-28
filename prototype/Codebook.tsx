@@ -1,22 +1,52 @@
 import './codeEditor.css';
 import {CombineCodes,combinable} from './CombineCodes';
 import {RelationshipHistory} from './RelationshipHistory';
+import {WorkspaceJump} from './ClipActions';
+import {RecodeNotice} from './RecodePicker';
+import {ReviewControl} from './ClipReview';
 import {UsagePanel,ChangeImpact,count} from './CodeUsagePanel';
 import {codeUsage,usageCounts,reviewTasks,restoreDraft} from './codeUsage';
 import {versionDiff} from './revisionData';
+import CodeHierarchy from './CodeHierarchy';
+import {moveCodes,parentOptions} from './hierarchyEdits';
 import RevisionHistory from './RevisionHistory';
 import {AlternativeDialog} from './BookComparison';
 import {booksOf,defaultBook,bookOf,colorChoices,similarColors,codeLabel,codeSourceLabel,newCodeScope,codeHierarchy} from './codeGroups';
-import {reviseStreams} from './streamReviews';
+import {affectedTasks,reviseStreams} from './streamReviews';
 import {useDraftWarning} from './libraryStorage';
 import React, { useState } from 'react';
-import { Copy, Archive, ArrowRight, Bookmark, Check, Circle, GitBranch, History, Pencil, Plus, Radio, RotateCcw, X } from 'lucide-react';
+import { BookOpen, ChevronRight, Search, Copy, Archive, Check, Circle, GitBranch, Combine, Pencil, Plus, Radio, RotateCcw, X } from 'lucide-react';
 import { Code, Study, uid } from './model';
 import { requestText, confirmAction } from './dialogs';
 
 import { descendantIds } from './analysisData';
 
 interface Props { study: Study; setStudy: React.Dispatch<React.SetStateAction<Study>>; openEvidence: (id: string, time?: number, recordingIds?: string[]) => void; notify: (s: string) => void }
+function CodeList({codes,selected,pick}:{codes:Code[];selected:string;pick:(id:string)=>void}){
+  const {roots,children}=codeHierarchy(codes);
+  function items(nodes:Code[],rails:boolean[]=[]):React.ReactNode{
+    return nodes.map((c,index)=>{
+      const depth=rails.length;
+      const lines=depth?[...rails.slice(1),index<nodes.length-1]:[];
+      const nested=children.get(c.id);
+      const shape=c.textOnly||c.synthesizedFrom?'tag':c.kind;
+      const type=shape==='tag'?'':shape==='point'?'Single point':'Time range';
+      return <React.Fragment key={c.id}>
+        <button className={'qv-code-tree-item'+(depth?' has-parent':'')+(c.id===selected?' active':'')} aria-pressed={c.id===selected}
+          style={{'--depth':Math.min(depth,5)} as React.CSSProperties}
+          title={[c.label,type,c.definition].filter(Boolean).join(' · ')} onClick={()=>pick(c.id)}>
+          {lines.slice(0,5).map((through,i)=>through&&<span key={i} aria-hidden="true" className="ch-rail" style={{left:17+i*15}}/>)}
+          <i className={'cu-swatch '+shape} aria-hidden="true" style={{backgroundColor:c.color}}/>
+          <strong>{c.label}</strong>
+          {c.deletedAt&&<small>Deleted</small>}
+        </button>
+        {nested&&items(nested,[...rails,index<nodes.length-1])}
+      </React.Fragment>;
+    });
+  }
+  return <>{items(roots)}</>;
+}
+
 export default function Codebook({ study, setStudy, openEvidence, notify }: Props) {
   const [historyTarget,setHistoryTarget]=useState<Code>();
   const [selected, setSelected] = useState(study.codes.find(c=>!c.archived)?.id??study.codes[0]?.id??'');
@@ -24,12 +54,24 @@ export default function Codebook({ study, setStudy, openEvidence, notify }: Prop
   const [combining,combine]=useState(false);
   const [undoMerge,remember]=useState<{before:Study;after:Study;source:string;target:string}>();
   const [hierarchy,manage]=useState(false);
+  const [lastMove,rememberMove]=useState<{study:Study;code:Code}>();
   const [editId,setEditId]=useState<string>();
   const beginEdit=(c?:Code)=>setEditId(c?.id??'');
-  const [showArchived, setShowArchived] = useState(false);
+  const [showArchived, setShowArchived] = useState(()=>!study.codes.some(c=>!c.archived));
   const code = study.codes.find(c => c.id === selected) ?? study.codes[0];
   const [tab, setTab] = useState('usage');
   const [query,search]=useState('');
+  const listRef=React.useRef<HTMLDivElement>(null);
+  // Keep the selected code in view without scrolling the details pane or the page.
+  React.useLayoutEffect(()=>{
+    const list=listRef.current;
+    if(!list)return;
+    const current=list.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if(!current){list.scrollTop=0;return}
+    const bounds=list.getBoundingClientRect(),row=current.getBoundingClientRect();
+    if(row.top<bounds.top)list.scrollTop+=row.top-bounds.top-4;
+    else if(row.bottom>bounds.bottom)list.scrollTop+=row.bottom-bounds.bottom+4;
+  },[code?.id,code?.archived,query]);
   const [restore,setRestore]=useState<Code>();
   const [usageVersion,showVersion]=useState<number>();
   const uses=React.useMemo(()=>code?codeUsage(study,code):[],[study,code]);
@@ -45,7 +87,6 @@ export default function Codebook({ study, setStudy, openEvidence, notify }: Prop
   const children=study.codes.filter(c=>c.parentId===code.id);
   const mergedInto=code.archived&&study.revisions.findLast(r=>r.codeId===code.id&&r.merge)?.merge;
   const summaries=study.codes.filter(c=>c.synthesizedFrom?.includes(code.id));
-  const conflicts=similarColors(study.codes,code);
   const impact=[count(totals.participants,'participant'),count(totals.clips,'clip'),count(totals.quotes,'excerpt')].join(' · ');
   const completed=reviewTasks(study,code,'complete').length;
 
@@ -67,65 +108,113 @@ export default function Codebook({ study, setStudy, openEvidence, notify }: Prop
     setShowArchived(true);setHistoryTarget(undefined);setTab('history');notify(reason);
   };
   const book=bookOf(code);
-  const books=booksOf(study.codes);
-  const inBook=study.codes.filter(c=>bookOf(c)===book);
-  const listed=inBook.filter(c=>(showArchived||!c.archived)&&[c.label,bookOf(c)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
-  const navigate=(c:Code)=>{pick(c.id);search('');if(c.archived)setShowArchived(true)};
+  const library=new Map<string,Code[]>();
+  for(const c of study.codes){
+    const name=bookOf(c);
+    if(!library.has(name))library.set(name,[]);
+    library.get(name)!.push(c);
+  }
+  const inBook=library.get(book)!;
+  const term=query.trim().toLowerCase();
+  const listed=inBook.filter(c=>!term||[c.label,c.definition,book].some(text=>text?.toLowerCase().includes(term)));
+  const active=listed.filter(c=>!c.archived);
+  const archived=listed.filter(c=>c.archived);
+  const navigate=(c:Code)=>{pick(c.id);search('');setShowArchived(c.archived)};
   return <>
-    <div className="qv-codebook-grid"><section className="qv-panel cu-nav"><div className="qv-panel-heading"><div><GitBranch size={17}/><strong>Codebook</strong></div><button className="qv-icon-button" aria-label="New code" onClick={() => beginEdit()}><Plus size={17}/></button></div>
-    <div className="ce-library">
-      {books.length>1?<select aria-label="Codebook" value={book} onChange={e=>{
-        const next=study.codes.filter(c=>bookOf(c)===e.target.value);
-        navigate(next.find(c=>!c.archived)??next[0]);
-      }}>{books.map(name=><option key={name}>{name}</option>)}</select>:<strong>{book}</strong>}
-      {inBook.some(c=>!c.archived)&&<button className="qv-icon-button" aria-label="Duplicate codebook" title="Duplicate codebook" onClick={()=>duplicate(true)}><Copy size={15}/></button>}
-    </div>
-    <input type="search" aria-label="Find code" placeholder="Find code" value={query} onChange={e=>search(e.target.value)}/>
-    <div className="qv-code-tree">
-      {codeHierarchy(listed).ordered.map(c=>
-        <button key={c.id} className={'qv-code-tree-item '+(code.id===c.id?'active':'')} aria-pressed={code.id===c.id}
-          title={c.definition||c.label} onClick={()=>pick(c.id)}>
-          <span style={{background:c.color}}/><strong>{codeLabel(c,listed)}</strong>
-          {c.archived&&<small>{c.deletedAt?'Deleted':'Archived'}</small>}
-        </button>)}
-      {!listed.length&&<p className="cu-empty">No matching codes</p>}
-    </div>
-    <label className="qv-checkbox"><input type="checkbox" checked={showArchived} onChange={e=>{setShowArchived(e.target.checked);if(!e.target.checked&&code.archived)pick(inBook.find(c=>!c.archived)?.id??code.id)}}/>Show archived &amp; deleted</label></section>
-    <section className="qv-panel qv-code-detail"><div className="qv-code-detail-header"><div><h2><i style={{ background: code.color }}/>{codeLabel(code,inBook)}</h2><p>{code.definition || ""}</p>{code.synthesizedFrom?<span className="qv-tag">Summary parent</span>:<>
-        {!code.textOnly&&study.sessions.some(s=>s.recordings.length>0)&&<span className="qv-tag">{code.kind==='point'?'Single point':'Time range'}</span>}
-        {codeSourceLabel(code)!=='All sources'&&<span className="qv-tag">{codeSourceLabel(code)}</span>}
-      </>}{code.archived && <span className={code.deletedAt?"rel-state deleted":"rel-state archived"}>{code.deletedAt?"Deleted":"Archived"}</span>}</div><div className="qv-actions">{code.archived&&<button className="qv-text-button" onClick={toggleTrash}>{code.deletedAt?'Restore to archive':'Move to deleted'}</button>}{!code.deletedAt&&<><button className="qv-button" onClick={() => beginEdit(code)}><Pencil size={14}/>Edit</button><button className="qv-button" onClick={archive}>{code.archived ? <RotateCcw size={14}/> : <Archive size={14}/>}{code.archived ? "Restore" : "Archive"}</button></>}</div></div>
+    <div className="qv-codebook-grid">
+    <section className="qv-panel cu-nav" aria-label="Codebook">
+      <header className="ce-library">
+        <strong>Codebooks</strong>
+        {inBook.some(c=>!c.archived)&&<button className="qv-icon-button" aria-label="Duplicate codebook" title={'Duplicate codebook · '+book} onClick={()=>duplicate(true)}><Copy size={15}/></button>}
+      </header>
+      <nav className="cu-books" aria-label="Codebooks">
+        {[...library].map(([name,codes])=>{
+          const current=name===book;
+          const live=codes.filter(c=>!c.archived);
+          return <div key={name}>
+            <button className="cu-book" aria-pressed={current} title={name+' · '+count(live.length,'active code')}
+              onClick={()=>{if(!current){navigate(live[0]??codes[0]);if(tab!=='hierarchy')openUses()}}}>
+              <BookOpen size={15} aria-hidden="true"/><strong>{name}</strong>
+              <span className="cu-palette" aria-hidden="true">{live.slice(0,6).map(c=><i key={c.id} style={{background:c.color}}/>)}</span>
+              <span>{live.length}</span>
+            </button>
+            {current&&<ReviewControl study={study} book={name} commit={setStudy} openClip={openEvidence}/>}
+          </div>;
+        })}
+      </nav>
+      <div className="cu-tools">
+        <label className="cu-search"><Search size={14} aria-hidden="true"/>
+          <input type="search" aria-label="Find code" placeholder="Find code" value={query} onChange={e=>{
+            search(e.target.value);
+            setShowArchived(!!e.target.value.trim()||code.archived);
+          }}/>
+        </label>
+        <button className="qv-text-button" onClick={()=>beginEdit()}><Plus size={15}/>New code</button>
+      </div>
+      <div className="qv-code-tree" key={book} ref={listRef}>
+        <CodeList codes={active} selected={code.id} pick={pick}/>
+        {!listed.length&&<p className="cu-empty">No matching codes</p>}
+        {!!archived.length&&<>
+          <button className="cu-archive" aria-expanded={showArchived} onClick={()=>{
+            if(showArchived&&code.archived&&active.length)pick(active[0].id);
+            setShowArchived(!showArchived);
+          }}>
+            <ChevronRight size={15}/>Archived &amp; deleted <span>{archived.length}</span>
+          </button>
+          {showArchived&&<CodeList codes={archived} selected={code.id} pick={pick}/>}
+        </>}
+      </div>
+    </section>
+    <section className="qv-panel qv-code-detail">
+      <div className="qv-code-detail-header">
+        <div className="cu-title">
+          <h2><i style={{background:code.color}}/>{codeLabel(code,inBook)}</h2>
+          {code.synthesizedFrom?<span>Summary parent</span>:<>
+            {!code.textOnly&&study.sessions.some(s=>s.recordings.length>0)&&<span>{code.kind==='point'?'Single point':'Time range'}</span>}
+            {codeSourceLabel(code)!=='All sources'&&<span>{codeSourceLabel(code)}</span>}
+          </>}
+          {code.archived&&<span>{code.deletedAt?'Deleted':'Archived'}</span>}
+        </div>
+        <div className="qv-actions">
+          {code.archived&&<button className="qv-text-button" onClick={toggleTrash}>{code.deletedAt?'Restore to archive':'Move to deleted'}</button>}
+          {!code.deletedAt&&<>
+            <button className="qv-text-button" onClick={()=>beginEdit(code)}><Pencil size={14}/>Edit</button>
+            {!code.archived&&!code.synthesizedFrom&&<>
+              {combinable(study,code).length>0&&<button className="qv-icon-button" title="Combine codes" aria-label="Combine codes" onClick={()=>combine(true)}><Combine size={16}/></button>}
+              {tab!=='hierarchy'&&<button className="qv-icon-button" title="Edit hierarchy" aria-label="Edit hierarchy" onClick={()=>manage(true)}><GitBranch size={16}/></button>}
+            </>}
+            <button className="qv-icon-button" title={code.archived?'Restore code':'Archive code'} aria-label={code.archived?'Restore':'Archive'} onClick={archive}>{code.archived?<RotateCcw size={16}/>:<Archive size={16}/>}</button>
+          </>}
+        </div>
+      </div>
+      {code.definition&&<p className="cu-definition">{code.definition}</p>}
       {mergedInto&&<div className="merge-undo"><span>Previously merged into “{mergedInto.targetLabel}”. Restoring this code only reopens its definition.</span></div>}
       {undoMerge?.after===study&&<div className="merge-undo" role="status">
         <span>Merged {undoMerge.source} into {undoMerge.target}. You can undo this before the next edit or leaving Codebook.</span>
         <button className="qv-text-button" onClick={()=>{setStudy(undoMerge.before);remember(undefined);setTab('usage');notify('Merge undone')}}><RotateCcw size={14}/>Undo merge</button>
       </div>}
-      <div className="cu-meta">
-        {code.synthesizedFrom?<><span>Includes</span>{study.codes.filter(c=>code.synthesizedFrom?.includes(c.id)).map(c=><button key={c.id} className="qv-text-button" onClick={()=>navigate(c)}>{c.label}</button>)}</>:<span>Parent</span>}
-        {!code.synthesizedFrom&&(parent?<button className="qv-text-button" onClick={()=>navigate(parent)}>{parent.label}{parent.archived?' (archived)':''}</button>:<strong>None</strong>)}
+      {tab==='usage'&&(code.synthesizedFrom||parent||!!children.length||!!summaries.length)&&<div className="cu-meta">
+        {code.synthesizedFrom?<><span>Includes</span>{study.codes.filter(c=>code.synthesizedFrom?.includes(c.id)).map(c=><button key={c.id} className="qv-text-button" onClick={()=>navigate(c)}>{c.label}</button>)}</>:parent&&<span>Parent</span>}
+        {!code.synthesizedFrom&&parent&&<button className="qv-text-button" onClick={()=>navigate(parent)}>{parent.label}{parent.archived?' (archived)':''}</button>}
         {!!children.length&&<><span>Children</span>{children.map(c=><button key={c.id} className="qv-text-button" onClick={()=>navigate(c)}>{c.label}</button>)}</>}
         {!!summaries.length&&<><span>Included in</span>{summaries.map(c=><button key={c.id} className="qv-text-button" onClick={()=>navigate(c)}>{c.label}{c.archived?' (archived)':''}</button>)}</>}
-        {!code.archived&&!code.synthesizedFrom&&<div className="cu-end">
-          {combinable(study,code).length>0&&<button className="qv-text-button" onClick={()=>combine(true)}><GitBranch size={14}/>Combine codes</button>}
-          <button className="qv-text-button" onClick={()=>manage(true)}>Edit hierarchy</button></div>}
+      </div>}
+      <div className="qv-tabs cu-tabs">
+        <button className={tab==='usage'?'active':''} onClick={()=>openUses()}>Usage</button>
+        <button className={tab==='hierarchy'?'active':''} onClick={()=>setTab('hierarchy')}>Hierarchy</button>
+        <button className={tab==='history'?'active':''} onClick={()=>{setHistoryTarget(undefined);setTab('history')}}>History</button>
+        <button className={tab==='relations'?'active':''} onClick={()=>setTab('relations')}>Clip groups{!!totals.choices&&<span>{totals.choices}</span>}</button>
       </div>
-      {!code.archived&&!!conflicts.length&&<div className="color-warning">Similar color to {conflicts.map(c=>c.label).join(', ')}<button className="qv-text-button" onClick={()=>beginEdit(code)}>See colors</button></div>}
-      <div className="qv-tabs">
-        <button className={tab==='usage'?'active':''} onClick={()=>openUses()}><Bookmark size={15}/>Usage <span>{uses.length}</span></button>
-        <button className={tab==='history'?'active':''} onClick={()=>{setHistoryTarget(undefined);setTab('history')}}><History size={15}/>Code changes</button>
-        <button className={tab==='relations'?'active':''} onClick={()=>setTab('relations')}><GitBranch size={15}/>Clip groups <span>{new Set(uses.flatMap(r=>r.group?[r.group]:[])).size}</span></button>
-      </div>
+      <RecodeNotice area="codebook"/>
       {tab==='relations'?<div className="rel-section"><RelationshipHistory key={code.id} study={study} code={code} open={openEvidence}/></div>
+      :tab==='hierarchy'?<CodeHierarchy key={book} study={study} codes={inBook} selected={code} pick={navigate} edit={()=>manage(true)}
+        undoCode={lastMove?.study===study&&bookOf(lastMove.code)===book?lastMove.code:undefined}
+        commit={(next,undoCode)=>{rememberMove(undoCode?{study:next,code:undoCode}:undefined);setStudy(next)}}/>
       :tab==='history'?<RevisionHistory key={JSON.stringify([code.id,code.version,historyTarget?.version])} study={study} code={code}
         usage={uses} inspect={openUses} restore={snapshot=>{setRestore(snapshot);beginEdit(code)}}
         initialVersion={historyTarget?.id===code.id?historyTarget.version:undefined}
         select={snapshot=>{pick(snapshot.id);setHistoryTarget(snapshot);if(study.codes.find(c=>c.id===snapshot.id)?.archived)setShowArchived(true)}}/>
-      :<>
-        <div className="cu-intro">{code.synthesizedFrom?'Includes the codes in this summary.':'Direct uses of “'+code.label+'” across participants.'}
-          {!!totals.choices&&<button className="qv-text-button" onClick={()=>setTab('relations')}>View {count(totals.choices,'group')} with alternatives <ArrowRight size={13}/></button>}
-        </div>
-        <UsagePanel key={JSON.stringify([code.id,code.version,usageVersion])} {...{study,code,uses}} open={openEvidence} initialVersion={usageVersion}/>
-      </>}
+      :<UsagePanel key={JSON.stringify([code.id,code.version,usageVersion])} {...{study,code,uses}} open={openEvidence} initialVersion={usageVersion}/>}
     </section></div>
     {duplicating&&<AlternativeDialog study={study} initial={code.archived?inBook.find(c=>!c.archived)!:code} setStudy={setStudy} close={copy=>{duplicate(false);if(copy)navigate(copy)}}/>}
     {combining&&<CombineCodes study={study} code={code} close={()=>combine(false)} save={(next,merge)=>{
@@ -166,14 +255,15 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
   const unchanged=current&&!versionDiff(current,{...draft,label:draft.label.trim()}).length;
   useDraftWarning((!!reason.trim())||(current?JSON.stringify(current)!==JSON.stringify(draft):!!(draft.label.trim()||draft.definition.trim()||creatingBook&&bookName)));
   const [error,setError]=useState('');
-  const reasonNeeded=!!current&&!reason.trim();
+  const canSave=!!draft.label.trim()&&!!bookName&&!bookError&&!unchanged;
   const save = () => {
-    if (unchanged||!bookName||bookError||!draft?.label.trim()||reasonNeeded) return;
+    if (!canSave) return;
     const before = study.codes.find(c => c.id === draft.id) ?? null;
     const after = { ...draft, book:bookOf(draft), label: draft.label.trim(), version: before ? before.version + 1 : 1 };
     if(after.parentId&&!study.codes.some(c=>c.id===after.parentId&&bookOf(c)===bookOf(after)&&(!c.textOnly||after.textOnly))){setError('Choose a compatible parent code.');return}
     if (after.parentId && descendantIds(study, after.id).has(after.parentId)) { setError("Parent-child relationships cannot form a cycle."); return; }
-    setStudy(p => reviseStreams(p,{ ...p, codes: before ? p.codes.map(c => c.id === after.id ? after : c) : [...p.codes, after], revisions: [...p.revisions, { id: uid('revision'), codeId: after.id, at: new Date().toISOString(), reason: reason.trim()||(fromText?'Created while coding text':'Code created'), before, after }] }));
+    const note=reason.trim()||(before?'':fromText?'Created while coding text':'Code created');
+    setStudy(p => reviseStreams(p,{ ...p, codes: before ? p.codes.map(c => c.id === after.id ? after : c) : [...p.codes, after], revisions: [...p.revisions, { id: uid('revision'), codeId: after.id, at: new Date().toISOString(), reason: note, before, after }] }));
     close(after);
   };
   const [swatches]=useState(()=>[...new Set([draft.color,...colorChoices(study.codes,draft),'#7659cd','#0070c9','#128478','#d87816','#c74277','#51597e'])].slice(0,7));
@@ -184,7 +274,7 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
   const descendants=descendantIds(study,draft.id);
   const parents=study.codes.filter(c=>!creatingBook&&bookOf(c)===bookName&&(!c.archived||c.id===current?.parentId)
     &&(!c.textOnly||draft.textOnly)&&!c.synthesizedFrom&&!descendants.has(c.id));
-  const reasonField=<label className="qv-field">{current?'Reason for change':<span>Creation note <span className="ce-optional">Optional</span></span>}
+  const reasonField=<label className="qv-field"><span>{current?'Reason for change':'Creation note'} <span className="ce-optional">Optional</span></span>
     <textarea rows={2} placeholder={current?'Why are you making this change?':'Why did you add this code?'} value={reason} onChange={e=>setReason(e.target.value)}/>
   </label>;
   return <div className="qv-modal-backdrop"><section className="qv-modal ce-dialog" role="dialog" aria-modal="true" aria-label={current?'Edit code':'New code'}>
@@ -192,7 +282,7 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
       <button className="qv-modal-close" aria-label="Close" onClick={()=>close()}><X size={18}/></button>
     </div>
     <div className="ce-body">
-      {restore&&<p>Review the name, definition, color and parent. Saving adds an entry to Code changes. {restore.parentId!==restoreDraft(study,current!,restore).parentId?'The old parent is unavailable. The current parent is retained.':''}</p>}{choose&&current&&<label className="qv-field">Code<select aria-label="Code to edit" value={current.id} onChange={e=>choose(e.target.value)}>{study.codes.filter(c=>!c.archived).map(c=><option key={c.id} value={c.id}>{bookOf(c)} · {c.label}</option>)}</select></label>}
+      {restore&&<p>Review the name, definition, color and parent. Saving adds an entry to History. {restore.parentId!==restoreDraft(study,current!,restore).parentId?'The old parent is unavailable. The current parent is retained.':''}</p>}{choose&&current&&<label className="qv-field">Code<select aria-label="Code to edit" value={current.id} onChange={e=>choose(e.target.value)}>{study.codes.filter(c=>!c.archived).map(c=><option key={c.id} value={c.id}>{bookOf(c)} · {c.label}</option>)}</select></label>}
       <div className="ce-name">
         <label className="qv-field">Code name<input autoFocus placeholder="e.g. Compare options" value={draft.label} onChange={e=>setDraft({...draft,label:e.target.value})}/></label>
 
@@ -209,7 +299,9 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
       <span>Similar to {conflicts.map(c=>c.label).join(', ')}</span>
       {choices.map(color=><button type="button" key={color} aria-label={'Use color '+color} onClick={()=>setDraft({...draft,color})}><i style={{background:color}}/>{color}</button>)}
     </div>}
-      {hasRecordings&&!draft.textOnly&&<div className="ce-type" role="group" aria-label="Recording type" style={{'--swatch':draft.color} as React.CSSProperties}>
+      {hasRecordings&&!draft.textOnly&&<div className="ce-type" role="group" aria-label="Recording type"
+        title={lockedType?'This code is already in use. Create a new code for a different recording type.':undefined}
+        style={{'--swatch':draft.color} as React.CSSProperties}>
         <button disabled={lockedType} aria-pressed={draft.kind==='interval'} onClick={()=>setDraft({...draft,kind:'interval'})}><i/>Time range</button>
         <button disabled={lockedType} aria-pressed={draft.kind==='point'} onClick={()=>setDraft({...draft,kind:'point'})}><i/>Single point</button>
       </div>}
@@ -244,13 +336,13 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
         </select></label>
       </div>
       {bookError&&<div role="alert">{bookError}</div>}
-      {!current&&reasonField}
-      {current&&<><ChangeImpact study={study} code={current} uses={currentUses} draft={draft}/>{reasonField}</>}
+      {current&&<ChangeImpact study={study} code={current} uses={currentUses} draft={draft}/>}
+      {reasonField}
       {error&&<div role="alert">{error}</div>}
     </div>
     <div className="ce-actions">
       <button className="qv-button" onClick={()=>close()}>Cancel</button>
-      <button className="qv-button qv-primary" disabled={!!(unchanged||!bookName||bookError||!draft.label.trim()||reasonNeeded)} onClick={save}>{current?'Save changes':'Create code'}</button>
+      <button className="qv-button qv-primary" disabled={!canSave} onClick={save}>{current?'Save changes':'Create code'}</button>
     </div>
   </section></div>;
 }
@@ -269,21 +361,21 @@ function CodeManager({book,study,setStudy,notify,edit,close}:EditorProps&{edit:(
   const [changes,change]=useState<Record<string,string>>({});
   const codes=study.codes.map(c=>Object.hasOwn(changes,c.id)?{...c,parentId:changes[c.id]||undefined}:c);
   const books=booksOf(codes);
+  const jump=React.useContext(WorkspaceJump);
   const [activeBook,setActiveBook]=useState(book&&books.includes(book)?book:books[0]);
   const visible=codes.filter(c=>bookOf(c)===activeBook&&!c.archived);
   const draft={...study,codes};
   const pending=codes.filter((c,i)=>c.parentId!==study.codes[i].parentId);
   useDraftWarning(!!pending.length);
-  const affected=new Set(pending.flatMap(c=>reviewTasks(study,c,'complete').map(t=>t.id)));
+  const affected=new Set(pending.flatMap(c=>{
+    const ids=affectedTasks(study,new Set([c.id]));
+    return reviewTasks(study,c,'complete').filter(t=>ids.has(t.id)).map(t=>t.id);
+  }));
 
   function save(){
-    const revisions=pending.map(c=>{
-      const before=study.codes.find(x=>x.id===c.id)!;
-      const after={...c,version:before.version+1};
-      return {id:uid('revision'),codeId:c.id,at:new Date().toISOString(),before,after,
-        reason:c.parentId?'Moved under '+codes.find(x=>x.id===c.parentId)?.label:'Moved to the top level'};
-    });
-    setStudy(reviseStreams(study,{...study,codes:codes.map(c=>revisions.find(r=>r.codeId===c.id)?.after??c),revisions:[...study.revisions,...revisions]}));
+    const next=moveCodes(study,new Map(pending.map(c=>[c.id,c.parentId])));
+    if(next===study){notify('Choose a valid parent for each code.');return}
+    setStudy(next);
     notify('Code hierarchy saved');close();
   }
   return <div className="qv-modal-backdrop"><section role="dialog" aria-modal="true" aria-label="Manage codes" className="qv-modal ct-manager">
@@ -292,6 +384,7 @@ function CodeManager({book,study,setStudy,notify,edit,close}:EditorProps&{edit:(
       <h2>Manage codes</h2>
       {books.length>1&&<select aria-label="Manage codebook" value={activeBook} onChange={e=>setActiveBook(e.target.value)}>{books.map(b=><option key={b}>{b}</option>)}</select>}
     </header>
+    {activeBook&&!pending.length&&<ReviewControl study={study} book={activeBook} commit={setStudy} openClip={jump&&((id,time,ids)=>{close();jump(id,time,ids)})}/>}
     <div className="ct-library" key={activeBook}>
       {!visible.length&&<p>No active codes</p>}
       {!!visible.length&&<section>
@@ -300,7 +393,8 @@ function CodeManager({book,study,setStudy,notify,edit,close}:EditorProps&{edit:(
             <span><i style={{background:c.color}}/>{c.label}{c.textOnly&&<small>Text only</small>}{c.synthesizedFrom&&<small>Parent</small>}</span>
             <select aria-label={'Parent of '+c.label} value={c.parentId??''} onChange={e=>change({...changes,[c.id]:e.target.value})}>
               <option value="">No parent</option>
-              {codes.filter(x=>bookOf(x)===activeBook&&!x.synthesizedFrom&&(!x.textOnly||c.textOnly)&&(!x.archived||x.id===c.parentId)&&!descendantIds(draft,c.id).has(x.id)).map(x=><option key={x.id} value={x.id}>{x.label}</option>)}
+              {c.parentId&&codes.filter(x=>x.id===c.parentId&&x.archived).map(x=><option key={x.id} value={x.id} disabled>{x.label} (archived)</option>)}
+              {parentOptions(draft,c).map(x=><option key={x.id} value={x.id}>{x.label}</option>)}
             </select>
             <button className="qv-text-button" disabled={!!pending.length} aria-label={'Edit '+c.label} onClick={()=>edit(c.id)}><Pencil size={13}/>Edit</button>
           </div>)}

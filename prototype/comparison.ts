@@ -1,3 +1,4 @@
+import {participantLabel,taskLabel} from './model';
 import {conditionTask} from './taskContext';
 import type {Code, Row, Study} from './model';
 import type {Entry} from './clipRelations';
@@ -13,7 +14,7 @@ export type Settings={
 };
 export const initialSettings:Settings={unit:'total',duration:false,frequency:'Bars',share:'Sunburst',
   branch:[],directPie:false,transition:'Count',left:'',right:''};
-export type Section={label:string;rows:Row[];marks:Entry[];people:number;minutes:number};
+export type Section={key?:string;label:string;rows:Row[];marks:Entry[];people:number;minutes:number};
 // An empty selection means all. Multiple values on the same axis are alternatives.
 export function selectedRuns(rows:Row[],participantIds:string[],taskNames:string[]){
   const people=new Set(participantIds),tasks=new Set(taskNames);
@@ -62,7 +63,15 @@ export function labels(row:Row,by:string){
   return [String(row[by]||(by==='group'?'No group assigned':'Unspecified'))];
 }
 // Pass only eligible observations. Reviewed tasks with no marks remain valid denominators.
-export function sections(rows:Row[],marks:Entry[],by:string){
+export function groupDisplayName(study:Study,by:string,label:string){
+  if(by==='participant')return participantLabel(study,label);
+  if(by==='task'){
+    const name=taskLabel(study,label);
+    return study.observations.some(o=>o.task!==label&&taskLabel(study,o.task)===name)?name+' · '+label:name;
+  }
+  return label;
+}
+export function sections(rows:Row[],marks:Entry[],by:string,study?:Study){
   const groups=new Map<string,Section>(),index=new Map<string,Entry[]>();
   for(const m of marks){
     const id=m.clip.observationId;
@@ -77,7 +86,13 @@ export function sections(rows:Row[],marks:Entry[],by:string){
     g.minutes+=Number(row.observed_seconds)/60;
     for(const mark of index.get(String(row.observation_id))??[])g.marks.push(mark);
   }
-  return [...groups.values()].map(g=>({...g,people:new Set(g.rows.map(r=>r.participant)).size}))
+  return [...groups].map(([key,g])=>{
+    const row=g.rows[0];
+    const label=study&&by==='observation_id'?[participantLabel(study,String(row.participant)),
+      conditionTask({condition:String(row.condition??''),task:String(row.task??'')},study),'Trial '+row.trial,row.session].join(' · ')
+      :study?groupDisplayName(study,by,g.label):g.label;
+    return {...g,...(study?{key}:{}),label,people:new Set(g.rows.map(r=>r.participant)).size};
+  })
     .sort((a,b)=>a.label.localeCompare(b.label,'en',{numeric:true}));
 }
 export function divisor(g:Section,unit:Unit){

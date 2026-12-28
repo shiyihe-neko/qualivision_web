@@ -1,4 +1,4 @@
-import type {Observation,Study} from './model';
+import {participantLabels,type Observation,type Study} from './model';
 import {collectEvidence,type RecordItem} from './sourceEvidence';
 import {resolveReadings} from './clipRelations';
 import {conditionTask} from './taskContext';
@@ -64,7 +64,7 @@ export function evidenceIndex(study:Study,origin:Observation,seedIds:string[],ta
   const shared=new Set(records.flatMap(r=>r.code&&seed.has(r.id)&&primary(r)?[r.code.id]:[]));
   const patterns=new Map(pairs(records.filter(r=>r.task?.id===origin.id&&primary(r)))
     .filter(({row,next})=>seed.has(row.id)&&seed.has(next.id)).map(pair=>[pairKey(pair),pair]));
-  const people=new Map(study.participants.map(p=>[p.id,p.name||p.id]));
+  const people=participantLabels(study.participants);
   const repeats=repeatedTasks(study.observations);
   const candidates=records.filter(r=>r.participant!==origin.participantId||
     (r.task?r.task.id!==origin.id:!!r.material&&!appliesTo(r.material,origin)));

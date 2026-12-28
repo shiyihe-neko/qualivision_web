@@ -62,7 +62,8 @@ Reset the task sample before checking expected numerical results.
 | One person, one task | Filter P01 and Route planning, compare conditions | Only O01/O02 remain, covering A and B respectively. |
 | External scores | Select Task performance and score, compare conditions | Equal-observation means A=6/B=8.25. Equal-participant means A=6.167/B=8.167. |
 | Evidence navigation | Click a bar, select a source observation, open its evidence | The workspace opens the observation and the linked task recordings seek to the evidence time. |
-| Unreviewed versus zero | Uncheck Coding is complete for this observation | Coding metrics become missing. Completed observations without the code are zero. |
+| Incomplete versus zero | In Annotations, uncheck Complete under the selected codebook for this task | In Complete only, incomplete tasks are excluded. Completed tasks without the code count as zero. |
+| Clip review | Change a code definition used by several clips, then check Complete in Annotations | Pending clips remain available for playback and selective updates in Evidence for this task and in Codebook across tasks. |
 | DSL | Change mark.type from bar to point and apply | The real Vega-Lite chart redraws; invalid JSON/configurations show an error. |
 | SQL | Run the default SELECT or a custom read-only query | Default results have mean_events A=3/B=2. Results export to CSV. |
 | Saved views | Change filters/measure/DSL, save, reload | Configuration is restored and values are recalculated. Run custom SQL again. |

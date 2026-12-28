@@ -80,3 +80,7 @@ export function shortRecording(recordings:Recording[],id:string){
   const fileName=audio||/\.(?:mp4|webm|mov|m4v|ogv|mkv|avi)$/i.test(label);
   return !label||fileName||label.toLowerCase()===title.toLowerCase()?title:title+' · '+compactFileName(label);
 }
+
+export function recordingDisplayNames(recordings:Recording[],ids:string[]){
+  return recordings.filter(r=>ids.includes(r.id)).map(r=>shortRecording(recordings,r.id)).join(' + ');
+}

@@ -1509,7 +1509,7 @@ test('a named version can swap one inherited choice without altering the origina
  assert.ok(isStudy(JSON.parse(JSON.stringify(next))));
 });
 
-import {addReading,entries,expandLegacy,groupClips,nearby,recordRemovals,relations,resolveReadings,retime,synthesize,unlink} from '../prototype/clipRelations';
+import {addReading,entries,expandLegacy,groupClips,nearby,recordRemovals,restoreCoding,relations,resolveReadings,retime,synthesize,unlink} from '../prototype/clipRelations';
 function threeReadings(){
  const s=createSample('tasks'),a=s.assignments[0];
  const b=addReading(s,a,s.codes.find(c=>c.id==='reflect')!,7,17,48);
@@ -4478,4 +4478,302 @@ test('Find similar retains access to alternatives even when there is only one ma
  const hit=index.hits.find(h=>h.row.participant!==index.origin.participantId&&h.row.code?.id==='explore')!;
  const choices=evidenceChoices({...index,hits:[hit],primary:()=>false},{scope:'others',sameTask:false});
  assert.equal(choices.sharedDiffers,true);
+});
+
+import {participantLabel} from '../prototype/model';
+import {recordingDisplayNames} from '../prototype/recordingEvidence';
+test('Codebook and comparison use current names while source identity survives a backup',()=>{
+  const s=upgradeMaterials(createSample('tasks')),o=s.observations[0];
+  const camera=s.sessions.find(x=>x.id===o.sessionId)!.recordings[0];
+  const file=participantMaterials(s,o.participantId).find(m=>m.id===camera.id)!;
+  const original=originalFilename(file);
+  s.evidence.find(e=>e.observationId===o.id)!.recordingIds=[camera.id];
+  const renamed=withAliases(renameFile(s,file,'Desk').next,{participants:{[o.participantId]:'p18'},tasks:{[o.task]:'Navigation'}});
+  const saved:typeof s=JSON.parse(JSON.stringify(renamed));
+  const recordings=saved.sessions.find(x=>x.id===o.sessionId)!.recordings;
+  assert.equal(recordingDisplayNames(recordings,[camera.id]),'Desk');
+  assert.equal(originalFilename(recordings[0]),original);
+  assert.equal(originalFilename(participantMaterials(saved,o.participantId).find(m=>m.id===camera.id)!),original);
+  const use=codeUsage(saved,saved.codes.find(c=>c.id==='explore')!).find(u=>u.task?.id===o.id)!;
+  assert.equal(use.location,'Desk');
+  assert.equal(use.participant,o.participantId);
+  assert.equal(use.task!.task,o.task);
+  assert.equal(participantLabel(saved,use.participant),'p18');
+  assert.ok(conditionTask(use.task!,saved).includes('Navigation'));
+  const rows=[{participant:o.participantId,task:o.task,observed_seconds:60}];
+  assert.equal(sections(rows,[],'participant',saved)[0].label,'p18');
+  assert.equal(sections(rows,[],'task',saved)[0].label,'Navigation');
+  assert.equal(sections(rows,[],'task',saved)[0].key,o.task);
+});
+test('Matching display names leave two separate participants in the usage breakdown',()=>{
+  const s=createSample('tasks');
+  const ids=s.participants.slice(0,2).map(p=>p.id);
+  const named=withAliases(s,{participants:Object.fromEntries(ids.map(id=>[id,'Tester']))});
+  const groups=sections(ids.map(participant=>({participant,observed_seconds:60})),[],'participant',named);
+  assert.equal(groups.length,2);
+  assert.equal(new Set(groups.map(g=>g.label)).size,2);
+  assert.deepEqual(groups.map(g=>g.key),ids);
+});
+
+import {confirmBook,decideReview,reviewQueue,trackReplacements} from '../prototype/reviewQueue';
+function revisedClips(){
+ const s=colorStudy();
+ const codes=s.codes.map(c=>['Explore','Evaluate'].includes(c.id)?{...c,version:2,definition:'New definition'}:c);
+ return reviseStreams(s,{...s,codes});
+}
+test('review is scoped to affected assignments, with separate task completion and restorable decisions',()=>{
+ const s=revisedClips(),o=s.observations[0];
+ const [group]=reviewQueue(s,'Behavior',o.id);
+ assert.equal(group.stale,true);
+ assert.deepEqual(group.items.map(i=>i.code.id),['Explore','Evaluate']);
+ assert.deepEqual(reviewQueue(s,'Response'),[]);
+ const [a,b]=group.items.map(i=>i.tag.id);
+ const partial=decideReview(s,'Behavior',[a],'apply');
+ assert.equal(partial.assignments.find(t=>t.id===a)?.codeVersion,2);
+ assert.equal(partial.assignments.find(t=>t.id===b)?.codeVersion,1);
+ assert.equal(s.assignments.find(t=>t.id===a)?.codeVersion,1);
+ assert.deepEqual(reviewQueue(partial,'Behavior',o.id)[0].items.map(i=>i.tag.id),[b]);
+ const saved=JSON.parse(JSON.stringify(decideReview(partial,'Behavior',[b],'keep')));
+ assert.ok(isStudy(saved));
+ assert.equal(saved.assignments.find(t=>t.id===b)?.codeVersion,1);
+ assert.equal(reviewQueue(saved,'Behavior',o.id)[0].items.length,0);
+ assert.equal(streamStatus(saved,saved.observations[0],'Behavior'),'stale');
+ const done=confirmBook(saved,o.id,'Behavior',true);
+ assert.deepEqual(reviewQueue(done,'Behavior',o.id),[]);
+ assert.equal(done.observations[0].reviewed,true);
+ assert.deepEqual(done.evidence,JSON.parse(JSON.stringify(s.evidence)));
+ assert.equal(reviewQueue(done,'Behavior',s.observations[1].id)[0].items.length,2);
+ const next=reviseStreams(done,{...done,codes:done.codes.map(c=>c.id==='Evaluate'?{...c,version:3}:c)});
+ assert.deepEqual(reviewQueue(next,'Behavior',o.id)[0].items.map(i=>i.tag.id),[b]);
+});
+test('intentional recoding is logged and reversible without a second approval',()=>{
+ const s=colorStudy(),o=s.observations[0],tag=s.assignments[0];
+ const changed=trackReplacements(s,recordRemovals(s,applyClipCode(s,tag.id,'replace','Evaluate',o.end)));
+ assert.equal(streamStatus(changed,changed.observations[0],'Behavior'),'open');
+ assert.equal(streamStatus(changed,changed.observations[0],'Response'),'complete');
+ assert.deepEqual(reviewQueue(changed,'Behavior'),[]);
+ assert.equal(changed.assignments[0].reviewLog?.at(-1)?.action,'replace');
+ assert.equal(changed.assignments[0].reviewLog?.at(-1)?.fromId,'Explore');
+ const restored=restoreCoding(changed,s);
+ assert.equal(restored.assignments[0].codeId,'Explore');
+ assert.deepEqual(restored.evidence,s.evidence);
+ assert.equal(streamStatus(restored,restored.observations[0],'Behavior'),'complete');
+ const accepted=confirmBook(changed,o.id,'Behavior',true);
+ assert.equal(accepted.assignments[0].codeId,'Evaluate');
+ assert.deepEqual(reviewQueue(accepted,'Behavior'),[]);
+ assert.ok(isStudy(JSON.parse(JSON.stringify(accepted))));
+});
+test('Complete leaves definition reviews available in Evidence and Codebook, including after a backup',()=>{
+ const s=revisedClips(),task=s.observations[0].id;
+ const ids=(s:Study)=>reviewQueue(s,'Behavior',task).flatMap(g=>g.items.map(i=>i.tag.id));
+ const [a,b]=ids(s);
+ const done:Study=JSON.parse(JSON.stringify(confirmBook(s,task,'Behavior',true)));
+ assert.ok(isStudy(done));
+ assert.equal(streamStatus(done,done.observations[0],'Behavior'),'complete');
+ assert.deepEqual(ids(done),[a,b]);
+ assert.equal(reviewQueue(done,'Behavior').flatMap(g=>g.items).length,reviewQueue(s,'Behavior').flatMap(g=>g.items).length);
+ const again=confirmBook(confirmBook(done,task,'Behavior',false),task,'Behavior',true);
+ assert.deepEqual(again.assignments,done.assignments);
+ const partial=decideReview(again,'Behavior',[a],'keep');
+ assert.deepEqual(ids(partial),[b]);
+ const applied=decideReview(partial,'Behavior',[b],'apply');
+ assert.deepEqual(ids(applied),[]);
+ assert.equal(applied.assignments[0].codeVersion,1);
+ assert.equal(applied.assignments[1].codeVersion,2);
+ assert.equal(streamStatus(applied,applied.observations[0],'Behavior'),'complete');
+});
+test('Complete preserves an earlier pending replacement until it is explicitly reviewed',()=>{
+ const s=colorStudy(),o=s.observations[0],tag=s.assignments[0];
+ const changed=applyClipCode(s,tag.id,'replace','Evaluate',o.end);
+ changed.assignments[0].reviewLog=[{action:'pending',fromId:'Explore',fromVersion:1,toId:'Evaluate',toVersion:1,at:new Date().toISOString()}];
+ const done=confirmBook(changed,o.id,'Behavior',true);
+ assert.equal(reviewQueue(done,'Behavior',o.id)[0].items[0].previousId,'Explore');
+ const previous=decideReview(done,'Behavior',[tag.id],'keep');
+ assert.equal(previous.assignments[0].codeId,'Explore');
+ assert.deepEqual(reviewQueue(previous,'Behavior',o.id),[]);
+});
+test('review supports open tasks, compatible replacements, point codes and atomic batches',()=>{
+ const s=colorStudy();
+ s.observations.forEach(o=>o.reviewed=false);
+ const changed=reviseStreams(s,{...s,codes:s.codes.map(c=>c.book==='Response'?{...c,version:2}:c)});
+ const groups=reviewQueue(changed,'Response');
+ const ids=groups.map(g=>g.items[0].tag.id);
+ assert.ok(groups.every(g=>!g.stale&&g.items[0].clip.end===undefined));
+ assert.throws(()=>decideReview(changed,'Response',ids,'replace','Explore'));
+ assert.throws(()=>decideReview(changed,'Response',[ids[0],'missing'],'apply'));
+ const recoded=decideReview(changed,'Response',ids.slice(0,2),'replace','Modify');
+ assert.ok(recoded.assignments.filter(a=>ids.slice(0,2).includes(a.id)).every(a=>a.codeId==='Modify'));
+ assert.equal(reviewQueue(recoded,'Response').length,groups.length-2);
+ assert.equal(streamStatus(recoded,recoded.observations[0],'Response'),'open');
+ const done=decideReview(changed,'Response',ids,'apply');
+ assert.deepEqual(reviewQueue(done,'Response'),[]);
+ assert.deepEqual(done.evidence,s.evidence);
+ assert.ok(isStudy(done));
+});
+test('a definition change leaves unrelated completed tasks intact but a new code requires checking the book',()=>{
+ const s=colorStudy();
+ const next=reviseStreams(s,{...s,codes:s.codes.map(c=>c.id==='Keep'?{...c,version:2}:c)});
+ const queue=reviewQueue(next,'Response');
+ assert.ok(queue.length>0&&queue.length<s.observations.length);
+ assert.ok(queue.every(g=>g.items.length===1&&g.items[0].code.id==='Keep'));
+ const untouched=next.observations.find(o=>!queue.some(g=>g.task.id===o.id))!;
+ assert.equal(streamStatus(next,untouched,'Response'),'complete');
+ const expanded=reviseStreams(next,{...next,codes:[...next.codes,{...next.codes.at(-1)!,id:'added',label:'Other action'}]});
+ assert.equal(streamStatus(expanded,expanded.observations.find(o=>o.id===untouched.id)!,'Response'),'stale');
+});
+
+import {groupHistory} from '../prototype/groupHistory';
+import {matchingClips,recodeClips,rankedMatches} from '../prototype/clipRecoding';
+
+test('replacing one Explore clip leaves all other assignments and the shared definition intact',()=>{
+ const s=colorStudy(),first=s.assignments[0];
+ const next=recodeClips(s,'Explore','Evaluate',[first.id]);
+ assert.equal(next.assignments[0].codeId,'Evaluate');
+ assert.equal(next.codes,s.codes);
+ assert.equal(next.evidence,s.evidence);
+ assert.deepEqual(next.assignments.slice(1),s.assignments.slice(1));
+ assert.equal(next.clipEvents?.at(-1)?.items[0].replacementId,'Evaluate');
+ assert.equal(next.clipEvents?.at(-1)?.items[0].assignmentId,first.id);
+ assert.deepEqual(reviewQueue(next,'Behavior'),[]);
+ assert.ok(isStudy(JSON.parse(JSON.stringify(next))));
+ const matches=matchingClips(next,'Explore','Evaluate');
+ assert.equal(matches.length,s.assignments.filter(a=>a.codeId==='Explore').length-1);
+ const ids=[matches[0].tag.id,matches[2].tag.id];
+ const ranked=rankedMatches(matches,['missing',ids[1],ids[1]]);
+ assert.equal(ranked.length,matches.length);
+ assert.equal(ranked[0].tag.id,ids[1]);
+ const batch=recodeClips(next,'Explore','Evaluate',ids);
+ assert.deepEqual(batch.assignments.filter((a,i)=>a.codeId!==next.assignments[i].codeId).map(a=>a.id),ids);
+ assert.equal(batch.evidence,s.evidence);
+ assert.deepEqual(reviewQueue(batch,'Behavior'),[]);
+ assert.ok(isStudy(batch));
+ assert.throws(()=>recodeClips(batch,'Explore','Evaluate',[matches[1].tag.id,ids[0]]));
+ assert.throws(()=>recodeClips(next,'Explore','Modify',ids));
+ assert.throws(()=>recodeClips(next,'Explore','Evaluate',[]));
+ assert.equal(next.assignments.find(a=>a.id===ids[0])?.codeId,'Explore');
+});
+test('matching uses identities, excludes duplicate alternatives and keeps independent tags on shared evidence',()=>{
+ const s=colorStudy(),[a,b,c]=s.assignments;
+ const grouped=groupClips(s,[a.id,b.id],'choice',a.id,true);
+ assert.ok(matchingClips(grouped,'Explore','Evaluate').some(r=>r.tag.id===a.id));
+ const exact=addReading(s,a,s.codes[1],0,5,s.observations[0].end);
+ assert.ok(!matchingClips(exact,'Explore','Evaluate').some(r=>r.tag.id===a.id));
+ assert.throws(()=>recodeClips(exact,'Explore','Evaluate',[a.id]));
+ const next=recodeClips(grouped,'Evaluate','Fine-tune',[b.id]);
+ assert.equal(next.assignments[2].codeId,c.codeId);
+ assert.deepEqual(next.assignments[1].relation,grouped.assignments[1].relation);
+ const [id,ms]=[...relations(next)][0];
+ assert.equal(groupHistory(next,id,ms)[0].title,'Code replaced · Evaluate → Fine-tune');
+ assert.ok(isStudy(next));
+});
+test('group history summarizes primary changes locally and keeps every raw event through export',()=>{
+ const s=colorStudy(),ids=s.assignments.slice(0,2).map(a=>a.id);
+ let u=groupClips(s,ids,'choice',ids[0],true);
+ u=groupClips(u,ids,'choice',ids[0]);
+ u=groupClips(u,ids,'choice',ids[1]);
+ const [id,ms]=[...relations(u)][0];
+ const raw=JSON.stringify(u.clipEvents);
+ const changes=groupHistory(u,id,ms);
+ assert.equal(changes.length,2);
+ assert.equal(changes[0].title,'Primary changed · Explore → Evaluate');
+ assert.equal(changes[0].clip?.id,s.assignments[1].evidenceId);
+ assert.equal(u.clipEvents?.length,3);
+ assert.equal(raw,JSON.stringify(u.clipEvents));
+ assert.ok(isStudy(JSON.parse(JSON.stringify(u))));
+ const legacy={...u,clipEvents:u.clipEvents!.map(e=>({...e,items:e.items.map(({groupId,assignmentId,clipId,...i})=>i)}))};
+ assert.equal(groupHistory(legacy,id,ms).length,2);
+ assert.deepEqual(groupHistory(legacy,'unrelated',ms),[]);
+ const ambiguous={...legacy,assignments:[...legacy.assignments,{...legacy.assignments[0],id:'duplicate',relation:undefined}]};
+ assert.deepEqual(groupHistory(ambiguous,id,ms),[]);
+});
+test('undo keeps the raw trail and records the restored code and primary',()=>{
+ const s=threeReadings(),[id,ms]=[...relations(s)][0],ids=ms.map(m=>m.tag.id);
+ const changed=groupClips(s,ids,'choice',ids[1]);
+ const restored=restoreCoding(changed,s);
+ assert.deepEqual(restored.assignments,s.assignments);
+ assert.deepEqual(restored.clipEvents!.slice(0,-1),changed.clipEvents);
+ assert.ok(groupHistory(restored,id,ms)[0].title.startsWith('Primary changed'));
+ const removed=unlink(s,ms[0].tag,true);
+ assert.ok(groupHistory(removed,id,relations(removed).get(id)!)[0].title.startsWith('Primary changed'));
+ const project=colorStudy();
+ const next=recodeClips(project,'Explore','Evaluate',[project.assignments[0].id]);
+ const undone=restoreCoding(next,project);
+ assert.deepEqual(undone.assignments,project.assignments);
+ assert.deepEqual(undone.clipEvents!.map(e=>e.items[0].replacementId),['Evaluate','Explore']);
+ assert.ok(isStudy(undone));
+});
+
+import {codeTimeline} from '../prototype/revisionData';
+
+test('code timeline interleaves related changes without creating versions or dropping minor edits',()=>{
+  const s=colorStudy(),[original,source,summary]=s.codes;
+  const recolored={...original,version:2,color:'#ffc000'};
+  const current={...recolored,version:3,label:'Look around'};
+  s.codes[0]=current;
+  s.revisions=[
+    {id:'paint',codeId:original.id,before:original,after:recolored,at:'2026-01-02',reason:''},
+    {id:'combine',codeId:summary.id,before:null,after:{...summary,synthesizedFrom:[original.id]},at:'2026-01-03',reason:''},
+    {id:'rename',codeId:original.id,before:recolored,after:current,at:'2026-01-04',reason:''},
+    {id:'merge',codeId:source.id,before:source,after:{...source,archived:true,version:2},at:'2026-01-05',reason:'',
+      merge:{targetId:original.id,targetLabel:current.label}}
+  ];
+  const snapshots=versionsOf(s,current);
+  const key=codeTimeline(s,current,snapshots,false);
+  assert.deepEqual(key.map(e=>e.v.revision?.id),['merge','rename','combine',undefined]);
+  assert.deepEqual(key.filter(e=>!e.related).map(e=>e.index),[2,0]);
+  assert.deepEqual(codeTimeline(s,current,snapshots,true).map(e=>e.v.revision?.id),['merge','rename','combine','paint',undefined]);
+  assert.equal(s.revisions.length,4);
+});
+
+import {moveCodes,parentOptions} from '../prototype/hierarchyEdits';
+
+test('moving a branch records one parent change, preserves its clips and keeps undo in History',()=>{
+  const s=colorStudy();
+  const [branch,child,parent]=s.codes;
+  child.parentId=branch.id;
+  const moved=moveCodes(s,new Map([[branch.id,parent.id]]));
+  assert.equal(moved.codes[0].parentId,parent.id);
+  assert.equal(moved.codes[1],child);
+  assert.equal(moved.assignments,s.assignments);
+  assert.equal(moved.evidence,s.evidence);
+  assert.equal(moved.revisions.length,1);
+  assert.equal(moved.revisions[0].before,branch);
+  assert.equal(moved.revisions[0].after,moved.codes[0]);
+  assert.equal(moved.codes[0].version,2);
+  assert.deepEqual(versionDiff(branch,moved.codes[0]),[{field:'Parent',before:'',after:parent.id}]);
+  assert.equal(streamStatus(moved,moved.observations[0],'Behavior'),'stale');
+  assert.equal(streamStatus(moved,moved.observations[0],'Response'),'complete');
+  const restored=moveCodes(moved,new Map([[branch.id,undefined]]),true);
+  assert.equal(restored.codes[0].parentId,undefined);
+  assert.equal(restored.codes[0].version,3);
+  assert.equal(restored.revisions.length,2);
+  assert.equal(restored.revisions[1].before,moved.codes[0]);
+  assert.match(restored.revisions[1].reason,/Undo move/);
+  assert.ok(isStudy(JSON.parse(JSON.stringify(restored))));
+});
+
+test('invalid drops and unchanged parents do not save or create review or history entries',()=>{
+  const s=colorStudy(),[a,b,c,other]=s.codes;
+  b.parentId=a.id;
+  c.parentId=b.id;
+  for(const id of [a.id,b.id,c.id,other.id,'missing',undefined])
+    assert.equal(moveCodes(s,new Map([[a.id,id]])),s);
+  assert.equal(moveCodes(s,new Map([[b.id,a.id]])),s);
+  for(const attrs of [{textOnly:true},{archived:true},{deletedAt:'2026-01-04'},{synthesizedFrom:[c.id]}]){
+    const project={...s,codes:[{...a,...attrs},b,c]};
+    assert.equal(moveCodes(project,new Map([[c.id,a.id]])),project);
+    assert.ok(!parentOptions(project,c).includes(project.codes[0]));
+  }
+  assert.equal(s.revisions.length,0);
+});
+
+test('batch hierarchy edits check the final tree and reject cyclic edits atomically',()=>{
+  const s=colorStudy(),[a,b,c]=s.codes;
+  b.parentId=a.id;
+  assert.equal(moveCodes(s,new Map([[a.id,c.id],[c.id,b.id]])),s);
+  const swapped=moveCodes(s,new Map([[a.id,b.id],[b.id,undefined]]));
+  assert.equal(swapped.codes[0].parentId,b.id);
+  assert.equal(swapped.codes[1].parentId,undefined);
+  assert.equal(swapped.revisions.length,2);
+  assert.ok(isStudy(swapped));
 });

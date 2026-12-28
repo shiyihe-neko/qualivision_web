@@ -15,10 +15,10 @@ import {RangeTimeline} from './RangeTimeline';
 type Props={
   project:string;preferred?:string;clip:Evidence; observation:Observation; recordings:Recording[]; playback:Playback;
   close:()=>void;
-  context?:string;save?:(excerpt?:Evidence['excerpt'])=>void;jump:(id?:string)=>void;
+  context?:string;save?:(excerpt?:Evidence['excerpt'])=>void;jump?:(id?:string)=>void;actions?:React.ReactNode;
 };
 
-export function EvidencePlayer({project,preferred,context,clip,observation,recordings,playback,save,close,jump}:Props){
+export function EvidencePlayer({project,preferred,context,clip,observation,recordings,playback,save,close,jump,actions}:Props){
   const ids=codedIds(recordings,clip);
   const choices=recordings.filter(r=>ids.includes(r.id));
   const [sourceId,setSourceId]=useState(preferred&&ids.includes(preferred)?preferred:clip.excerpt?.recordingId);
@@ -42,18 +42,19 @@ export function EvidencePlayer({project,preferred,context,clip,observation,recor
   const sourcePicker=choices.length>1?<select aria-label="Clip recording" title={recordingLabel(recordings,recording.id)} value={recording.id} onChange={e=>setSourceId(e.target.value)}>
         {choices.map(r=><option key={r.id} value={r.id} title={recordingLabel(recordings,r.id)}>{shortRecording(recordings,r.id)}</option>)}
       </select>:<span title={recording?.label}>{recording&&shortRecording(recordings,recording.id)}</span>;
-  return <dialog ref={dialog} aria-label="Evidence clip" className="ev-player" onCancel={e=>{e.preventDefault();close()}}>
+  return <dialog ref={dialog} aria-label="Evidence clip" className="ev-player" onCancel={e=>{e.preventDefault();e.stopPropagation();close()}}>
     <header><strong>{save?<Scissors size={17}/>:<Play size={17}/>}Evidence clip</strong>
       <span className="ev-person" title={observation.participantId+' · '+observation.task}>{context??[observation.participantId,observation.task].join(' · ')}</span>
-      <button className="qv-icon-button" aria-label="Close clip" onClick={close}><X size={18}/></button>
+      <button className="qv-icon-button" aria-label="Close clip" title="Close clip" onClick={close}><X size={18}/></button>
     </header>
     <div className="ev-context">
-      <button className="qv-text-button" onClick={()=>jump(recording?.id)} title="Go to the original recording">{save?'Coded at':'Open in Workspace ·'} {displayClipRange(clip)} ↗</button>
-      <ClipLink project={project} id={clip.id}/>
+      {jump?<button className="qv-text-button" onClick={()=>jump(recording?.id)} title="Go to the original recording">{save?'Coded at':'Open in Workspace ·'} {displayClipRange(clip)} ↗</button>:<span>{displayClipRange(clip)}</span>}
+      {jump&&<ClipLink project={project} id={clip.id}/>}
       {sourcePicker}
     </div>
     {recording?<Preview key={recording.id} {...{clip,observation,recording,draft,setDraft,settings,setSettings,loop,setLoop,title,setTitle,save,close}}/>:
       <p>No recording is attached to this evidence.</p>}
+    {actions&&<footer className="rc-player-actions">{actions}</footer>}
   </dialog>;
 }
 

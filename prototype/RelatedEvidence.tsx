@@ -1,5 +1,6 @@
 import React,{useMemo,useState} from 'react';
-import {ArrowLeft,ArrowRight,ArrowUpRight,Play,Download} from 'lucide-react';
+import {ClipButtons} from './ClipActions';
+import {ArrowLeft,ArrowRight,ArrowUpRight,Download} from 'lucide-react';
 import {bookOf,codeLabel} from './codeGroups';
 import {evidenceBooks,evidenceChoices,evidenceIndex,matchGroups,searchEvidence,type SearchMode,type SearchScope} from './evidenceSearch';
 import {download,taskLabel,type Observation,type Study,type Code} from './model';
@@ -9,6 +10,7 @@ import {evidenceCSV,type RecordItem} from './sourceEvidence';
 import {CodeOptions,EvidenceBook,EvidenceSearch} from './EvidenceControls';
 import Help from './Help';
 import type {Playback} from './playback';
+import {RecodeNotice,RecodePicker} from './RecodePicker';
 import {EvidencePlayer} from './EvidencePlayer';
 
 type Props={study:Study;origin:Observation;tags:string[];seed:RecordItem[];playback:Playback;pause:()=>void;close:()=>void;open:(row:RecordItem)=>void};
@@ -45,14 +47,16 @@ export function RelatedEvidence({study,origin,tags,seed,close,open,pause,playbac
   </span>;
   const mark=(r:RecordItem,peers:RecordItem[])=>{
     const name=r.material?textFileLabel(r.material):r.file;
-    const action=r.clip?'Preview clip':'Open in Workspace';
-    const range=r.clip?compactClipRange(r.clip,peers.flatMap(p=>p.clip?[p.clip]:[])):r.range;
-    return <button className="qv-text-button ev-mark" title={[action,index.labels.get(r.id),name,r.range].filter(Boolean).join(' · ')}
-      aria-label={[action,r.code?.label,range,!r.clip&&name].filter(Boolean).join(' ')}
-      onClick={()=>{if(r.clip){pause();setPreview(r)}else open(r)}}>
-      {r.clip?<><Play size={12} fill="currentColor"/><time>{range}</time></>:<>{name}<ArrowUpRight size={13}/></>}
-      {!index.primary(r)&&<small>Alternative</small>}
-    </button>;
+    const badge=!index.primary(r)&&<small>Alternative</small>;
+    if(r.clip){
+      const range=compactClipRange(r.clip,peers.flatMap(p=>p.clip?[p.clip]:[]));
+      return <ClipButtons label={<><time>{range}</time>{badge}</>}
+        description={[r.code?.label,index.labels.get(r.id),range].filter(Boolean).join(' · ')}
+        play={()=>{pause();setPreview(r)}} jump={()=>open(r)}/>;
+    }
+    return <button className="qv-text-button ev-mark" title={['Open in Workspace',index.labels.get(r.id),name,r.range].filter(Boolean).join(' · ')}
+      aria-label={['Open in Workspace',r.code?.label,r.range,name].filter(Boolean).join(' ')}
+      onClick={()=>open(r)}>{name}<ArrowUpRight size={13}/>{badge}</button>;
   };
   return <section className="qv-panel qv-workspace-evidence" aria-label="Evidence">
     <header className="qv-panel-heading">
@@ -62,6 +66,7 @@ export function RelatedEvidence({study,origin,tags,seed,close,open,pause,playbac
       <Help label="Find similar">Match codes or consecutive clip starts from this task. Choose a specific code or All evidence to include alternatives.</Help>
       <button className="qv-icon-button" aria-label="Export matching evidence CSV" disabled={!results.length} onClick={exportMatches}><Download size={15}/></button>
     </header>
+    <RecodeNotice area="evidence"/>
     <section className="ev-tools" onChange={()=>setLimit(10)}>
       <EvidenceSearch value={query} change={setQuery} related/>
       <select aria-label="Search scope" value={scope} onChange={e=>setScope(e.target.value as SearchScope)}>
@@ -117,6 +122,7 @@ export function RelatedEvidence({study,origin,tags,seed,close,open,pause,playbac
       {results.length>limit&&<button className="qv-text-button ev-more" onClick={()=>setLimit(limit+10)}>Show more</button>}
     </div>
     {preview?.clip&&preview.task&&<EvidencePlayer project={study.id} clip={preview.clip} observation={preview.task}
+      actions={<RecodePicker study={study} id={preview.id} close={()=>setPreview(undefined)}/>}
       context={index.labels.get(preview.id)} recordings={study.sessions.find(s=>s.id===preview.task!.sessionId)?.recordings??[]}
       playback={playback} close={()=>setPreview(undefined)} jump={id=>open(id?{...preview,recordingIds:[id]}:preview)}/>}
   </section>;

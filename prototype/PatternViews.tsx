@@ -1,3 +1,4 @@
+import {participantLabel} from './model';
 import {rowOrigins} from './reporting';
 import {AddFigure} from './AddFigure';
 import React,{useState} from 'react';
@@ -29,8 +30,8 @@ export function ProgressGrid({study,rows,select,selected}:{study:Study;rows:Row[
     <div className="qa-track">{[2,1,0,3].map(i=>counts[i]>0&&<i key={i} data-state={i} style={{flex:counts[i]}}/>)}</div>
     <div className="qa-key">{[2,1,0,3].map(i=>(i!==3||!!counts[i])&&<span key={i}><i data-state={i}/>{counts[i]} {statuses[i].toLowerCase()}</span>)}</div>
     {expanded&&<div className="qa-scroll"><table><thead><tr><th>Participant</th>{[...tasks].map(t=><th key={t}>{taskLabel(study,t)}</th>)}</tr></thead>
-      <tbody>{[...people].sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})).map(([p,per])=><tr key={p}><th>{p}</th>{[...tasks].map(t=><td key={t}>{per.get(t)?.map(r=>{
-        const id=String(r.observation_id),label=[p,r.condition==='Unspecified'?'':r.condition,taskLabel(study,t),r.attempt?'Attempt '+r.attempt:'',statuses[state(r)]].filter(Boolean).join(' · ');
+      <tbody>{[...people].sort(([a],[b])=>a.localeCompare(b,'en',{numeric:true})).map(([p,per])=><tr key={p}><th title={p}>{participantLabel(study,p)}</th>{[...tasks].map(t=><td key={t}>{per.get(t)?.map(r=>{
+        const id=String(r.observation_id),label=[participantLabel(study,p),r.condition==='Unspecified'?'':r.condition,taskLabel(study,t),r.attempt?'Attempt '+r.attempt:'',statuses[state(r)]].filter(Boolean).join(' · ');
         return <button key={id} aria-label={label} title={label} aria-pressed={selected===id} onClick={()=>select(selected===id?'':id)}><i data-state={state(r)}/>{r.condition==='Unspecified'?statuses[state(r)]:r.condition}{r.attempt?' · Attempt '+r.attempt:''}</button>;
       })??'–'}</td>)}</tr>)}</tbody></table></div>}
   </section>
@@ -44,7 +45,7 @@ export function Agreement({study,pairs,pair,setPair,sources,rows,by,dimension}:{
   const [sourceId,setSource]=useState(''),[unit,setUnit]=useState(1);
   const source=sources.find(x=>x.key===sourceId);
   const grouped=by!=='overall';
-  const batches=grouped?sections(rows,[],by).map(g=>{
+  const batches=grouped?sections(rows,[],by,study).map(g=>{
     const ids=new Set(g.rows.map(r=>r.observation_id));
     return {label:g.label,tracks:sources.filter(s=>ids.has(s.observationId))};
   }).filter(g=>g.tracks.length):source?[{label:source.name,tracks:[source]}]:[{label:'All paired recordings',tracks:sources}];

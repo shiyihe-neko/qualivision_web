@@ -1,3 +1,4 @@
+import {participantLabel} from './model';
 import React,{useRef,useState} from 'react';
 import {ArrowUpRight,Ellipsis,FileImage,FileText,File as FileIcon,Music,Pencil,Plus,Video,X} from 'lucide-react';
 import {isStudy,uid,type Study,type Observation,type Material,type MaterialKind} from './model';
@@ -34,7 +35,7 @@ export default function ParticipantFiles(props:Props){
     .sort((a,b)=>Number(b.role==='primary')-Number(a.role==='primary'));
   return <section className="qv-panel pf-detail">
     <header>
-      <h2 title={person.id}>{person.name||person.id}</h2>
+      <h2 title={person.id}>{participantLabel(study,person.id)}</h2>
       <button className="qv-icon-button" title="Edit display names" aria-label="Edit display names"
         onClick={()=>manager.names({initial:'participants',focus:participantId,taskFocus:o?.task})}><Pencil size={14}/></button>
       <div className="spacer"/>

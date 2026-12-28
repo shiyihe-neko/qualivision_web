@@ -123,7 +123,7 @@ export const canShareClip=(s:Study,a:Code,b:Code)=>a.id===b.id||(!a.variantOf&&!
 
 // An assignment referenced by a version must remain in the same book.
 export const canRecode=(s:Study,id:string,a:Code,b:Code)=>canShareClip(s,a,b)&&
-  (!s.assignments.find(x=>x.id===id)?.relation||bookOf(a)===bookOf(b))&&
+  (bookOf(a)===bookOf(b)||!s.assignments.find(x=>x.id===id)?.relation)&&
   (bookOf(a)===bookOf(b)||!s.codingPlans?.some(p=>p.edits.some(e=>e.source===id)));
 
 // Legacy code alternatives stay in their codebook but have independent review checks.

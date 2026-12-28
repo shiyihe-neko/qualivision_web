@@ -2,7 +2,7 @@ import {conditionTask} from './taskContext';
 import React,{useState} from 'react';
 import {Manager,type Action,type Request,type NameTarget} from './fileContext';
 import {ArrowRightLeft,Ellipsis,File,FileText,Pencil,Trash2,Upload,Video,X,Undo2} from 'lucide-react';
-import {Study,Material,uid,clock,Observation,alias} from './model';
+import {Study,Material,uid,clock,Observation,alias,participantLabel} from './model';
 import {materialKind,participantMaterials} from './materials';
 import {roleNames,scopeCaption,isInterview} from './scopes';
 import {repeatedTasks,repeatLabel} from './taskRepetitions';
@@ -136,7 +136,7 @@ function FileDialog({study,request,open,close,commit,hasDraft}:{study:Study;requ
       </div>:<fieldset disabled={busy}>
         {pick&&<label className="qv-field">{file?file.name:action==='restore'?'Original file':'New file'}<input type="file" aria-label="Choose replacement" accept={action==='replace'&&m.materialRole==='submission'?[accepts.text,accepts.image,accepts.pdf].join(','):accepts[m.kind]} onChange={e=>{setFile(e.target.files?.[0]);setError('')}}/></label>}
         {action==='move'&&<>
-          <label className="qv-field">Participant<select aria-label="Destination participant" value={participant} onChange={e=>{setParticipant(e.target.value);setTask('')}}>{study.participants.map(p=><option key={p.id} value={p.id}>{p.name||p.id}</option>)}</select></label>
+          <label className="qv-field">Participant<select aria-label="Destination participant" value={participant} onChange={e=>{setParticipant(e.target.value);setTask('')}}>{study.participants.map(p=><option key={p.id} value={p.id}>{participantLabel(study,p.id)}</option>)}</select></label>
           <label className="qv-field">Task<select aria-label="Destination task" value={task} onChange={e=>setTask(e.target.value)}><option value="">Choose a different session</option>{destinations.filter(o=>o.participantId===participant).map(o=><option key={o.id} value={o.id}>{targetName(o)}</option>)}</select></label>
         </>}
         {action==='remove'&&<p>Delete this file from the project? The original stays on disk.</p>}

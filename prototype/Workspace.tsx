@@ -1,7 +1,7 @@
 import ContextField from './ContextField';
 import {addRecording} from './fileChanges';
 import {conditionTask} from './taskContext';
-import {personLabel} from './model';
+import {personLabel,participantLabel,participantLabels} from './model';
 import {usePanelLayout} from './WorkspaceLayout';
 import {canPinBelowVideo,codedIds,recordingLabel,shortRecording,compactFileName} from './recordingEvidence';
 import {collectEvidence,evidenceForRecording,setExcerptClipLink,type RecordItem} from './sourceEvidence';
@@ -9,9 +9,10 @@ import EvidenceMatch,{type RenderMatch} from './EvidenceMatch';
 import TextReader,{type ExcerptDraft} from './TextReader';
 import {detachParent} from './clipParents';
 import StreamVersions from './VersionPanel';
-import {recordRemovals} from './clipRelations';
+import {recordRemovals,restoreCoding} from './clipRelations';
 import {storagePrefix} from './site';
 import {EvidenceClipRow} from './EvidenceClipRow';
+import {RecodeContext,RecodePicker} from './RecodePicker';
 import {EvidencePlayer} from './EvidencePlayer';
 import {ClockField} from './RangeTimeline';
 import {CutSummary} from './WorkspaceRanges';
@@ -33,7 +34,8 @@ import { matchesTags, participantMaterials } from './materials';
 import {WorkspaceCodes} from './Codebook';
 import WorkspaceNotes,{CodingNotes} from './WorkspaceNotes';
 import {saveCodingNote} from './codingNotes';
-import {markStream,streamStatus} from './streamReviews';
+import {CompletionControl,EvidenceReviews} from './ClipReview';
+import {trackReplacements} from './reviewQueue';
 import {useFiles} from './fileContext';
 import {applyPlayback,initialPlayback,playbackRates,volumeAt,type Playback} from './playback';
 import {playlist,atPosition,Part} from './playlist';
@@ -63,8 +65,9 @@ export default function Workspace(props: Props) {
 function workspacePeople(study:Study,tags:string[]){
   const ids=new Set(study.observations.map(o=>o.participantId));
   for(const m of study.materials??[])if(m.role!=='primary')ids.add(m.participantId);
+  const names=participantLabels(study.participants);
   return study.participants.filter(p=>ids.has(p.id)&&matchesTags(p.tags,tags))
-    .map(p=>({id:p.id,label:p.name||p.id,title:personLabel(p)}));
+    .map(p=>({id:p.id,label:names.get(p.id)??p.id,title:personLabel(p)}));
 }
 
 function ReferenceWorkspace({study,setStudy,participantId,seek,setObservationId,notify,filterTags,setFilterTags}:Props&{participantId:string}){
@@ -386,8 +389,10 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
   const [coderMode,setCoderMode]=useState<'coders'|'saved'|null>(null);
   const [codingHistory,setCodingHistory]=useState<{before:Study[];after:Study}>();
   const canUndo=codingHistory?.after===study&&codingHistory.before.length>0;
-  const commitCoding=(next:Study)=>{
-    next=recordRemovals(study,next);
+  const recode=React.useContext(RecodeContext);
+  const commitCoding=(next:Study,area:'annotations'|'evidence'='annotations')=>{
+    next=trackReplacements(study,recordRemovals(study,next));
+    recode?.offer(study,next,area);
     const before=canUndo?codingHistory.before:[];
     setCodingHistory({before:[...before.slice(-19),study],after:next});
     setStudy(next);
@@ -402,7 +407,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
   const undoCoding=()=>{
     if(!canUndo)return;
     stop();setClipEnd(undefined);
-    const previous=codingHistory.before.at(-1)!;
+    const previous=restoreCoding(study,codingHistory.before.at(-1)!);
     setCodingHistory({before:codingHistory.before.slice(0,-1),after:previous});
     setStudy(previous);
     notify('Coding edit undone');
@@ -468,14 +473,9 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
   const streams=[...new Set(activeCodes.map(streamOf))];
   const bookStreams=[...new Set(allCodes.filter(c=>!c.synthesizedFrom).map(streamOf))];
   const toolsOpen=showTools||!bookStreams.length;
-  const review=(name:string)=>{
+  const completion=(name:string)=>{
     if(!activeCodes.some(c=>bookOf(c)===name&&!c.variantOf))return null;
-    const status=streamStatus(study,observation,name);
-    return <label className={'stream-complete '+status} title="Mark this codebook reviewed for all recordings in this task">
-      <input type="checkbox" aria-label={'Mark '+name+' complete'} checked={status==='complete'}
-        onChange={e=>{const checked=e.target.checked;setStudy(s=>markStream(s,observation.id,name,checked))}}/>
-      {status==='stale'?'Review again':'Complete'}
-    </label>;
+    return <CompletionControl study={study} book={name} task={observation} commit={setStudy}/>;
   };
   const recordingClips=React.useMemo(()=>study.evidence.filter(e=>e.observationId===observation.id&&
       (part?codedIds(session.recordings,e).includes(part.id):evidenceSource==='all'||codedIds(session.recordings,e).includes(evidenceSource)))
@@ -600,7 +600,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
       {...(focused?{role:'dialog','aria-modal':true,'aria-label':'Select range',tabIndex:-1,onKeyDown:rangeKeys}:{})}>
         {focused&&<header className="range-title">
           <SquareDashedMousePointer size={18}/><strong>Select range</strong>
-          <span title={personLabel(participant)+' · '+conditionTask(observation)}>{participant.name||participant.id} · {conditionTask(observation,study)}</span>
+          <span title={personLabel(participant)+' · '+conditionTask(observation)}>{participantLabel(study,participant.id)} · {conditionTask(observation,study)}</span>
           <button className="qv-button qv-primary" onClick={closeRange}>Done</button>
         </header>}
       <section {...panels.panel('video')} className="qv-panel qv-material-board">
@@ -715,7 +715,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
         clearMark={id=>setTextTarget(current=>current?.id===id?undefined:current)}
         selectMark={(t,id)=>{if(focused)stop();else showText(id);setClipEnd(undefined);if(intersectsCut(skipped,t))setOriginal(true);seekAll(t,[])}}
         action={{activate,detach,disabled:!targets.length||!activeRecordings.length,pendingId:pending?.code.id}}
-        review={review} toolsOpen={toolsOpen}
+        completion={completion} toolsOpen={toolsOpen}
         controls={<>
           {!focused&&pending&&<div className="tl-quick-recording" title={pending.code.label+' · '+clock(pending.start)}>
             <span style={{background:pending.code.color}}/>{clock(Math.max(0,(intervalEnd??time)-pending.start))}
@@ -765,16 +765,21 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
     <MaterialDock readTime={readTime} scriptHost={scriptHost} pinned={below} passage={passage} recordingFilter={recordingFilter} targets={targets} playClip={playClip} drafts={excerptDrafts.current} panels={panels} target={textTarget} dismiss={()=>setTextTarget(undefined)} commit={commitCoding} notify={notify} playingId={part?.id} observation={observation} configureAI={configureAI} materials={materials} boardIds={boardIds} addToBoard={addToBoard} study={study} setStudy={setStudy} sessionId={session.id} observationStart={observation.start} observationEnd={timelineEnd} time={time} seek={(t,ids)=>jump(t,ids,undefined,false)} stop={stop} relink={(material, file) => void relink(material, file)}/>
     {panels.marker}
     </div>
-      {!coderMode&&<EvidenceList pause={stop} playback={playback} origin={observation} tags={filterTags} open={openRelated} rows={taskEvidence} openText={openPassage} study={study} codes={evidenceCodes} excerpts={excerpts} renderMatch={renderMatch} clips={evidence} filter={evidenceCode} setFilter={setEvidenceCode}
+      {!coderMode&&<EvidenceList
+        reviews={<EvidenceReviews key={observation.id} study={study} task={observation} commit={setStudy} pause={stop}
+          openClip={(_,time,ids)=>jump(time,ids)}/>}
+        pause={stop} playback={playback} origin={observation} tags={filterTags} open={openRelated} rows={taskEvidence} openText={openPassage} study={study} codes={evidenceCodes} excerpts={excerpts} renderMatch={renderMatch} clips={evidence} filter={evidenceCode} setFilter={setEvidenceCode}
         renderClip={(e,group)=><EvidenceClipRow key={e.id} clip={e} limit={endAt} {...{group,study,setStudy,observation,recordingFilter}}
           visibleCodes={filteredCodes} codes={allCodes} recordings={session.recordings} linked={supportingText.get(e.id)??[]}
-          play={id=>playClip(e,id)} commit={commitCoding} openText={openPassage}
+          play={id=>playClip(e,id)} commit={next=>commitCoding(next,'evidence')} openText={openPassage}
           linkText={id=>{
             jump(e.start,codedIds(session.recordings,e),undefined,false);
             showText(id);
             requestAnimationFrame(()=>document.querySelector('[data-wp="text"]')?.scrollIntoView({block:'nearest'}));
           }}/>}/>}
     {preview&&<EvidencePlayer key={preview.id} project={study.id} preferred={previewSource} clip={preview} observation={observation} recordings={session.recordings} playback={playback}
+      actions={study.assignments.filter(a=>a.evidenceId===preview.id).map(a=>
+        <RecodePicker key={a.id} study={study} id={a.id} close={()=>setPreviewId('')}/>)}
       close={()=>setPreviewId('')} jump={id=>{setPreviewId('');jump(preview.start,id?[id]:preview.recordingIds,preview.end)}}
       save={range=>{setStudy(s=>saveExcerpt(s,preview.id,range));setPreviewId('');notify(range?'Clip saved':'Playback reset to coded time')}}/>}
 

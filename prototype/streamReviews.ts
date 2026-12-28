@@ -20,6 +20,7 @@ export function streamStatus(study:Study,o:Observation,stream:string){
   if(!o.streamReviews)return o.reviewed?'complete':'open';
   const record=o.streamReviews.findLast(r=>r.stream===stream);
   if(!record?.complete)return 'open';
+  if(record.recheck)return 'stale';
   const current=versions(study.codes,stream);
   return current.length===record.versions.length&&current.every((c,i)=>c.id===record.versions[i].id&&c.version===record.versions[i].version)?'complete':'stale';
 }
@@ -39,12 +40,37 @@ export function markStream(study:Study,id:string,stream:string,complete:boolean)
     return {...updated,reviewed:progress(study,updated).complete};
   })};
 }
+// Only carry forward an existing check when the book has the same members
+// and none of the edits touch this task. Adding/removing codes still changes
+// what counts as a reviewed zero, even when there are no matching clips.
+export function affectedTasks(study:Study,ids:Set<string>){
+  const evidence=new Set(study.assignments.filter(a=>ids.has(a.codeId)).map(a=>a.evidenceId));
+  return new Set(study.evidence.filter(e=>evidence.has(e.id)).map(e=>e.observationId));
+}
 export function reviseStreams(previous:Study,next:Study):Study{
+  const changes=activeStreams(next).flatMap(stream=>{
+    const before=versions(previous.codes,stream),after=versions(next.codes,stream);
+    if(before.length!==after.length||before.some((v,i)=>v.id!==after[i].id))return [];
+    const changed=new Set(after.filter((v,i)=>v.version!==before[i].version).map(v=>v.id));
+    return changed.size?[{stream,after,affected:affectedTasks(next,changed)}]:[];
+  });
   return {...next,observations:next.observations.map(o=>{
     if(!o.reviewed&&!o.streamReviews)return o;
-    const updated={...o,streamReviews:reviews(o,previous.codes)};
+    const history=reviews(o,previous.codes);
+    const carried=changes.flatMap(({stream,after,affected})=>{
+      const prior=history.findLast(r=>r.stream===stream);
+      if(affected.has(o.id)||!prior||streamStatus(previous,o,stream)!=='complete')return [];
+      return [{...prior,versions:after,carried:true}];
+    });
+    const updated={...o,streamReviews:carried.length?[...history,...carried]:history};
     return {...updated,reviewed:progress(next,updated).complete};
   })};
+}
+// A replacement changes the coding without changing a codebook version.
+export function reopenStream(study:Study,id:string,stream:string):Study{
+  const task=study.observations.find(o=>o.id===id);
+  if(!task||streamStatus(study,task,stream)!=='complete')return study;
+  return markStream(study,id,stream,false);
 }
 export function resetReviews(o:Observation){
   o.reviewed=false;
