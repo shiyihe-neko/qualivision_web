@@ -1,8 +1,9 @@
+import {conditionTask} from './taskContext';
 import {CodeTree} from './CodeTree';
 import React,{useState} from 'react';
 import {Copy,Plus,Undo2,X} from 'lucide-react';
 import type {Study,Observation,Recording,VersionMark,VersionTask,StreamPair} from './model';
-import {streamKey,timelineRows,bookOf,localStream} from './codeGroups';
+import {streamKey,timelineRows} from './codeGroups';
 import {clipRange,sourceKey,timeLabel} from './clipEditing';
 import {fillVersion,compareMarks,savePair,startVersions,taskMarks,writeVersionMark} from './streamVersions';
 import {useDraftWarning} from './libraryStorage';
@@ -17,6 +18,7 @@ type Edit={side:Side;id?:string;codeId:string;start:string;end:string;ids:string
 
 export default function StreamVersions(props:Props){
   const {coderMode,study,observation:o,streams,close,commit,recordings,time,seek}=props;
+  const context=[study.participants.find(p=>p.id===o.participantId)?.name||o.participantId,conditionTask(o,study)].join(' · ');
   const [stream,setStream]=useState(()=>streams.find(k=>study.streamPairs?.some(p=>p.stream===k&&(coderMode?p.kind==='coders':!p.kind)&&p.tasks.some(t=>t.observationId===o.id)))??streams[0]);
   const matching=(study.streamPairs??[]).filter(p=>coderMode?p.kind==='coders':!p.kind);
   const pairs=matching.filter(p=>p.stream===stream);
@@ -37,7 +39,7 @@ export default function StreamVersions(props:Props){
   const [dirtyForm,setDirtyForm]=useState(false);
   const dirty=!!draft||dirtyForm;
   useDraftWarning(dirty);
-  const leave=async()=>!dirty||await confirmAction('Discard unsaved version changes for '+o.participantId+' / '+o.task+'?');
+  const leave=async()=>!dirty||await confirmAction('Discard unsaved version changes for '+context+'?');
   async function change(next:string,id:string){
     if(!await leave())return;
     setKey(id);setStream(next);setView(coderMode?'0':'both');setHistory([]);setEdit(undefined);setDraft(undefined);
@@ -47,7 +49,7 @@ export default function StreamVersions(props:Props){
     if(!pair&&coderMode){
       const taken=(study.streamPairs??[]).filter(p=>p.stream===stream).flatMap(p=>p.labels.map(n=>n.toLowerCase()));
       if(names.some(n=>taken.includes(n.trim().toLowerCase()))){
-        setError('A name is already in use in this group. Select the saved pair above or enter distinct names.');
+        setError('A name is already in use in this codebook. Select the saved pair above or enter distinct names.');
         return;
       }
       setLabels([names[0].trim(),names[1].trim()]);
@@ -122,10 +124,12 @@ export default function StreamVersions(props:Props){
   return <section className="sv-panel" aria-label={coderMode?"Two coders":"Saved versions"}>
     <div className="sv-head"><strong>{coderMode?"Two coders":"Saved versions"}</strong>
       <Help label="Compare readings">{coderMode?'Take turns in this browser. Coding as one person hides the other track. Compare shows both on the same clock. This is a display choice, not an access restriction.':'Open a previously saved pair of snapshots. Your current timeline stays unchanged.'}</Help>
-      <select aria-label="Coding group" value={stream} onChange={e=>{const k=e.target.value;void change(k,recent(matching.filter(p=>p.stream===k))?.id??'')}}>{streams.map(k=>{const c=study.codes.find(c=>streamKey(c)===k)!;return <option key={k} value={k}>{bookOf(c)} · {localStream(c)}</option>})}</select>
+      {streams.length>1?<select aria-label="Codebook" value={stream} onChange={e=>{const k=e.target.value;void change(k,recent(matching.filter(p=>p.stream===k))?.id??'')}}>
+        {streams.map(k=><option key={k} value={k}>{k}</option>)}
+      </select>:<small>{stream}</small>}
       {!!pairs.length&&<select aria-label={coderMode?'Coder pair':'Saved versions'} value={key} onChange={e=>change(stream,e.target.value)}>
         <option value="">{coderMode?'New coder pair':'New comparison'}</option>{pairs.map(p=><option key={p.id} value={p.id}>{p.labels.join(' / ')}{p.tasks.some(t=>t.observationId===o.id)?'':' · Add this task'}</option>)}</select>}
-      <small>{o.participantId} · {o.task}</small>
+      <small>{context}</small>
       <button type="button" className="qv-icon-button" aria-label={coderMode?'Close two coders':'Close versions'} onClick={async()=>{if(await leave())close()}}><X size={15}/></button>
     </div>
     {!data&&coderMode?<div className="sv-start cr-setup">
@@ -135,7 +139,7 @@ export default function StreamVersions(props:Props){
       {all.some(m=>!study.codes.find(c=>c.id===m.tag.codeId)?.variantOf)&&<button className="qv-button" disabled={!names[0].trim()||!names[1].trim()||names[0].trim().toLowerCase()===names[1].trim().toLowerCase()} onClick={()=>begin(true)}>Use current coding for {names[0].trim()||'coder 1'} only</button>}</div>
     </div>:!data?<div className="sv-start">
       <div><strong>{pair?pair.labels[0]:'Original'} · {all.length} marks</strong><small>Your working timeline stays unchanged. How should {pair?pair.labels[1]:'the second version'} start?</small></div>
-      <button className="qv-button qv-primary" onClick={()=>begin(true)}><Copy size={15}/>Duplicate stream</button>
+      <button className="qv-button qv-primary" onClick={()=>begin(true)}><Copy size={15}/>Duplicate timeline</button>
       <button className="qv-button" onClick={()=>begin(false)}><Plus size={15}/>Start empty</button>
     </div>:<>
       {!coderMode&&!pair&&<div className="sv-labels">{names.map((name,i)=><label key={i}>{i?'Second version':'First version'}<input value={name} onChange={e=>setLabels(i?[labels[0],e.target.value]:[e.target.value,labels[1]])}/></label>)}</div>}

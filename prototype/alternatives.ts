@@ -1,5 +1,5 @@
 import {uid,type AlternativeBook,type Code,type Study} from './model';
-import {bookOf,booksOf,localStream,streamKey,streamCollision,colorChoices,reviewKey} from './codeGroups';
+import {bookOf,booksOf,streamKey,colorChoices,reviewKey} from './codeGroups';
 import {reviseStreams,streamStatus} from './streamReviews';
 import {unionDuration,descendantIds} from './analysisData';
 
@@ -14,7 +14,7 @@ export function createAlternative(s:Study,options:AlternativeOptions){
   if(!reason)throw Error('Describe the idea you want to test.');
   const label=options.label?.trim()||name;
   if(scope==='code'&&(!label||s.codes.some(c=>streamKey(c)===streamKey(source)&&c.label.toLowerCase()===label.toLowerCase())))
-    throw Error('Give this code a distinct name in '+localStream(source)+'.');
+    throw Error('Give this code a distinct name in '+bookOf(source)+'.');
   const originals=scope==='code'?[source]:s.codes.filter(c=>!c.archived&&bookOf(c)===bookOf(source));
   const ids=new Map(originals.map(c=>[c.id,uid('code')]));
   const copies:Code[]=originals.map(c=>({
@@ -27,7 +27,7 @@ export function createAlternative(s:Study,options:AlternativeOptions){
     definition:scope==='code'?options.definition?.trim()??c.definition:c.definition
   }));
   if(scope==='code')copies[0].color=colorChoices(s.codes,copies[0])[0]??copies[0].color;
-  if(copies.some(c=>streamCollision(s.codes,c)))throw Error('This name conflicts with an existing stream. Choose another name.');
+
   const at=new Date().toISOString();
   const branch={name,source:bookOf(source),mode,scope,reason,at};
   const next:Study={...s,codes:[...s.codes,...copies],alternativeBooks:scope==='book'?[...s.alternativeBooks??[],branch]:s.alternativeBooks,
@@ -64,7 +64,7 @@ export function compareDefinitions(s:Study,left:string,right:string){
       if(a.label!==b.label)changes.push('Name');
       if(a.definition!==b.definition)changes.push('Definition');
       if(parent(a)!==parent(b))changes.push('Parent');
-      if(localStream(a)!==localStream(b))changes.push('Stream');
+
       if(a.kind!==b.kind)changes.push('Type');
       if(a.color!==b.color)changes.push('Color');
       if(a.archived!==b.archived)changes.push('Status');
@@ -110,10 +110,10 @@ export function restoreCodeAlternatives(s:Study):Study{
     const group=next.codes.filter(c=>bookOf(c)===b.name),old=group[0];
     const source=next.codes.find(c=>c.id===old?.alternativeOf?.id);
     if(group.length!==1||!source||!old.alternativeOf)continue;
-    const now:Code={...old,book:bookOf(source),stream:localStream(source),variantOf:old.alternativeOf,alternativeOf:undefined,
+    const now:Code={...old,book:bookOf(source),variantOf:old.alternativeOf,alternativeOf:undefined,
       label:old.label===source.label?b.name:old.label};
     if(now.color===source.color)now.color=colorChoices(next.codes,now)[0]??now.color;
-    const move=(c:Code)=>c.id!==old.id?c:{...c,book:now.book,stream:now.stream,variantOf:now.variantOf,alternativeOf:undefined,
+    const move=(c:Code)=>c.id!==old.id?c:{...c,book:now.book,variantOf:now.variantOf,alternativeOf:undefined,
       label:c.label===old.label?now.label:c.label,color:c.color===old.color?now.color:c.color};
     next={...next,codes:next.codes.map(move),
       revisions:next.revisions.map(r=>r.codeId===old.id?{...r,before:r.before&&move(r.before),after:move(r.after)}:r),

@@ -13,7 +13,7 @@ npm run dev -- --host 127.0.0.1
 
 Open the printed address, normally `http://127.0.0.1:5173/`.
 
-- [v0.7.69](http://127.0.0.1:5173/) starts with a project name. Add one participant or import folders, then create codes as needed. Tasks, conditions, and repeat visits can coexist. No template, CSV, or preset codebook is required.
+- [v0.7.70](http://127.0.0.1:5173/) starts with a project name. Add one participant or import folders, then create codes as needed. Tasks, conditions, and repeat visits can coexist. No template, CSV, or preset codebook is required.
 - [v0.5.1](http://127.0.0.1:5173/v0.5.1/) retains the three project templates and the original project library. The archived implementation is under `v0.5.1/prototype/`. Both apps are built and served together. Older Color Study and assignment demo links open the archive.
 - The two versions use different local project libraries and AI settings. The same origin still provides the original media by file ID. To work with an old project in v0.6, use **Export JSON** in v0.5.1 and **Restore project backup** in v0.6. Changes stay in that version. A v0.6 backup with an empty codebook or no template cannot be opened in v0.5.1.
 - `/legacy`: the original workspace. Its saved data uses a separate storage key.
@@ -65,9 +65,9 @@ Use **File options** in either view to rename, replace or delete a file. The fil
 - **Evidence & reporting → Report preview** defaults to an offline Interactive HTML file. Open a finding or select a chart to inspect the linked clips, timestamps and chosen excerpts. New chart snapshots preserve their code and task context. Older clip references use current timestamps where available. Results without clip links say so. Word and PDF via print remain static.
 - **Export options** defaults to participant aliases and no media. Check quotes, labels, figures and notes for identifying information. Raw filters and queries require both original IDs and analysis details. Selected clips only re-encodes chosen intervals locally on supported browsers. Points have no interval. Full recordings includes everything in each chosen file, including metadata. Both require explicit permission confirmation. Extract the ZIP and keep report.html next to media/. Share via a restricted channel. Offline copies have no sign-in or revocation and never connect to the project database.
 - **Analysis → Timeline** shows concurrent or separate time ranges for selected codes in one task and book, using the current clip choices.
-- **Add code** creates a regular code. **Manage codes** lists codes by book and stream, with an explicit parent selector and access to editing. The Workspace palette stays flat. Previous definition trials remain in Codebook.
-- **Overlapping marks** stay independent until grouped. Select one to see its neighbors. Choose Keep both or Group as alternatives. With multiple neighbors, Group marks opens a checklist. Dashed bars represent alternatives. Keep both or Keep all records concurrent coding. Both decisions offer Set parent code. Promote a member or select an existing parent in the same stream to update the hierarchy across the book. New parent creates a summary without replacing existing parents. Clip choices stay independent of the code hierarchy. Coverage uses the union of child intervals.
-- **Group as alternatives** accepts multiple marks from the same task and book, each with its own time and recording selection. The selected mark starts as primary. Add alternative creates a new reading. Ungroup keeps the original marks. Expanding one stream leaves the other streams unchanged.
+- **New code** creates a code in a codebook. **Manage codes** lets you edit codes and choose their parents.
+- In **Annotations** and **Evidence**, **Replace code** changes the selected mark. **Add another code** keeps the original and assigns another independent code to the same clip. Both menus also offer **New code**.
+- **Add alternative** adds another interpretation in the same codebook. Analysis uses the primary mark by default. For existing overlaps, choose **Set as alternatives** and apply the change to entire clips or just the overlap. **Make both independent** keeps both marks and their timings.
 - **Analysis → Clip choices** selects one reading per group. Save view retains the selections. Earlier work preserves access to existing named results. Duplicate codebook can copy active coding and relationships. Relationships and history distinguish archived definitions from removed marks.
 - **Coding → ⋯ → Two coders** saves named tracks for one task and group. Take turns in this browser, saving after each turn. Compare exact time ranges, recording sets, codes and revisions. Choose **Include this task in Analysis** and save after review. In **Analysis → Stream**, choose either coder or a clip reading. Tasks without reviewed coder tracks stay out of coding statistics. Older snapshots remain accessible under **Saved versions**.
 - **Compare books** pairs current definitions by recorded origin. **Compare results** opens the same pair in Analysis. Select two whole books or a related code pair. Totals include only timed tasks reviewed on both sides under the current participant, task, condition and tag filters. The task table opens each case in Workspace. Static text annotations remain in Related evidence.
@@ -118,7 +118,7 @@ The matching bar above the file table opens **Preview matches**. Review the prop
 Open [Color Study](http://127.0.0.1:5173/?study=color) for the synthetic example. It has eight illustrative participants and 24 simulated, silent recordings, three tasks and four tool labels. The recordings use a generic editor, not a recreation of the four tools. They are not participant data or study results.
 
 1. In **Compare**, select P01 and P04 under Freestyle, then **Compare (2)**. Each submission has a separate clock. Click 00:09 or 00:15 to review a linked decision. Toggle Following to read the transcript without scrolling.
-2. **Workspace** opens that case at the current time. The chain icon links a coded clip to its submission. Use **Add code** to interpret the same clip in another stream. In **Codebook**, type a new stream name when creating a code.
+2. **Workspace** opens that case at the current time. In **Evidence**, use **Link outcome** to associate a clip with an outcome. Choose **Add another code** to apply an independent code to that clip.
 3. In **Analysis**, choose a stream and a coding measure. Selecting a source observation opens its clips and submission. SQL table `coding` includes streams and submission links. The exported observation table contains the final palette, note and linked clip IDs.
 4. **New project → Color study** creates an empty study with the four streams. Extract [the example](public/samples/color-folders.zip) and use **Single session** to import Freestyle as a batch. Use one task and condition per batch. Reusing the participant ID adds a session. Each participant folder can contain screen.mp4, screen.srt, palette.txt (six-digit HEX separated by spaces or commas) and one final image or PDF named final.png or final.pdf. Other reference files remain available. Use the pencil in Compare to attach a different submission or enter colors, including for older projects.
 
@@ -186,6 +186,14 @@ The sample videos are included. To regenerate them, adapt the FFmpeg and font pa
 This is a single-user, local prototype. Cloud/spreadsheet sync, collaboration, arbitrary schema inference, group-interaction attribution, bulk reassignment after code splits/merges, and historical statistics are not implemented. Observations in the same session must not overlap; coding intervals may overlap.
 
 Imported files are stored in IndexedDB and survive refresh in the same browser/origin. Clearing browser data removes that local copy. Project JSON backups include metadata, coding, and editable text, but exclude binary media and API keys. Keep original participant folders; another browser cannot resolve this browser's file references. Task recordings and unavailable reference files can be relinked. Portable binary project archives are not implemented yet.
+
+### Open question for the spreadsheet backend
+
+How can a second coder open a shared clip without first importing the sender’s local project?
+
+Today, **Copy local link** bookmarks a project ID and clip ID. The browser looks them up locally and jumps to the clip’s current start time. The link carries no project data, recordings or access permissions.
+
+When adding the spreadsheet backend, revisit shared clip links. An authorized coder should be able to open the same task and time range in a fresh browser. Decide how to grant access to the recording separately from the spreadsheet, and distinguish missing media, missing permissions and deleted clips. Keep existing local bookmarks working.
 
 ## Interface language
 

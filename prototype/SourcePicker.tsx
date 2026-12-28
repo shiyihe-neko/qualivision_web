@@ -57,7 +57,7 @@ export default function SourcePicker({study,setStudy,session,observation:o,sourc
         study={study} setStudy={setStudy} key={source.id} recording={source} session={session} open={choose} configureAI={configureAI}>
         {session.recordings.length>1&&<label className="sp-scope"><select aria-label="Recording to transcribe" value={source.id} onChange={e=>setRecording(e.target.value)}>
           {session.recordings.map(r=><option key={r.id} value={r.id} title={recordingLabel(session.recordings,r.id)}>{shortRecording(session.recordings,r.id)}</option>)}
-        </select><ChevronDown size={14}/></label>}
+        </select></label>}
       </RecordingTranscriptActions>}
       <button className="qv-text-button sp-add" onClick={()=>changeType('transcript')}><Upload size={14}/>Upload file</button>
     </div>
@@ -94,7 +94,6 @@ export default function SourcePicker({study,setStudy,session,observation:o,sourc
             <select disabled={busy} value={kind} onChange={e=>changeType(e.target.value as Kind)}>
               {(Object.keys(types) as Kind[]).map(k=><option key={k} value={k}>{types[k]}</option>)}
             </select>
-            <ChevronDown size={14}/>
           </span>
         </label>
         <label className="sp-field">
@@ -103,7 +102,6 @@ export default function SourcePicker({study,setStudy,session,observation:o,sourc
             <select title={owner.label} disabled={busy} value={owner.value} onChange={e=>setSelected(e.target.value)}>
               {links.options.map(link=><option key={link.value} value={link.value}>{link.label}</option>)}
             </select>
-            <ChevronDown size={14}/>
           </span>
         </label>
         <label className="qv-file-link"><Upload size={14}/>{busy?'Adding…':'Choose file'}

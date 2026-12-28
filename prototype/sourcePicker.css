@@ -28,10 +28,9 @@
 .sp-upload .sp-scope select{color:var(--ink);font-weight:400}
 .sp-scope{display:flex;align-items:center;position:relative;min-width:0;flex:1 1 150px}
 .studio .sp-library .sp-scope select{
-  appearance:none;min-width:0;width:100%;font-size:13px;min-height:32px;border:0;box-shadow:none;
-  border-radius:8px;background:var(--control);padding:5px 30px 5px 10px;text-overflow:ellipsis
+  min-width:0;width:100%;font-size:13px;min-height:32px;border:0;box-shadow:none;
+  border-radius:8px;background:var(--control);padding:5px 10px;text-overflow:ellipsis
 }
-.sp-scope svg{position:absolute;right:9px;pointer-events:none;color:var(--muted)}
 .sp-preview{margin:6px 6px 0;font-size:12px}
 .sp-preview summary{display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--teal);min-height:24px}
 .sp-preview summary::-webkit-details-marker{display:none}
@@ -114,6 +113,23 @@
   container:reader-heading / inline-size;flex-wrap:nowrap;min-width:0
 }
 .studio .wp-layout .sp-header .wp-toolbar{flex:none}
+.sp-header .sp-follow{
+  order:-1;display:flex;align-items:center;gap:5px;white-space:nowrap;
+  font-size:12px;color:var(--muted);cursor:pointer;touch-action:manipulation
+}
+@container reader-heading (max-width:540px){
+  .sp-tabs~.wp-toolbar .sp-follow span span{display:none}
+  .sp-tabs~.sp-pin:has(~.wp-toolbar .sp-follow)>span{display:none}
+}
+@container reader-heading (max-width:435px){
+  .sp-header .sp-follow span span{display:none}
+}
+@container reader-heading (max-width:375px){
+  .sp-pin:has(~.wp-toolbar .sp-follow) span span{display:none}
+}
+@container reader-heading (max-width:350px){
+  .sp-pin:has(~.wp-toolbar .sp-follow)>span{display:none}
+}
 .studio .wp-layout .sp-header .sp-pin{
   flex:none;display:inline-flex;gap:5px;align-items:center;white-space:nowrap;min-height:28px
 }

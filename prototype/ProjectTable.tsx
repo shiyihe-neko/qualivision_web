@@ -56,7 +56,7 @@ export default function ProjectTable({study,view,keys,openTrial,editTrial,editPe
         {shown?<ChevronDown size={15}/>:<ChevronRight size={15}/>}{people?person:byId.get(person)?.name||person}</button></td>
       {values.map((v,i)=><td key={i}>{v}</td>)}
       <td><div className="pt-actions">
-        {open&&<button className="qv-text-button" onClick={open}>Open <ArrowUpRight size={14}/></button>}
+        {open&&<button className="qv-text-button" title="Open in Workspace" onClick={open}>Open <ArrowUpRight size={14}/></button>}
         <button className="qv-icon-button" title="Edit" aria-label={'Edit '+person} onClick={edit}><Pencil size={14}/></button>
       </div></td>
     </tr>{shown&&<tr className="pt-detail"><td colSpan={values.length+2}>{more()}</td></tr>}</React.Fragment>;
@@ -108,7 +108,7 @@ export default function ProjectTable({study,view,keys,openTrial,editTrial,editPe
     headers.push(...(hasCondition?[factor]:[]),...(hasTasks?['Task']:[]),...(hasOrder?[info('Order','When this task took place in the participant’s sequence. A dash means the order was not recorded.')]:[]),
       ...(showRepeat?[info('Attempt','Counts repeats of the same task for the same participant and condition. Order shows where the task fell in the full sequence.')]:[]),
       'Duration',info('Outcomes','Task and recording outcomes only. Shared interviews are listed under Participants.'),
-      info('Coding','Progress covers primary coding streams. Compare alternative reviews in Analysis.'));
+      info('Coding','Progress covers primary codebooks. Compare alternative reviews in Analysis.'));
     for(const o of visible){
       const s=sessions.get(o.sessionId);
       const status=progress(study,o);

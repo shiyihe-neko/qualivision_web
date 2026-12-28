@@ -70,7 +70,7 @@ export function savePair(s:Study,stream:string,labels:[string,string],task:Versi
   if(!replace&&pair?.tasks.some(t=>t.observationId===task.observationId))throw Error('This task already has a snapshot. Choose new labels to save another pair.');
   const names=labels.map(n=>n.trim().toLowerCase());
   if(!pair&&(!names[0]||!names[1]||names[0]===names[1]||pairs.some(p=>p.stream===stream&&p.labels.some(n=>names.includes(n.toLowerCase())))))
-    throw Error('Choose two distinct, unused labels for this stream.');
+    throw Error('Choose two distinct, unused labels for this codebook.');
   const saved:StreamPair={stream,kind:pair?.kind??kind,id:pair?.id??uid('versions'),labels:pair?.labels??[labels[0].trim(),labels[1].trim()],
     tasks:[...(pair?.tasks??[]).filter(t=>t.observationId!==task.observationId),structuredClone(task)]};
   return {study:{...s,streamPairs:[...pairs.filter(p=>p!==pair),saved]},saved};
@@ -182,7 +182,7 @@ export function writeVersionMark(study:Study,observationId:string,stream:string,
   const code=study.codes.find(c=>c.id===input.codeId&&!c.textOnly&&!c.archived&&streamKey(c)===stream);
   const before=input.id?marks.find(m=>m.tag.id===input.id):undefined;
   const session=study.sessions.find(s=>s.id===o?.sessionId);
-  if(!o||!code||!session||(input.id&&!before))throw Error('Choose an active code in this stream.');
+  if(!o||!code||!session||(input.id&&!before))throw Error('Choose an active code in this codebook.');
   const {start,recordingIds}=input,end=code.kind==='point'?undefined:input.end;
   if(!Number.isFinite(start)||start<o.start||start>=o.end||
      (code.kind==='interval'&&(end===undefined||!Number.isFinite(end)||end<=start||end>o.end)))

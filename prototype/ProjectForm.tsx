@@ -1,3 +1,4 @@
+import {upgradeCodebooks} from './codebookMigration';
 import {independentCodes} from './codeUsage';
 import {pages} from './site';
 import {createSample} from './samples';
@@ -10,7 +11,7 @@ import {migrateSampleToEnglish} from './sampleMigration';
 export async function projectFromFile(file:File){
   const parsed=JSON.parse(await file.text());
   if(!isStudy(parsed))throw Error('Choose a QualiVision JSON backup with valid project links.');
-  const study=independentCodes(upgradeMaterials(migrateSampleToEnglish(parsed)));
+  const study=independentCodes(upgradeCodebooks(upgradeMaterials(migrateSampleToEnglish(parsed))));
   if(!isStudy(study))throw Error('The backup could not be upgraded safely.');
   return study;
 }
@@ -36,7 +37,7 @@ export function ProjectStart({onCreate,unavailable}:{onCreate:Props['onCreate'];
   return <div className="qv-app studio">
     <header className="app-header">
       <div className="studio-brand"><span><PanelsTopLeft size={19}/></span>QualiVision</div>
-      <small className="version-label">v0.7.69</small><div className="spacer"/>
+      <small className="version-label">v0.7.70</small><div className="spacer"/>
       {!pages&&<a className="qv-text-button" href="/v0.5.1/">Open v0.5.1 ↗</a>}
     </header>
     <main className="project-start">
@@ -51,7 +52,7 @@ export function ProjectStart({onCreate,unavailable}:{onCreate:Props['onCreate'];
                 if(f)void projectFromFile(f).then(onCreate).catch(()=>setError('Choose a valid QualiVision JSON backup.'));
               }}/>
             </label>
-            <button className="qv-text-button" style={{marginTop:12}} onClick={()=>onCreate(upgradeMaterials({...createSample('tasks'),materials:[]}))}>Try a sample project</button>
+            <button className="qv-text-button" style={{marginTop:12}} onClick={()=>onCreate(upgradeCodebooks(upgradeMaterials({...createSample('tasks'),materials:[]})))}>Try a sample project</button>
             <small style={{marginTop:16,color:'#506774',textAlign:'center'}}>Projects save in this browser. Export JSON for a backup and keep your recordings separately.</small>
             {error&&<p role="alert">{error}</p>}
           </footer>

@@ -1,7 +1,7 @@
 import {conditionTask} from './taskContext';
 import type {Code, Row, Study} from './model';
 import type {Entry} from './clipRelations';
-import {bookOf,localStream,primaryCode,streamKey} from './codeGroups';
+import {bookOf,primaryCode,streamKey} from './codeGroups';
 import {transitions} from './analysisPatterns';
 
 export const units={total:'Total',participant:'Per participant',task:'Per task run',minute:'Per minute'};
@@ -105,17 +105,16 @@ export function analysisOptions(study:Study,book='',stream='',codeId='all',inclu
   const codes=study.codes.filter(c=>(includeText||!c.textOnly)&&!c.deletedAt&&!c.archived&&!c.variantOf);
   const used=new Set(study.assignments.map(a=>a.codeId));
   const scopes=new Map<string,AnalysisScope>();
-  for(const c of codes)scopes.set(streamKey(c),{book:bookOf(c),key:streamKey(c),name:localStream(c)});
+  for(const c of codes)scopes.set(streamKey(c),{book:bookOf(c),key:streamKey(c),name:bookOf(c)});
   const books=[...new Set(codes.map(bookOf))];
   const requested=codes.find(c=>c.id===codeId)??codes.find(c=>streamKey(c)===stream);
   const primary=codes.filter(c=>primaryCode(study,c));
   const chosenBook=requested?bookOf(requested):books.includes(book)?book:
     bookOf(primary.find(c=>used.has(c.id))??primary[0]??codes.find(c=>used.has(c.id))??codes[0]??{});
   const streams=[...scopes.values()].filter(s=>s.book===chosenBook);
-  const active=new Set(codes.filter(c=>used.has(c.id)).map(streamKey));
+
   const selected=requested?scopes.get(streamKey(requested)):
-    streams.find(s=>active.has(s.key)&&s.name!=='General')??streams.find(s=>active.has(s.key))??
-    streams.find(s=>s.name!=='General')??streams[0];
+    streams[0];
   return {books,streams,selected,groups:[...scopes.values()]};
 }
 

@@ -46,6 +46,7 @@ export default function MaterialDock({ readTime,scriptHost,pinned,passage,record
     try{localStorage.setItem(tabKey,JSON.stringify(tabs))}catch{}
   },[tabs,tabKey]);
   const [tools,showTools]=useState(false);
+  const [followHost,setFollowHost]=useState<HTMLDivElement|null>(null);
   const [focus,focusOn]=useState<{id:string}>();
   const transcript=preferredTranscript(scripts,playingId||session.recordings[0]?.id);
   const primary=transcript??(!session.recordings.length?available[0]:undefined);
@@ -120,7 +121,8 @@ export default function MaterialDock({ readTime,scriptHost,pinned,passage,record
   const panel=panels.panel('text');
   const tabsShown=extra.length>0&&!panel['data-folded'];
   const reader=(m:Material,belowVideo=false)=><TextReader key={m.id} positions={positions.current}
-    namedTab={!belowVideo&&!!active}
+    followHost={belowVideo||tools?null:followHost}
+    hideFileName={belowVideo?pinned.length===1&&textSource(m)==='Transcript':!!active||textSource(m)==='Transcript'}
     outcomeName={outcomeNames.has(m.id)?outcomeName(m):undefined} {...{readTime,targets,playClip,drafts,target,dismiss,commit,study,setStudy,notify,observation,time,seek,stop}}
     material={m} pinned={belowVideo?{unpin:()=>returnToReader(m),height:panels.scriptHeight(m.id),handle:panels.resize(m)}:undefined} focus={m.id===material?.id?focus:undefined}/>;
   return <>
@@ -132,15 +134,15 @@ export default function MaterialDock({ readTime,scriptHost,pinned,passage,record
       {panels.fold('text')}
       {tabsShown?<ReaderTabs active={active} panelId={panelId} select={switchTab} close={closeFile}
         primaryName={primary&&outcomeName(primary)}
-        files={extra.map(m=>({id:m.id,name:outcomeName(m),path:m.path}))}/>:<strong>Transcript</strong>}
+        files={extra.map(m=>({id:m.id,name:outcomeName(m),path:m.path}))}/>:<strong title={primary&&outcomeName(primary)}>Transcript</strong>}
       {material&&canPinBelowVideo(material)&&<button type="button" className="wp-action sp-pin"
         title={isPinned?'Move back to Transcript':'Pin below video'} aria-label={isPinned?'Move back to Transcript':'Pin below video'}
         onClick={()=>{reset();if(isPinned)returnToReader(material);else addToBoard(material)}}>
         {isPinned?<PinOff size={14}/>:<Pin size={14}/>}
         <span>{isPinned?'Move back':<>Pin<span> below video</span></>}</span>
       </button>}
-      <div className="wp-toolbar">
-        <button className="qv-icon-button sp-trigger" aria-label="Add or switch source" title="Add or switch source" aria-expanded={tools} onClick={()=>showTools(!tools)}>{tools?<X size={17}/>:<Plus size={18}/>}</button>
+      <div className="wp-toolbar" ref={setFollowHost}>
+        <button className="qv-icon-button sp-trigger" aria-label={tools?'Close source menu':'Add or switch source'} aria-expanded={tools} onClick={()=>showTools(!tools)}>{tools?<X size={17}/>:<Plus size={18}/>}</button>
       </div>
       {panels.grip('text')}
     </header>

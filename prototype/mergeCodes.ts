@@ -48,7 +48,7 @@ export function mergePreview(s:Study,from:Code,to:Code){
     if(to.textOnly)issues.add('The destination needs to accept video or audio.');
     if(from.kind!==to.kind)issues.add('Points and duration clips need different codes. Choose a matching type to preserve timing.');
   }
-  if(savedUses.length&&streamKey(from)!==streamKey(to))issues.add('Saved coding uses this code. Choose a destination in the same stream.');
+  if(savedUses.length&&streamKey(from)!==streamKey(to))issues.add('Saved coding uses this code. Choose a destination in the same codebook.');
   const clipKey=({clip,tag}:typeof uses[number])=>{
     const rs=recordings.get(tasks.get(clip.observationId)!.sessionId)??[];
     const ids=codedIds(rs,clip);

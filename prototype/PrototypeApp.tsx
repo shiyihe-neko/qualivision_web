@@ -1,16 +1,18 @@
+import {useIconHints} from './iconHints';
 import {participantTarget} from './workspaceSelection';
 import {resolveClipLink} from './evidenceLinks';
+import {upgradeCodebooks} from './codebookMigration';
 import {independentCodes} from './codeUsage';
 import {storagePrefix} from './site';
 
 import FileManager from './FileManager';
 import {taskCount} from './taskRepetitions';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, ChartNoAxesCombined, Check, ChevronDown, CircleHelp, Database, Film, GitBranch, Plus, Settings2, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, ChartNoAxesCombined, Check, CircleHelp, Database, Film, GitBranch, Plus, Settings2, X } from 'lucide-react';
 import {ProjectForm,ProjectStart,projectFromFile} from './ProjectForm';
 import { migrateSampleToEnglish } from './sampleMigration';
 import { download, isStudy, Page, Study } from './model';
-import Workspace from './Workspace';
+import Workspace,{type WorkspaceSeek} from './Workspace';
 import Codebook from './Codebook';
 import ParticipantLibrary from './ParticipantLibrary';
 import BatchImport from './BatchImport';
@@ -24,6 +26,7 @@ import { confirmAction, DialogHost } from './dialogs';
 import './prototype.css';
 import './studio.css';
 import './projectUI.css';
+import './chevrons.css';
 import Compare from './Compare';
 
 import { Columns2, PanelsTopLeft } from 'lucide-react';
@@ -35,7 +38,7 @@ function loadLibrary(raw:string|null): Library {
   const saved:Library=JSON.parse(raw);
   if(!saved.projects?.length||!saved.projects.every(isStudy)||!saved.projects.some(p=>p.id===saved.active))
     throw Error('Invalid project library');
-  return {active:saved.active,projects:saved.projects.map(p=>independentCodes(upgradeMaterials(migrateSampleToEnglish(p))))};
+  return {active:saved.active,projects:saved.projects.map(p=>independentCodes(upgradeCodebooks(upgradeMaterials(migrateSampleToEnglish(p)))))};
 }
 const pages: { id: Page; label: string; icon: typeof Film }[] = [
   { id:'workspace', label:'Workspace', icon:Film },
@@ -45,6 +48,7 @@ const pages: { id: Page; label: string; icon: typeof Film }[] = [
   { id:'data', label:'Participants', icon:Database },
 ];
 export default function PrototypeApp() {
+  useIconHints();
   const [initial,setInitial]=useState<Initial>();
   useEffect(()=>{
     let current=true;
@@ -76,7 +80,7 @@ function ProjectApp({initial}:{initial:Initial}){
   const [page, setPage] = useState<Page>(study.participants.length?'workspace':'data');
   const [filterTags, setFilterTags] = useState<string[]>([]);
   const [observationId, setObservationId] = useState(()=>lastTask(study)?.id ?? '');
-  const [seek, setSeek] = useState<{ clipId?:string; observationId?:string; time: number; tick: number; recordingIds?: string[] }>({ time: 0, tick: 0 });
+  const [seek, setSeek] = useState<WorkspaceSeek>({ time: 0, tick: 0 });
   const [toast, setToast] = useState('');
   const hasDraft=useHasDraft();
   const canLeave=async()=>!hasDraft||await confirmAction('Leave this view and discard unsaved drafts? Saved work will stay in this browser.');
@@ -94,8 +98,8 @@ function ProjectApp({initial}:{initial:Initial}){
   },[study.id]);
   // A clip request is consumed on mount. Subsequent navigation must not reopen it.
   useEffect(()=>{
-    if(seek.clipId&&page==='workspace'&&seek.observationId===observationId)
-      setSeek(prev=>prev===seek?{...prev,clipId:undefined}:prev);
+    if((seek.clipId||seek.materialId)&&page==='workspace'&&seek.observationId===observationId)
+      setSeek(prev=>prev===seek?{...prev,clipId:undefined,materialId:undefined,annotationId:undefined}:prev);
   },[page,observationId,seek]);
   const [incoming,readLink]=useState(()=>location.hash);
   useEffect(()=>{
@@ -147,12 +151,12 @@ function ProjectApp({initial}:{initial:Initial}){
   return <ResearchProvider study={study} key={study.id}><div className="qv-app studio">
     <header className="app-header">
       <div className="studio-brand"><span><PanelsTopLeft size={19}/></span>QualiVision</div>
-      <small className="version-label">v0.7.69</small>
+      <small className="version-label">v0.7.70</small>
       <div className="study-select"><select aria-label="Current study" value={study.id} onChange={async e=>{
         const active=e.target.value;
         if(!await canLeave())return;
         setLibrary(l=>({...l,active}));setPage(library.projects.find(p=>p.id===active)?.participants.length?'workspace':'data');
-      }}>{library.projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select><ChevronDown size={14}/></div>
+      }}>{library.projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></div>
       {study.id.startsWith('sample-')&&<span className="sample-tag">Synthetic</span>}
       <button className="qv-icon-button" title="New project" aria-label="New project" onClick={()=>setNewProject(true)}><Plus size={17}/></button>
       <div className="spacer"/>
@@ -175,7 +179,13 @@ function ProjectApp({initial}:{initial:Initial}){
       {page==='data'&&<StageAssist stage="preparation"/>}
       <FileManager study={study} setStudy={setStudy} hasDraft={hasDraft}>
       {(page==='compare'||comparedStudy===study.id)&&<div hidden={page!=='compare'}><Compare key={study.id} {...{study,setStudy,openEvidence,filterTags,setFilterTags,focusId}} clearFocus={()=>setFocusId('')} onImport={()=>setImporting(true)}/></div>}
-        {page === 'workspace' && <Workspace configureAI={() => setPage('ai')} filterTags={filterTags} setFilterTags={setFilterTags} key={study.id} study={study} setStudy={setStudy} observationId={observationId} setObservationId={async id=>{if(await canLeave())setObservationId(id)}} seek={seek} notify={notify} onImport={() => setImporting(true)}/>}
+        {page === 'workspace' && <Workspace configureAI={() => setPage('ai')} filterTags={filterTags} setFilterTags={setFilterTags} key={study.id} study={study} setStudy={setStudy} observationId={observationId} setObservationId={async (id,row)=>{
+          if(!await canLeave())return;
+          setObservationId(id);
+          if(row)setSeek({observationId:id,materialId:row.material?.id,annotationId:row.annotation?.id,
+            time:row.clip?.start??row.timing?.start??study.observations.find(o=>o.id===id)?.start??0,
+            recordingIds:row.recordingIds,tick:Date.now()});
+        }} seek={seek} notify={notify} onImport={() => setImporting(true)}/>}
         {page === 'codes' && <Codebook study={study} setStudy={setStudy} openEvidence={openEvidence} notify={notify}/>}
         {page==='data'&&undo?.next===study&&<div className="ba-undo">Latest import · {taskCount(study.observations.length-undo.before.observations.length)}<button className="qv-text-button" onClick={()=>{setStudy(undo.before);setUndo(undefined);setObservationId(undo.before.observations[0]?.id??'');setFocusId('');notify('Batch undone.')}}>Undo batch</button></div>}
         {page === 'data' && <ParticipantLibrary observationId={observationId} selectContext={setObservationId} single={()=>setImporting('single')} openTrial={id=>openEvidence(id)} filterTags={filterTags} setFilterTags={setFilterTags} study={study} setStudy={setStudy} notify={notify} onImport={() => setImporting(true)} openParticipant={openParticipant}/>}

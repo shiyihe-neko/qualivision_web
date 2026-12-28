@@ -144,7 +144,7 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
     }
     return labels;
   },[data,scope]);
-  // Combined codes can span streams. Restrict their review and task counts too.
+  // Combined codes can span codebooks. Restrict their review and task counts too.
   const rowStudy=useMemo(()=>scope&&codeId!=='all'?{...data,codes:data.codes.filter(c=>streamOf(c)===scope.key&&bookOf(c)===scope.book)}:data,[data,scope,codeId]);
   const allRows = useMemo(() => observationRows(rowStudy, { preview:preview&&!choice,book:bookFilter,stream:baseStream,participant:'',task:'',condition,tags: filterTags }, codeId, datasetId).map((row):Row=>choice?{
     ...row,stream_version:choice.label,coding_source:choice.pair.tasks.some(t=>t.observationId===row.observation_id)?choice.pair.kind==='clips'?'Clip choice':'Saved':choice.pair.kind==='coders'?'Not coded':'Original'
@@ -152,8 +152,9 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
   const rows=useMemo(()=>selectedRuns(allRows,participantIds,taskNames),[allRows,participantIds,taskNames]);
   // Preserve the SQL and saved chart schema while simplifying the visible table and CSV.
   const repeats=useMemo(()=>repeatedTasks(study.observations),[study.observations]);
-  const tableRows=useMemo(()=>rows.map(({trial,...row}):Row=>({
-    ...row,codebook:bookFilter,stream:scope?.name??baseStream,...repeatField(repeats,String(row.observation_id))
+  const tableRows=useMemo(()=>rows.map(({trial,completed_streams,pending_streams,stream_version,...row}):Row=>({
+    ...row,codebook:bookFilter,completed_codebooks:completed_streams,pending_codebooks:pending_streams,
+    ...(stream_version?{coding_version:stream_version}:{}),...repeatField(repeats,String(row.observation_id))
   })),[rows,repeats,scope,bookFilter,baseStream]);
   const comparisonRows=useMemo(()=>preview&&!choice?rows:rows.filter(r=>r.coding_reviewed),[preview,choice,rows]);
   const tasks=useMemo(()=>new Set(rows.map(r=>String(r.observation_id))),[rows]);
@@ -289,7 +290,9 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
       const tables = db.tables as Record<string, { data: Row[] }>;
       db.exec('CREATE TABLE observations'); tables.observations.data = comparisonRows;
       const linked=new Set(study.observations.flatMap(o=>[...linkedClips(study,o)]));
-      db.exec('CREATE TABLE coding'); tables.coding.data = data.evidence.filter(e => inScope.has(e.id) && comparisonRows.some(r => r.observation_id === e.observationId && r.coding_included)).map(e => ({ evidence_id:e.id, linked_to_submission:linked.has(e.id), streams:[...new Set(scopedAssignments.filter(a=>a.evidenceId===e.id).map(a=>streamOf(study.codes.find(c=>c.id===a.codeId)!)))].join(', '), observation_id: e.observationId, kind: e.end === undefined ? 'point' : 'interval', start_s: e.start, end_s: e.end ?? null, recording_ids: (e.recordingIds ?? []).join(', '), source_times: JSON.stringify(e.mediaTimes ?? []), memo: e.memo }));
+      db.exec('CREATE TABLE coding'); tables.coding.data = data.evidence.filter(e => inScope.has(e.id) && comparisonRows.some(r => r.observation_id === e.observationId && r.coding_included)).map(e => ({ evidence_id:e.id, linked_to_submission:linked.has(e.id), codebooks:[...new Set(scopedAssignments.filter(a=>a.evidenceId===e.id).map(a=>streamOf(study.codes.find(c=>c.id===a.codeId)!)))].join(', '), observation_id: e.observationId, kind: e.end === undefined ? 'point' : 'interval', start_s: e.start, end_s: e.end ?? null, recording_ids: (e.recordingIds ?? []).join(', '), source_times: JSON.stringify(e.mediaTimes ?? []), memo: e.memo }));
+      // Older saved queries may explicitly select the previous column name.
+      if(/\bstreams\b/i.test(sql))for(const row of tables.coding.data)row.streams=row.codebooks;
       db.exec('CREATE TABLE external_data'); tables.external_data.data = external?.rows ?? [];
       const result = db.exec(sql) as Row[];
       if (!Array.isArray(result) || result.some(r => !r || typeof r !== 'object' || Array.isArray(r))) throw new Error("The query must return tabular records.");
@@ -312,7 +315,7 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
       const migrated=[...relations(study,true)].filter(([,ms])=>ms.length>1&&ms[0].tag.relation?.kind==='choice'&&streamOf(ms[0].code)===key);
       if(migrated.length){const side=v.stream.endsWith(':1')?1:0;v={...v,stream:key,readings:migrated.map(([id,ms])=>[id,ms[side].tag.id])}}
     }
-    if(v.stream&&!versionOptions(planStudy(study,v.plans??[])).some(x=>x.key===v.stream)&&!streamsOf(study).includes(v.stream)){notify('This stream version is no longer available.');return}
+    if(v.stream&&!versionOptions(planStudy(study,v.plans??[])).some(x=>x.key===v.stream)&&!streamsOf(study).includes(v.stream)){notify('This saved version is no longer available.');return}
     setPreview(v.preview===true);setReadings(v.readings??[]);setBookFilter(v.bookFilter??"");setPlans(v.plans??[]);setStream(v.stream??'');setFilterTags(v.tags ?? (v.tag ? [v.tag] : [])); setParticipants(v.participantIds??(v.participant?[v.participant]:[])); setTasks(v.taskNames??(v.task?[v.task]:[])); setCondition(v.condition); setGroup(v.group); setMetric(v.metric); setWeighting(v.weighting); setCodeId(v.codeId); setDatasetId(v.datasetId); setSpec(v.spec); setAppliedSpec(v.spec); setQuery(v.query);setQueryResult(null);const valid=isBuilder(v.builder);
     setBuilder(valid?v.builder!:preset('bar'));
     setKeepDraft(v.editor!=='builder');
@@ -323,10 +326,10 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
   const roles=new Map<string,string>();
   for(const a of video.assignments)if(a.relation?.kind==='choice')roles.set(a.id,a.relation.rank?'Alternative':'Primary');
   const reportStudy={...data,assignments:scopedAssignments,codes:study.codes.filter(c=>scopeIds.has(c.id)||codeId==='all'&&(baseStream?streamOf(c)===baseStream:!bookFilter?primaryCode(study,c):bookOf(c)===bookFilter))};
-  const scopeLabel=[preview&&!choice?'Preview':'Completed tasks only',choice?.label||versionLabel,bookFilter||(!baseStream&&'Project codes'),!choice&&(scope?.name??baseStream),study.codes.find(c=>c.id===codeId)?.label,roles.size?[...roles.values()].includes('Alternative')?'Selected alternatives':'Primary choices':''].filter(Boolean).join(' · ');
+  const scopeLabel=[preview&&!choice?'Preview':'Completed tasks only',choice?.label||versionLabel,!choice&&!versionLabel&&(bookFilter||(!baseStream&&'Project codes')),study.codes.find(c=>c.id===codeId)?.label,roles.size?[...roles.values()].includes('Alternative')?'Selected alternatives':'Primary choices':''].filter(Boolean).join(' · ');
   const pages=[['Frequency',ChartColumn],['Timeline',ChartGantt],['Transitions',ArrowRightLeft],['Share',ChartPie],['Agreement',Users],['Statistics',ChartNoAxesCombined],['Compare',SlidersHorizontal],['Data',Database]] as const;
   const empty=!included.size&&(!preview||!!choice);
-  const emptyScope=<div className="qa-empty"><strong>No completed tasks in this selection</strong><p>Mark streams complete in Workspace or include coding in progress.</p><button className="qv-button" onClick={()=>{setPreview(true);if(choice)selectScope(bookFilter,baseStream)}}>Show current preview</button></div>;
+  const emptyScope=<div className="qa-empty"><strong>No completed tasks in this selection</strong><p>Mark codebooks complete in Workspace or include coding in progress.</p><button className="qv-button" onClick={()=>{setPreview(true);if(choice)selectScope(bookFilter,baseStream)}}>Show current preview</button></div>;
 
   const datasetControl=study.datasets.length>0&&<label>Dataset<select aria-label="External dataset" value={datasetId} onChange={e => { setDatasetId(e.target.value); if (metric.startsWith('external_')) changeMetric('mark_count'); if(builder.y.startsWith('external_')||builder.x.startsWith('external_'))setBuilder(preset('bar')); }}><option value="">No external dataset</option>{study.datasets.map(d => <option key={d.id} value={d.id}>{d.name} · {d.grain === 'participant' ? "Participant-level" : "Observation-level"}</option>)}</select></label>;
   const measureControls=<>{datasetControl}<label>Measure<select aria-label="Comparison measure" value={metric} onChange={e=>changeMetric(e.target.value)}>
@@ -339,9 +342,9 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
     const progress=result.title==='Coding progress';
     const bookComparison=result.title.startsWith('Codebook comparison · ');
     const coverage=bookComparison?'Paired reviewed tasks':agreementView?'Reviewed coder tracks':progress?rows.length+' selected runs':
-      [[bookFilter,scope?.name??baseStream].filter(Boolean).join(' / '),dimension,'Coding coverage '+scoped.length+' of '+rows.length+' selected runs'].filter(Boolean).join(' · ');
+      [bookFilter,dimension,'Coding coverage '+scoped.length+' of '+rows.length+' selected runs'].filter(Boolean).join(' · ');
     const definition=study.codes.filter(c=>scopeIds.has(c.id)&&!c.archived).map(c=>[c.label,c.definition].filter(Boolean).join(' — ')).join('\n');
-    pick({restricted:true,...result,id:uid('analysis'),created:new Date().toISOString(),scope:agreementView?[bookFilter,baseStream,dimension,'Reviewed coder tracks'].join(' · '):snapshotScope,
+    pick({restricted:true,...result,id:uid('analysis'),created:new Date().toISOString(),scope:agreementView?[bookFilter,dimension,'Reviewed coder tracks'].join(' · '):snapshotScope,
       coverage,definition,preliminary:!agreementView&&!bookComparison&&scoped.some(r=>!r.coding_reviewed)});
 
   };
@@ -424,12 +427,7 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
               {options.books.map(b=><option key={b}>{b}</option>)}
             </select>
           </label>}
-          {options.streams.length>1&&<label className="qx-compare">Code group
-            <select aria-label="Analysis code group" value={scope.key} onChange={e=>selectScope(scope.book,e.target.value)}>
-              {options.streams.map(g=><option key={g.key} value={g.key}>{g.name}</option>)}
-            </select>
-          </label>}
-          {!agreementView&&choices.some(v=>v.pair.stream===scope.key)&&<label className="qx-compare">Track<select aria-label="Analysis track" value={stream} onChange={e=>selectScope(scope.book,e.target.value)}>
+          {!agreementView&&choices.some(v=>v.pair.stream===scope.key)&&<label className="qx-compare">Version<select aria-label="Analysis version" value={stream} onChange={e=>selectScope(scope.book,e.target.value)}>
             <option value={scope.key}>Current timeline</option>{choices.filter(v=>v.pair.stream===scope.key).map(v=><option key={v.key} value={v.key}>{v.label}</option>)}
           </select></label>}
         </>}
@@ -529,7 +527,7 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
               <code>{Object.keys(queryResult?.[0]??{}).join(', ')}</code>
             </>:<>
               <p><b>coding</b> · One row per included clip or point. Join on observation_id.</p>
-              <code>observation_id, evidence_id, kind, start_s, end_s, streams, recording_ids, source_times, linked_to_submission, memo</code>
+              <code>observation_id, evidence_id, kind, start_s, end_s, codebooks, recording_ids, source_times, linked_to_submission, memo</code>
               <p><b>external_data</b> · Original linked table, unfiltered.</p>
               <code>{Object.keys(external?.rows[0]??{}).join(', ')||'Link a dataset in Data.'}</code>
             </>}
@@ -568,7 +566,7 @@ export default function Analysis({ inspect,study, setStudy, openEvidence, notify
     {saving && <div className="qv-modal-backdrop"><section className="qv-modal" role="dialog" aria-modal="true" aria-label="Save view"><button className="qv-modal-close" aria-label="Close" onClick={() => setSaving(false)}><X size={20}/></button><h2>Save analysis view<Help label="Saved view">Saves the chart settings and filters. Reopen a view to use current data. Report snapshots keep the original results.</Help></h2><label className="qv-field">View name<input value={viewName} onChange={e => setViewName(e.target.value)} placeholder="For example: A/B comparison for route planning"/></label><button className="qv-button qv-primary" disabled={!viewName.trim()||editorTab==='dsl'&&spec!==appliedSpec} onClick={saveView}><Save size={15}/>Save</button></section></div>}
       </>:empty?emptyScope:!included.size&&narrowed?<div className="qa-empty">
         <strong>No coding in this selection</strong>
-        <p>Check the selected participants, tasks and stream. Unstarted runs are excluded from the chart.</p>
+        <p>Check the selected participants, tasks and codebook. Unstarted runs are excluded from the chart.</p>
         <button className="qv-text-button" onClick={resetSelection}>Show all participants and tasks</button>
       </div>:mode==='Timeline'?<OverlapAnalysis by={group} eligible={eligible} open={openEvidence} study={video} tasks={included} book={bookFilter||(baseStream&&codes.length?bookOf(codes[0]):'')} stream={baseStream}/>:<Patterns scope={scope} by={group} dimension={dimension} config={config} update={update} rows={eligible} study={video} mode={mode} open={openEvidence} preview={preview&&!choice}/>}
     </>}

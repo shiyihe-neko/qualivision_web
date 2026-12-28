@@ -1,5 +1,5 @@
 import {workspaceLength} from './workspaceCuts';
-import {bookOf,streamCollision,streamKey} from './codeGroups';
+import {bookOf,streamKey} from './codeGroups';
 import {scopeNames,roleNames,Placement} from './scopes';
 export type Page = 'compare' | 'workspace' | 'codes' | 'data' | 'analysis' | 'ai' | 'guide';
 export type Row = Record<string, string | number | boolean | null>;
@@ -56,8 +56,11 @@ export type DisplayNames = Partial<Record<'participants'|'tasks'|'files',Record<
 export const alias=(names:Record<string,string>|undefined,key:string)=>names&&Object.hasOwn(names,key)?names[key]:undefined;
 export const taskLabel=(study:Study,task:string)=>alias(study.taskAliases,task)||task;
 export interface Study {
+  codebookModel?:1;
   taskAliases?:Record<string,string>;
   clipEvents?:ClipEvent[];
+  // Import provenance only. These IDs never participate in active clip relationships.
+  legacyKeptMarks?:{assignmentId:string;groupId:string;rank:number}[];
   codingPlans?:CodingPlan[];
   editingPlan?:string;
   streamPairs?:StreamPair[];
@@ -77,7 +80,7 @@ export function conditionTitle(study:Study){
 export function newStudy(name:string):Study{
   if(!name.trim())throw Error('Enter a project name.');
   return {
-    schemaVersion:1,id:'project-'+crypto.randomUUID(),title:name.trim(),subtitle:'',
+    schemaVersion:1,codebookModel:1,id:'project-'+crypto.randomUUID(),title:name.trim(),subtitle:'',
     participants:[],sessions:[],observations:[],codes:[],evidence:[],assignments:[],
     revisions:[],datasets:[],transcripts:[],views:[],materials:[],
   };
@@ -217,6 +220,8 @@ export function isStudy(value: unknown): value is Study {
     for(const b of books){if(!known.has(b.source))return false;known.add(b.name)}
   }
   if(s.clipEvents!==undefined&&(!Array.isArray(s.clipEvents)||!s.clipEvents.every(e=>typeof e.id==='string'&&typeof e.at==='string'&&typeof e.task==='string'&&typeof e.action==='string'&&Array.isArray(e.items)&&e.items.every(i=>(i.source===undefined||typeof i.source==='string')&&typeof i.codeId==='string'&&typeof i.label==='string'&&Number.isFinite(i.start)&&(i.end===undefined||Number.isFinite(i.end))))))return false;
+  if(s.legacyKeptMarks!==undefined&&(!Array.isArray(s.legacyKeptMarks)||!s.legacyKeptMarks.every(m=>
+    m&&typeof m.assignmentId==='string'&&typeof m.groupId==='string'&&Number.isInteger(m.rank)&&m.rank>=0)))return false;
   const rels=new Map<string,{task:string;book:string;kind:string;ranks:Set<number>}>();
   for(const a of s.assignments){
     const r=a.relation;if(r===undefined)continue;
@@ -283,7 +288,7 @@ export function isStudy(value: unknown): value is Study {
         visited.add(item.id);
         const ref=item.variantOf,base=s.codes.find(c=>c.id===ref.id);
         if(!base||!Number.isInteger(ref.version)||ref.version<1||ref.version>base.version||
-          bookOf(item)!==bookOf(base)||(item.stream||'General')!==(base.stream||'General'))return false;
+          bookOf(item)!==bookOf(base))return false;
         item=base;
       }
       if(!code.variantOf)return false;
@@ -293,10 +298,10 @@ export function isStudy(value: unknown): value is Study {
       if(!ref||!branch||!Number.isInteger(ref.version)||ref.version<1||
         !s.codes.some(c=>c.id===ref.id&&bookOf(c)===branch.source&&c.version>=ref.version))return false;
     }
-    if (code.book!==undefined&&(typeof code.book!=='string'||!code.book.trim()||streamCollision(s.codes,code)))return false;
+    if (code.book!==undefined&&(typeof code.book!=='string'||!code.book.trim()))return false;
     if(code.parentId&&bookOf(code)!==bookOf(s.codes.find(c=>c.id===code.parentId)??{}))return false;
     if (code.stream !== undefined && (typeof code.stream !== 'string' || !code.stream.trim())) return false;
-    if (code.parentId && (code.stream ?? 'General') !== (s.codes.find(c => c.id === code.parentId)?.stream ?? 'General')) return false;
+    if(s.codebookModel===1&&code.stream!==undefined)return false;
     const seen = new Set<string>([code.id]); let parent = code.parentId;
     while (parent) { if (seen.has(parent)) return false; seen.add(parent); parent = s.codes.find(c => c.id === parent)?.parentId; }
     return true;

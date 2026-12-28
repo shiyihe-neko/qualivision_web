@@ -3,7 +3,7 @@ import {AddFigure} from './AddFigure';
 import React,{useState} from 'react';
 import {ChevronDown,ChevronRight,Download} from 'lucide-react';
 import {taskLabel,type Code,type Row,type StreamPair,type Study,download,toCsv} from './model';
-import {streamKey,bookOf,localStream} from './codeGroups';
+import {streamKey,bookOf} from './codeGroups';
 import {sections} from './comparison';
 import {agreement,coderSources,pooledAgreement} from './analysisPatterns';
 
@@ -53,7 +53,7 @@ export function Agreement({study,pairs,pair,setPair,sources,rows,by,dimension}:{
     const parts=g.tracks.flatMap(s=>agreement(s,code.id,unit)??[]);
     return {code,group:g.label,n:parts.length,result:pooledAgreement(parts)};
   }));
-  const exported=results.flatMap(({code,result:r,group,n})=>r?[{codebook:bookOf(code),stream:localStream(code),compare_by:dimension,group,recordings:n,coder_a:pair.labels[0],coder_b:pair.labels[1],code:code.label,unit_seconds:unit,units:r.n,both:r.both,a_only:r.onlyA,b_only:r.onlyB,neither:r.neither,agreement:r.observed,kappa:r.kappa}]:[]);
+  const exported=results.flatMap(({code,result:r,group,n})=>r?[{codebook:bookOf(code),compare_by:dimension,group,recordings:n,coder_a:pair.labels[0],coder_b:pair.labels[1],code:code.label,unit_seconds:unit,units:r.n,both:r.both,a_only:r.onlyA,b_only:r.onlyB,neither:r.neither,agreement:r.observed,kappa:r.kappa}]:[]);
   return <section className="qa-panel"><div className="qa-line"><strong>Inter-rater reliability</strong>
     {!!exported.length&&<AddFigure origins={()=>{
       const runs=new Set(batches.flatMap(g=>g.tracks.filter(t=>t.end-t.start+1e-9>=unit).map(t=>t.observationId)));
@@ -64,7 +64,7 @@ export function Agreement({study,pairs,pair,setPair,sources,rows,by,dimension}:{
     {!!sources.length&&<>{!grouped&&<select aria-label="Shared recording" value={source?.key??''} onChange={e=>setSource(e.target.value)}><option value="">All paired recordings</option>{sources.map(x=><option key={x.key} value={x.key}>{x.name}</option>)}</select>}
       <select aria-label="Interval size" value={unit} onChange={e=>setUnit(+e.target.value)}>{[.25,.5,1,2,5,10].map(n=><option key={n} value={n}>{n} s intervals</option>)}</select></>}
     </div>
-    {!sources.length?<div className="qa-empty"><strong>No paired recordings in this stream</strong><p>In Workspace, open Two coders. Save both independent tracks for the same recording with “Include this task in Analysis” checked. Clip alternatives are excluded.</p></div>:
+    {!sources.length?<div className="qa-empty"><strong>No paired recordings in this codebook</strong><p>In Workspace, open Two coders. Save both independent tracks for the same recording with “Include this task in Analysis” checked. Clip alternatives are excluded.</p></div>:
     !exported.length?<div className="qa-empty">Choose a shorter interval to fit this recording.</div>:<>
     <p>{grouped?'Full intervals pooled by '+dimension:exported[0].units+' full intervals across '+exported[0].recordings+' paired recordings'} · A = {pair.labels[0]} · B = {pair.labels[1]}. Each code is present if it occurs anywhere in the interval. The trailing partial interval is excluded.</p>
     <div className="qa-scroll"><table><thead><tr>{[...(grouped?[dimension]:[]),'Code','Both','A only','B only','Neither','Agreement','Cohen’s κ'].map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>

@@ -37,7 +37,7 @@ export function RangeCodePicker({codes,range,live,apply,close,used}:{codes:Code[
         <span><strong>{c.label}</strong>{c.definition&&<small>{c.definition}</small>}</span>
         <span>{used(c)?'Applied':bookOf(c)}</span>
       </button>)}
-      {!filtered.length&&<p>{query?'No matching codes.':live?'Add a code to start.':'Add a duration code to tag a range. Point codes mark one instant.'}</p>}
+      {!filtered.length&&<p>{query?'No matching codes.':live?'Create a code to start.':'Create a time range code to tag a range.'}</p>}
     </div>
   </dialog>;
 }

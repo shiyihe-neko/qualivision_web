@@ -12,10 +12,10 @@
 .studio .coding-tracks .track-strip button.cr-has-alt{box-shadow:0 0 0 1px white,0 0 0 2px #47615e}
 .studio .cr-setup{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
 .studio .cr-setup small{margin:0}
-.studio .cr-tabs{padding:3px;border-radius:7px;background:#edf2f2;gap:3px}
+.studio .cr-tabs{padding:3px;border-radius:7px;background:var(--control);gap:3px}
 .studio .cr-tabs button{border:0;background:none;padding:6px 9px;border-radius:5px;color:#526672;font-size:12px}
-.studio .cr-tabs button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #1d3e4522;color:#066c60;font-weight:600}
-.studio .cr-coder{padding:10px;background:#f0f8f6;border-radius:7px;color:#075e53;font-size:12px}
+.studio .cr-tabs button[aria-pressed=true]{background:#fff;box-shadow:0 1px 4px #1d3e4522;color:var(--teal);font-weight:600}
+.studio .cr-coder{padding:10px;background:var(--surface);border-radius:7px;color:var(--ink);font-size:12px}
 .studio .qv-scope-coding .cr-palette{margin:9px 14px;padding:10px 12px;border:1px solid #d9e6e5;border-left:3px solid #448e85;border-radius:8px;background:#f9fbfb;gap:10px}
 .studio .cr-palette>b{font-weight:600;color:#163844;display:grid;gap:2px}
 .studio .cr-palette>b small{font-size:11px;color:#537572;font-weight:500}
@@ -106,7 +106,9 @@
 .studio .track-strip button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px;z-index:2}
 .studio .cp-editor .ct-choices{margin:10px 0;padding:10px 0;border-block:1px solid var(--line)}
 .studio .ct-manager{width:min(620px,94vw);max-height:88vh;display:flex;flex-direction:column;gap:14px}
-.studio .ct-manager h2{margin:0}
+.studio .ct-manager>header.cp-bar{padding-right:24px}
+.studio .ct-manager>header h2{margin:0}
+.studio .ct-manager>header.cp-bar select{border-color:var(--line);border-radius:8px;background:var(--control);color:var(--ink)}
 .studio .ct-library{overflow:auto;min-height:0}
 .studio .ct-library h3{background:#edf6f4;color:var(--teal);padding:9px 12px;font-size:13px;margin:5px 0}
 .studio .ct-manager .cp-bar{font-size:13px}

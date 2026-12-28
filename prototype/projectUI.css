@@ -13,10 +13,8 @@
 .qv-app.studio .switcher{display:inline-flex;max-width:100%;gap:2px;padding:3px;border:none;border-radius:10px;background:var(--control)}
 .qv-app.studio .switcher button{min-height:28px;border:0;background:transparent;border-radius:7px;color:var(--muted);font-size:13px;font-weight:500;padding:4px 12px}
 .qv-app.studio .switcher button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #0002}
-.qv-app.studio :is(.pf,.qa,.compare-tools,.qv-modal,.qv-code-detail) select:not([multiple]):not(.qv-participant-context select):not(:has(+svg)){
-  appearance:none;border-color:var(--line);border-radius:8px;padding-right:30px;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23636874' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat:no-repeat;background-position:right 9px center
+.qv-app.studio :is(.pf,.qa,.compare-tools,.qv-modal,.qv-code-detail) select:not([multiple]):not(.qv-participant-context select){
+  border-color:var(--line);border-radius:8px
 }
 .qv-app.studio :is(.pf,.qa,.qv-modal) th{background:var(--surface);color:var(--muted);font-weight:500;text-transform:none;letter-spacing:normal}
 .qv-app.studio .compare-head h1{font-size:18px;letter-spacing:-.03em}

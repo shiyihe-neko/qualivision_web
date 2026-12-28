@@ -1,41 +1,26 @@
+import {stackTimeline} from './timelineLanes';
 import type {Code,Study,Evidence} from './model';
 
 export const defaultBook='Main';
 export const bookOf=(c:Pick<Code,'book'>)=>c.book?.trim()||defaultBook;
 export const booksOf=(codes:Code[])=>[...new Set(codes.map(bookOf))];
-export const localStream=(c:Code)=>c.stream?.trim()||'General';
-// Preserve existing stream keys and saved filters for the original book.
-export const streamKey=(c:Code)=>bookOf(c)===defaultBook?localStream(c):bookOf(c)+' / '+localStream(c);
-// Keep legacy scope IDs for saved reviews, clip links and analysis views.
-// New codebooks do not require a separate timeline setting.
-export function groupLabel(c:Code){
-  return localStream(c)==='General'?(bookOf(c)===defaultBook?'':bookOf(c)):streamKey(c);
-}
+// Review and comparison records keep their existing field names for backup
+// compatibility. Their sole scope is the codebook.
+export const streamKey=bookOf;
+export const groupLabel=(c:Code)=>bookOf(c)===defaultBook?'':bookOf(c);
 export function codeLabel(c:Code,codes:Code[]){
   return codes.some(other=>other.id!==c.id&&other.label===c.label)
-    ?c.label+' · '+(groupLabel(c)||bookOf(c)):c.label;
+    ?c.label+' · '+bookOf(c):c.label;
 }
 export function newCodeScope(study:Study,book?:string){
-  if(book?.trim()){
-    const name=book.trim();
-    const existing=study.codes.filter(c=>!c.deletedAt&&bookOf(c)===name);
-    const first=existing[0];
-    return {book:name,stream:first&&existing.every(c=>localStream(c)===localStream(first))?localStream(first):'General'};
-  }
   const existing=study.codes.filter(c=>!c.deletedAt&&!branchOf(study,bookOf(c)));
-  const only=existing[0];
-  if(only&&existing.every(c=>streamKey(c)===streamKey(only)))return {book:bookOf(only),stream:localStream(only)};
-  const primary=existing.find(c=>bookOf(c)===defaultBook)??only;
-  return {book:primary?bookOf(primary):defaultBook,stream:'General'};
+  const primary=existing.find(c=>bookOf(c)===defaultBook)??existing[0];
+  return {book:book?.trim()||(primary?bookOf(primary):defaultBook)};
 }
 export function codeSourceLabel(code:Code){
   const sources=['Transcript','Interview','Other text'].filter(k=>!code.textSources||code.textSources.some(s=>s===k));
   if(sources.length===3)return code.textOnly?'Text only':'All sources';
   return [!code.textOnly&&'Recordings',...sources].filter(Boolean).join(' · ');
-}
-
-export function streamCollision(codes:Code[],draft:Code){
-  return codes.some(c=>c.id!==draft.id&&streamKey(c)===streamKey(draft)&&bookOf(c)!==bookOf(draft));
 }
 
 // Compare the rendered swatches in OKLab. This is a warning heuristic for small timeline marks.
@@ -78,21 +63,21 @@ export function colorChoices(codes:Code[],draft:Code){
 }
 
 export type TimelineMode='stream'|'code'|'book';
-export type Mark={assignmentId:string;clip:Evidence;code:Code;lane:number};
+export type Mark={choice?:{id:string;rank:number};assignmentId:string;clip:Evidence;code:Code;lane:number};
 export type Lane={source?:string;key:string;book:string;label:string;codes:Code[];marks:Mark[];height:number};
 export function timelineRows(study:Study,codes:Code[],clips:Evidence[],mode:TimelineMode,minimum=0,source?:(clip:Evidence)=>string){
   const rows=new Map<string,Lane>(),byCode=new Map<string,{code:Code;row:Lane}>();
   for(const code of codes){
     const book=bookOf(code);
-    const key=mode==='book'?book:mode==='stream'?JSON.stringify([streamKey(code),code.variantOf?code.id:null]):code.id;
-    const label=mode==='book'?book:mode==='stream'?localStream(code)+(code.variantOf?' · ↔ '+code.label:''):code.label;
+    const key=mode==='code'?code.id:book;
+    const label=mode==='code'?code.label:book;
     const row:Lane=rows.get(key)??{key,book,label,codes:[],marks:[],height:1};
     row.codes.push(code);rows.set(key,row);byCode.set(code.id,{code,row});
   }
   const selected=new Map(clips.map(e=>[e.id,e]));
   for(const a of study.assignments){
     const clip=selected.get(a.evidenceId),target=byCode.get(a.codeId);
-    if(clip&&target)target.row.marks.push({assignmentId:a.id,clip,code:target.code,lane:0});
+    if(clip&&target)target.row.marks.push({assignmentId:a.id,clip,code:target.code,lane:0,choice:a.relation?.kind==='choice'?a.relation:undefined});
   }
   const tracks=[...rows.values()].flatMap(row=>{
     if(!source||!row.marks.length)return [row];
@@ -105,15 +90,10 @@ export function timelineRows(study:Study,codes:Code[],clips:Evidence[],mode:Time
     return [...groups.values()].sort((a,b)=>a.source!.localeCompare(b.source!,undefined,{numeric:true}));
   });
   for(const row of tracks){
-    const ends:number[]=[];
     row.marks.sort((a,b)=>a.clip.start-b.clip.start);
-    for(const mark of row.marks){
-      const left=mark.clip.start-(mark.clip.end===undefined?minimum/2:0);
-      const i=ends.findIndex(end=>end<=left);
-      mark.lane=i<0?ends.length:i;
-      ends[mark.lane]=Math.max(mark.clip.end??mark.clip.start,left+minimum);
-    }
-    row.height=Math.max(1,ends.length);
+    const {positions,count}=stackTimeline(row.marks,minimum);
+    row.marks.forEach((m,i)=>{m.lane=positions[i]});
+    row.height=Math.max(1,count);
   }
   return tracks;
 }
@@ -137,7 +117,7 @@ export const canRecode=(s:Study,id:string,a:Code,b:Code)=>canShareClip(s,a,b)&&
   (!s.assignments.find(x=>x.id===id)?.relation||bookOf(a)===bookOf(b))&&
   (bookOf(a)===bookOf(b)||!s.codingPlans?.some(p=>p.edits.some(e=>e.source===id)));
 
-// Code alternatives stay in their stream but have independent review checks.
+// Legacy code alternatives stay in their codebook but have independent review checks.
 export const reviewKey=(c:Code)=>c.variantOf?'variant:'+c.id:streamKey(c);
 export function familyRoot(s:Study,c:Code):Code{
   return c.variantOf?familyRoot(s,s.codes.find(x=>x.id===c.variantOf!.id)!):c;
@@ -153,7 +133,7 @@ export function codeHierarchy(codes:Code[]){
   const roots:Code[]=[],children=new Map<string,Code[]>();
   for(const c of codes){
     const parent=c.parentId&&byId.get(c.parentId);
-    if(!parent||bookOf(parent)!==bookOf(c)||localStream(parent)!==localStream(c)){roots.push(c);continue}
+    if(!parent||bookOf(parent)!==bookOf(c)){roots.push(c);continue}
     if(!children.has(parent.id))children.set(parent.id,[]);
     children.get(parent.id)!.push(c);
   }
@@ -161,36 +141,11 @@ export function codeHierarchy(codes:Code[]){
   return {roots,children,ordered:roots.flatMap(visit)};
 }
 
-// A choice travels with its primary stream. Its own code, recording and times
-// remain intact. By code always uses the actual code of each mark.
-export function workspaceRows(study:Study,book:string,clips:Evidence[],mode:'stream'|'code',stream='',minimum=0){
+// Legacy view preferences named the grouped layout "stream".
+export function workspaceRows(study:Study,book:string,clips:Evidence[],mode:TimelineMode,scope='',minimum=0){
   const visibleClips=new Set(clips.map(c=>c.id));
   const marked=new Set(study.assignments.filter(a=>visibleClips.has(a.evidenceId)).map(a=>a.codeId));
-  const codes=study.codes.filter(c=>(!book||bookOf(c)===book)&&!c.deletedAt&&!c.textOnly&&!c.archived&&(!c.synthesizedFrom||marked.has(c.id)));
-  const ordered=[...new Set(codes.map(streamKey))].flatMap(key=>codeHierarchy(codes.filter(c=>streamKey(c)===key)).ordered);
-  const rows=timelineRows(study,ordered,clips,'code',minimum);
-  if(mode==='code')return rows.filter(r=>!stream||streamKey(r.codes[0])===stream);
-  const byKey=new Map<string,Lane>();
-  for(const code of ordered){
-    const key=streamKey(code);
-    if(!byKey.has(key))byKey.set(key,{key,book:bookOf(code),label:book?localStream(code):groupLabel(code)||bookOf(code),codes:[],marks:[],height:1});
-    byKey.get(key)!.codes.push(code);
-  }
-  const ranks=new Map(study.assignments.flatMap(a=>a.relation?.kind==='choice'?[[a.id,a.relation] as const]:[]));
-  const marks=rows.flatMap(row=>row.marks);
-  const first=new Map<string,Mark>();
-  for(const mark of marks){
-    const rel=ranks.get(mark.assignmentId);
-    if(!rel)continue;
-    const prev=first.get(rel.id);
-    if(!prev||rel.rank<ranks.get(prev.assignmentId)!.rank)first.set(rel.id,mark);
-  }
-  for(const mark of marks){
-    const rel=ranks.get(mark.assignmentId);
-    const anchor=rel&&first.get(rel.id);
-    const lane=byKey.get(streamKey(anchor?.code??mark.code))!;
-    lane.marks.push(mark);
-    if(!lane.codes.includes(mark.code))lane.codes.push(mark.code);
-  }
-  return [...byKey.values()].filter(r=>!stream||r.key===stream);
+  const codes=study.codes.filter(c=>(!book||bookOf(c)===book)&&(!scope||bookOf(c)===scope)&&!c.deletedAt&&!c.textOnly&&!c.archived&&(!c.synthesizedFrom||marked.has(c.id)));
+  const ordered=booksOf(codes).flatMap(name=>codeHierarchy(codes.filter(c=>bookOf(c)===name)).ordered);
+  return timelineRows(study,ordered,clips,mode==='code'?'code':'book',minimum);
 }

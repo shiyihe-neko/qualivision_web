@@ -131,8 +131,7 @@
 .studio .outcome-form .qv-field{margin:12px 0 0;gap:5px;color:var(--muted)}
 .studio .outcome-form .qv-field :is(input,textarea,select){width:100%;min-width:0;border-radius:8px;border:1px solid var(--line);padding:8px 10px;color:var(--ink);font-size:13px}
 .outcome-destination{position:relative;display:flex;align-items:center}
-.studio .outcome-form .outcome-destination select{appearance:none;background:white;padding-right:30px;text-overflow:ellipsis}
-.outcome-destination svg{position:absolute;right:10px;pointer-events:none}
+.studio .outcome-form .outcome-destination select{background:white;text-overflow:ellipsis}
 .outcome-form footer{justify-content:space-between;flex-wrap:wrap;margin-top:18px}
 .outcome-form footer .qv-primary{margin-left:auto;min-width:76px;justify-content:center;border-radius:9px}
 .outcome-form footer .qv-text-button{padding:5px 0;gap:4px;color:var(--muted)}
@@ -161,7 +160,7 @@
 .studio .ws-play-settings select{font:inherit;font-size:12.5px;line-height:1.3;border:1px solid #d2dfe2;border-radius:6px;background-color:white;padding:4px 21px 4px 8px;color:var(--ink);cursor:pointer}
 .studio .ws-play-settings :is(.ws-rate-picker,.qv-audio-source){display:inline-flex;position:relative;flex:none}
 .studio .qv-transport .ws-play-settings :is(.ws-rate-picker,.qv-audio-source) select{
-  appearance:none;-webkit-appearance:none;padding-inline:10px 30px
+  padding-inline-start:10px
 }
 .studio .qv-transport .ws-play-settings select.ws-speed{
   font-variant-numeric:tabular-nums;font-weight:550;width:auto;min-width:76px;text-overflow:clip

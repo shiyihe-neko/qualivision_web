@@ -1,7 +1,8 @@
+import {splitOverlap} from './clipSegments';
 import {recordingNames,codedIds} from './recordingEvidence';
 import {codingTargets} from './materials';
 import {uid,type Assignment,type Study,type Code,type Evidence,type ClipRelation} from './model';
-import {bookOf,localStream,colorChoices} from './codeGroups';
+import {bookOf,colorChoices} from './codeGroups';
 import {overlaps,editMark} from './clipEditing';
 import {applyParent,distinctCodes} from './clipParents';
 import {reviseStreams} from './streamReviews';
@@ -83,7 +84,7 @@ export function groupClips(s:Study,ids:string[],kind:ClipRelation['kind'],primar
     x.clip.observationId!==rows[0].clip.observationId||bookOf(x.code)!==bookOf(rows[0].code)))throw Error('Select two or more active marks in this task and codebook.');
   const previous=new Set(rows.flatMap(x=>x.tag.relation?[x.tag.relation.id]:[]));
   if(!allowSeparate&&!previous.size&&!rows.every(x=>x===rows[0]||x.clip.id===rows[0].clip.id||overlaps(rows[0].clip,x.clip)))throw Error('Choose overlapping marks.');
-  if(previous.size>1)throw Error('Ungroup the other set first.');
+  if(previous.size>1)throw Error('Remove the other relationship first.');
   const id=[...previous][0]??uid('group');
   const inactive=relations(s).get(id)?.filter(m=>m.code.archived)??[];
   order.push(...inactive.map(m=>m.tag.id));
@@ -94,11 +95,21 @@ export function groupClips(s:Study,ids:string[],kind:ClipRelation['kind'],primar
   });
   return log({...s,assignments},kind==='keep'?'Kept together':'Alternatives · primary first',rows);
 }
+export type AlternativeScope='entire'|'overlap';
+export function setAlternatives(s:Study,ids:string[],primary:string,scope:AlternativeScope,allowSeparate=false){
+  if(scope==='entire')return groupClips(s,ids,'choice',primary,allowSeparate);
+  const selected=new Set(ids);
+  const groups=new Set(s.assignments.flatMap(a=>selected.has(a.id)&&a.relation?[a.relation.id]:[]));
+  if(s.assignments.some(a=>a.relation&&groups.has(a.relation.id)&&!selected.has(a.id)))
+    throw Error('Include every mark in this group before splitting it.');
+  const split=splitOverlap(s,ids);
+  return groupClips(split,ids,'choice',primary);
+}
 export function unlink(s:Study,a:Assignment,one=false){
   if(!a.relation)return s;
   const members=relations(s).get(a.relation.id)!;
   const assignments=s.assignments.map(x=>x.relation?.id===a.relation!.id&&(!one||x.id===a.id)?{...x,relation:undefined}:x);
-  return log(normalizeRelations({...s,assignments}),one?'Separated mark':'Ungrouped',one?members.filter(m=>m.tag.id===a.id):members);
+  return log(normalizeRelations({...s,assignments}),one?'Separated mark':a.relation.kind==='choice'?'Removed alternative relationship':'Removed group relationship',one?members.filter(m=>m.tag.id===a.id):members);
 }
 function duplicateClip(s:Study,clip:Evidence,id=uid('clip')){
   const copy={...clip,id};
@@ -128,10 +139,10 @@ export function matchingOverlap(list:Entry[],source:Entry,code:Code,start:number
     m.clip.observationId===source.clip.observationId&&m.clip.start===start&&m.clip.end===end&&
     recordings(m.clip)===recordings(source.clip));
 }
-export function addReading(s:Study,a:Assignment,code:Code,start:number,end:number|undefined,limit:number){
+export function addReading(s:Study,a:Assignment,code:Code,start:number,end:number|undefined,limit:number,scope:AlternativeScope='entire'){
   const members=a.relation?relations(s,true).get(a.relation.id)!:entries(s).filter(x=>x.tag.id===a.id);
   if(code.textOnly)throw Error('Select a video code.');
-  if(a.relation?.kind==='keep')throw Error('Ungroup these marks before adding alternatives.');
+  if(a.relation?.kind==='keep')throw Error('Remove the group relationship before adding alternatives.');
   if(members.some(m=>m.code.id===code.id&&m.clip.start===start&&m.clip.end===end))throw Error('This interpretation already exists.');
   const {study,copy}=duplicateClip(s,s.evidence.find(e=>e.id===a.evidenceId)!);
   copy.end=code.kind==='point'?undefined:copy.end??Math.min(copy.start+1,limit);
@@ -143,7 +154,7 @@ export function addReading(s:Study,a:Assignment,code:Code,start:number,end:numbe
     const e=next.evidence.find(x=>x.id===copy.id)!;
     e.mediaTimes=codingTargets(rec,copy.recordingIds,start,end);
   }
-  return groupClips(next,[...members.map(x=>x.tag.id),tag.id],'choice',members[0].tag.id,true);
+  return setAlternatives(next,[...members.map(x=>x.tag.id),tag.id],members[0].tag.id,scope,true);
 }
 
 // Older projects stored two labels on one assignment. Give each reading its own editable time.
@@ -209,7 +220,7 @@ export function combineCodes(s:Study,sourceIds:string[],name:string,targets:stri
   if(anchors.some(m=>m.code.kind!==anchors[0].code.kind))throw Error('Choose either points or duration clips for this parent.');
   const code:Code={id:uid('code'),book,label,definition:'',version:1,archived:false,
     kind:anchors[0]?.code.kind??(codes.some(c=>c.kind==='interval')?'interval':'point'),
-    stream:localStream(anchors[0]?.code??source),synthesizedFrom:ids,color:'#397B73',
+    synthesizedFrom:ids,color:'#397B73',
     ...(codes.every(c=>c.textOnly)?{textOnly:true}:{})};
   code.color=colorChoices(s.codes,code)[0]??code.color;
   const reason='Combined '+codes.map(c=>c.label).join(' + ')+(anchors.length?' · Added as an alternative to '+anchors.length+' clip'+(anchors.length===1?'':'s'):' · No clips changed');
@@ -219,7 +230,7 @@ export function combineCodes(s:Study,sourceIds:string[],name:string,targets:stri
   for(const anchor of anchors){
     const {tag,clip}=anchor,rel=tag.relation;
     if(updated.has(tag.id))throw Error('Choose one source per group.');
-    if(rel?.kind==='keep'&&rel.id!==convertKept)throw Error('Confirm the change from Keep all to alternatives first.');
+    if(rel?.kind==='keep'&&rel.id!==convertKept)throw Error('Confirm the switch to alternatives first.');
     const members=rel?groups.get(rel.id)!:[anchor];
     const ordered=rel?.kind==='keep'?[anchor,...members.filter(m=>m.tag.id!==tag.id)]:members;
     const id=rel?.id??uid('group');

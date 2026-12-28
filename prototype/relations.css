@@ -43,22 +43,40 @@
 .studio .rel-section .rel-wrap+.rel-wrap{margin-top:6px}
 
 /* Keep the selected mark and its actions in one place. */
-.studio .mark-editor{padding:9px 16px;background:#f6faf9}
+.studio .mark-editor{padding:9px 16px;background:#fafafc}
 .studio .mark-caption{gap:7px 11px;min-height:34px}
 .studio .mark-caption strong{color:var(--ink);font-size:14px}
-.studio .mark-caption>span,.studio .peer-line>span:first-child,.studio .clip-relations small{color:var(--muted);font-size:12px;font-weight:400}
+.studio .mark-details>span,.studio .peer-line>span:first-child,.studio .clip-relations small{color:var(--muted);font-size:12px;font-weight:400}
 .studio .mark-caption .clip-sources{border-left:1px solid var(--line);padding-left:10px;cursor:help}
 .studio .clip-tools,.studio .peer-actions,.studio .peer-line,.studio .clip-role,.studio .rel-peer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .studio .clip-tools,.studio .peer-actions{margin-left:auto}
-.studio .clip-tools .qv-icon-button{margin:0}
+.studio .mark-details{display:flex;align-items:center;gap:5px 9px;min-width:0;flex-wrap:wrap}
+.studio .mark-details strong{max-width:min(16rem,100%)}
+.studio .mark-details>span{font-variant-numeric:tabular-nums}
+.studio .clip-tools,.studio .clip-group-actions .peer-actions{gap:2px;justify-content:flex-end}
+.studio .clip-tools .qv-icon-button{margin:0;width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.studio .clip-tools .clip-close{margin-left:9px;position:relative}
+.studio .clip-tools .clip-close:before{content:"";position:absolute;left:-6px;width:1px;height:16px;background:var(--separator,var(--line))}
+.studio .clip-link-status{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.studio .clip-tools .wp-link{max-width:100%}
+.studio .clip-tools .wp-link input{width:min(155px,100%);min-width:0}
+.studio .clip-group-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;border-top:1px solid var(--separator,var(--line));margin-top:5px;padding-top:6px}
+.studio .clip-peers{display:grid;gap:4px;min-width:0;max-width:100%}
+.studio .clip-peers .peer-line{margin:0;padding:0;border:0}
+.studio .clip-peers .peer-line>button.peer-actions{padding:3px 6px}
+.studio .clip-group-actions .rel-peer{border-color:var(--line);border-radius:7px;gap:2px 7px}
+.studio .clip-group-actions .rel-peer:not(:disabled):hover{border-color:var(--teal)}
+.studio .clip-group-actions .peer-actions .qv-text-button{white-space:nowrap}
+.studio .mark-editor .clip-tools .qv-text-button,.studio .mark-editor .peer-actions .qv-text-button{border-radius:6px}
+.studio .mark-editor .clip-tools .qv-text-button:hover,.studio .mark-editor .peer-actions .qv-text-button:hover{background:var(--soft)}
 .studio .clip-tools .remove-mark:hover{color:#ab3a32;background:#fceae8}
 .studio .clip-tools .qv-text-button,.studio .peer-actions .qv-text-button{font-size:12.5px;min-height:30px;gap:5px;padding:4px 7px;overflow-wrap:anywhere}
-.studio .clip-tools .qv-text-button:hover,.studio .peer-actions .qv-text-button:hover{background:#e1f0ec;border-radius:5px}
-.studio .clip-role{border-radius:4px;background:#e3f2ee;color:var(--teal);font-size:11.5px;font-weight:550;gap:4px;padding:2px 6px}
+.studio .clip-role{border-radius:4px;background:var(--soft);color:var(--teal);font-size:11.5px;font-weight:550;gap:4px;padding:2px 6px}
 .studio .clip-edit-form,.studio .peer-line,.studio .clip-relations>.rel-form{border-top:1px solid #dce7e6;margin-top:7px;padding:9px 0 2px}
 .studio .mark-actions{justify-content:flex-end}
 .studio .rel-peer{font:inherit;cursor:pointer;padding:4px 8px;border-radius:5px;background:white;border:1px solid #d6e2e1;max-width:100%;font-variant-numeric:tabular-nums;color:var(--ink)}
 .studio .rel-peer:hover{border-color:var(--teal)}
+.studio .peer-picker .peer-options{max-height:9rem;overflow:auto}
 .studio .peer-picker .rel-row{cursor:pointer}
 .studio .peer-line.peer-tail{border:0;margin-top:2px;padding-top:2px}
 .studio .peer-line .rel-chip{font-size:12.5px}
@@ -71,19 +89,29 @@
 .studio .track-preview:empty{min-height:0;margin:0}
 .studio .track-preview:has(.alt-key){margin-left:var(--label)}
 .studio .clip-relations .rel-form label select{max-width:min(350px,100%)}
-@media(max-width:650px){.studio .clip-tools,.studio .peer-actions{margin-left:0}.studio .mark-editor{padding:8px 10px}.studio .peer-actions{gap:2px}}
+.tl-clip-editor{container-type:inline-size}
+@container (max-width:540px){
+  .studio .mark-editor{padding:8px 10px}
+  .studio .mark-caption{gap:3px 9px}
+  .studio .mark-caption .clip-tools{flex:1 1 auto;justify-content:flex-end;margin:0}
+  .studio .mark-caption .clip-tools.has-promotion{justify-content:flex-start}
+  .studio .mark-caption .clip-tools.has-promotion .clip-close{margin-left:auto}
+  .studio .mark-caption .clip-tools .qv-text-button,.studio .clip-group-actions>.peer-actions .qv-text-button{padding:4px;gap:3px;font-size:12px}
+}
 .studio .rel-peer:disabled{cursor:help;color:var(--muted);background:transparent}
 .studio .rel-peer:disabled:hover{border-color:var(--line)}
 
-/* The clip decision and the book-wide parent are independent. */
-.studio .rel-decisions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:10px;margin:9px 0}
-.studio .rel-decisions button{display:flex;align-items:center;gap:11px;background:white;color:var(--teal);border:1px solid #a6bebb;border-radius:8px;padding:10px 13px;font:inherit;cursor:pointer;text-align:left;min-width:0}
-.studio .rel-decisions button>span{display:grid;gap:2px;flex:1;overflow-wrap:anywhere}
-.studio .rel-decisions strong{font-size:13.5px;color:var(--ink)}
-.studio .rel-decisions button:enabled:hover,.studio .parent-options button:hover{border-color:var(--teal);background:#f1faf8}
-.studio .rel-decisions button[aria-pressed=true],.studio .parent-options button[aria-pressed=true]{background:#e2f3ed;color:var(--teal);border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
-.studio .rel-decisions button[aria-pressed=true] strong{color:var(--teal)}
-.studio .rel-decisions button:disabled{opacity:.55;cursor:default}
+/* Clip-specific actions stay next to the selected mark. */
+.studio .rel-scope{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
+.studio .rel-scope button,.studio .peer-line button.peer-actions{font-size:12.5px;gap:5px;min-height:30px;white-space:normal}
+.studio .peer-line button.peer-actions{margin-left:auto;padding:3px 0}
+.studio .rel-scope{padding:0;margin:10px 0 5px}
+.studio .rel-scope .qv-button{padding:6px 10px}
+.studio .rel-scope .qv-button span{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
+.studio .peer-picker .peer-line{gap:6px 10px}
+.studio .peer-picker .peer-line .rel-chip{min-width:0}
+.studio .peer-picker .peer-line small{font-variant-numeric:tabular-nums}
+.studio .clip-relations .rel-form select{max-width:100%}
 .studio .parent-picker{display:grid;gap:12px;border-top:1px solid var(--line);margin-top:8px;padding:13px 0 5px}
 .studio .parent-title,.studio .parent-options,.studio .parent-save,.studio .parent-picker label{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
 .studio .parent-title span{color:var(--muted);font-size:12px}
@@ -145,3 +173,19 @@
 .studio .combine-body .parent-apply>div.cu-pager{margin-top:0}
 .studio .combine-body .parent-apply{gap:5px}
 .studio .combine-body .combine-select{padding:2px 0 5px}
+
+/* The same three coding actions appear in the timeline and Evidence. */
+.studio .clip-code-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0}
+.studio .mark-editor>.clip-code-actions{margin-top:5px}
+.studio .clip-code-actions select,.studio .clip-code-actions .qv-text-button{
+  min-height:31px;max-width:100%;padding:5px 8px;border:0;border-radius:6px;box-shadow:none;
+  color:var(--accent,#005abe);background-color:transparent;font-size:13px;font-weight:500;cursor:pointer
+}
+.studio .clip-code-actions select{field-sizing:content;--qv-chevron-inset:5px}
+.studio .clip-code-actions select:first-child{width:8.8rem}
+.studio .clip-code-actions select:nth-child(2){width:10.5rem}
+@supports (field-sizing:content){
+  .studio .clip-code-actions select:nth-child(n){width:auto}
+}
+.studio .clip-code-actions :is(select,.qv-text-button):hover{background-color:var(--accent-soft,#e9f2ff)}
+.studio .clip-code-actions [role=alert],.studio .ev-clip-edit [role=alert]{color:#b3261e;font-size:13px}

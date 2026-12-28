@@ -30,7 +30,7 @@ export function ClipChoice({study,tag,save}:ChoiceProps){
   }
   return <div className="ct-choices">
     <strong>This clip</strong>
-    <Help label="This clip">The upper color is primary and counts in Analysis. The lower color is another possible reading for this clip only. Swapping them leaves every other clip unchanged. Choose a code with the same timing type in this stream.</Help>
+    <Help label="This clip">The upper color is primary and counts in Analysis. The lower color is another possible reading for this clip only. Swapping them leaves every other clip unchanged. Choose a code with the same timing type in this codebook.</Help>
     <span className="cc-chip"><Dot code={current}/>Primary · {current.label}</span>
     {saved&&<><span className="cc-chip"><Dot code={saved}/>Alternative · {saved.label}</span>
       <button className="qv-button" aria-label={'Make '+saved.label+' primary'} title={'Make '+saved.label+' primary'} onClick={()=>update('swap')}><ArrowUpDown size={14}/>Swap</button></>}
@@ -40,7 +40,7 @@ export function ClipChoice({study,tag,save}:ChoiceProps){
     {editing&&<div className="ct-picks">
       {options.map(c=><button key={c.id} className="cc-chip" aria-label={'Use '+c.label+' as alternative'} aria-pressed={saved?.id===c.id}
         title={c.definition||c.label} onClick={()=>update('pick',c.id)}><Dot code={c}/>{c.label}</button>)}
-      {!creating?<button className="qv-text-button" onClick={()=>setCreating(true)}><Plus size={13}/>Add code</button>:
+      {!creating?<button className="qv-text-button" onClick={()=>setCreating(true)}><Plus size={13}/>New code</button>:
         <form onSubmit={e=>{e.preventDefault();update('create')}}>
           <input aria-label="New code name" autoFocus placeholder="Code name" value={name} onChange={e=>setName(e.target.value)}/>
           <button type="submit" className="qv-button qv-primary" disabled={!name.trim()}>Add &amp; use here</button>

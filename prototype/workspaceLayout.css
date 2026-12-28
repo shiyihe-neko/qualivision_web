@@ -88,7 +88,7 @@
 .studio .wp-targets[open] summary{color:var(--teal);margin-bottom:5px}
 .studio .wp-layout .tl-zoom{background:white}
 .studio .wp-layout .wp-scope{display:flex;align-items:center;gap:3px;background:#e8f5f2;color:#096c62;padding:2px 6px;border-radius:5px;font-size:12px}
-.studio .wp-layout .wp-scope select{border:0;background:transparent;padding:3px 0;font:inherit;color:inherit;width:65px;cursor:pointer}
+.studio .wp-layout .wp-scope select{border:0;background:transparent;padding:3px 0;font:inherit;color:inherit;width:calc(7.5ch + 24px);cursor:pointer}
 .studio .wp-layout .wp-scope.general,.studio .wp-general{color:#5d527b;background:#f2eff8}
 .studio .wp-general{font-size:12px;padding:4px 8px;border-radius:4px}
 .studio .wp-layout .ws-timed{border-top:1px solid #e4ebed;padding:8px 14px 3px;margin:0}
@@ -112,7 +112,7 @@
   .studio .wp-layout .ws-timed .ws-compose{flex-basis:100%}
 }
 @media(max-width:820px){
-  .studio .qv-research-main.wp-layout{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
+  .studio .qv-research-main.wp-layout{display:flex;flex-direction:column;gap:14px;margin-bottom:14px}
   .studio .wp-resize.wp-side{display:none}
 }
 

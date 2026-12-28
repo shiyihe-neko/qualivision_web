@@ -9,7 +9,7 @@ import {RangeCodePicker} from './RangeCodePicker';
 import {intersectsCut} from './workspaceCuts';
 import {clamp} from './timelineTools';
 import {durationLabel,codingLanes,seekInRange} from './rangeTools';
-import {Minus,Plus,TextQuote,Download,Repeat,Search,Tag,Trash2,X,ZoomIn} from 'lucide-react';
+import {Minus,Plus,TextQuote,ChevronsDownUp,ChevronsUpDown,Download,Repeat,Search,Tag,Trash2,X,ZoomIn} from 'lucide-react';
 import {CodeButton,TimelineCodes,type CodingAction} from './TimelineCodes';
 import {GroupTrack,AlternativeCount,CodingLane,LiveBar} from './GroupTrack';
 import './clipChoices.css';
@@ -21,9 +21,14 @@ import {codePath,sourceKey,displayClipRange} from './clipEditing';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {ChevronRight,BookOpen,Undo2} from 'lucide-react';
 import {evidenceCSV} from './sourceEvidence';
-import {Study,Code,Evidence,Recording,clock,download} from './model';
-import {codeLabel,groupLabel,workspaceRows,evidenceGroups} from './codeGroups';
-import {streamOf} from './outcomes';
+import {Study,Code,Evidence,Recording,Observation,clock,download} from './model';
+import {bookOf,workspaceRows} from './codeGroups';
+import {evidenceBooks,evidenceQuery,evidenceSummary} from './evidenceSearch';
+import {textFileLabel} from './recordingEvidence';
+import './evidenceList.css';
+import type {Playback} from './playback';
+import {RelatedEvidence} from './RelatedEvidence';
+import {CodeOptions,EvidenceBook,EvidenceSearch} from './EvidenceControls';
 import Help from './Help';
 import './codingViews.css';
 import type {RecordItem} from './sourceEvidence';
@@ -42,9 +47,13 @@ type TimelineProps=Omit<Shared,'codes'> & {focused:boolean;cuts:{start:number;en
   transcriptRows:RecordItem[];openText:(row:RecordItem,t:number)=>void;pause:()=>void;notify:(s:string)=>void;
   range:WorkspaceRange;action:CodingAction; review:(name:string)=>React.ReactNode; controls:React.ReactNode;toolsOpen:boolean;setup:(viewPicker:React.ReactNode)=>React.ReactNode;
 };
+function BookTitle({name}:{name:string}){
+  return <strong className="tl-book-title"><BookOpen aria-hidden size={15}/>{name}</strong>;
+}
+
 export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openText,pause,notify,study,book,clips,start:begin,end:limit,time,seek,children,recordings,commit,undo,selectMark,clearMark,action,review,controls,toolsOpen,setup}:TimelineProps){
   const [mode,setMode]=useView(study.id,'timeline-layout',['stream','code'] as const);
-  const [expanded,setExpanded]=useState<Set<string>>(new Set());
+  const [collapsed,setCollapsed]=useState<Set<string>>(new Set());
   const [selected,setSelected]=useState('');
   const [editing,setEditing]=useState(false);
   const [picker,setPicker]=useState<'live'|'whole'>();
@@ -101,7 +110,7 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
       primary.set(a.relation.id,names.get(a.codeId)??'');
     return primary;
   },[study.assignments,study.codes]);
-  const rows=useMemo(()=>workspaceRows(display,book,clips,mode),[display,clips,mode,book]);
+  const rows=useMemo(()=>workspaceRows(display,book,clips,mode==='stream'?'book':'code'),[display,clips,mode,book]);
   const hasTracks=rows.length>0||quotes.length>0;
   useEffect(()=>{
     if(!ruler.current)return;
@@ -149,6 +158,10 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
     if(id===selected){clear();return}
     // The brush is a playback boundary. Inspecting a clip never moves it.
     selectMark(seekInRange(t,selection),id);
+    const mark=marks.find(m=>m.assignmentId===id);
+    if(mark?.choice?.rank&&collapsed.has(bookOf(mark.code)))setCollapsed(prev=>{
+      const next=new Set(prev);next.delete(bookOf(mark.code));return next;
+    });
     setSelected(id);
   };
   useEffect(()=>{
@@ -210,7 +223,7 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
       {(time<start||time>end)&&<button className="qv-text-button" onClick={()=>pan(time)}>Go to playhead</button>}
     </div>}
     <div ref={tracks} className={'track-body tl-'+mode+(hasTracks?'':' tl-empty')+(solo?' tl-solo':'')} key={JSON.stringify([mode,book])} aria-label="Code tracks">
-      {solo&&<TimelineCodes codes={rows[0].codes} stream={rows[0].key} all={study.codes} action={action}/>}
+      {solo&&<div className="tl-solo-codes"><BookTitle name={rows[0].book}/><TimelineCodes codes={rows[0].codes} all={study.codes} action={action}/></div>}
       {!focused?hasTracks&&<div className="track-line tl-quick-scale">
         <span/>
         <div ref={ruler} className={'track-ruler'+(cuts.length?' has-cuts':'')} title={cuts.length?'Original time · Click to seek':'Click to seek'}
@@ -261,14 +274,17 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
       </div>}
       {rows.map((row,i)=><div key={row.key} className="track-group">
         {mode==='stream'?<>
-          <GroupTrack {...{trim,row,recordings,track,selected,start,end,tags,width,select,highlighted,primaryLabels}} hover={setHover} expanded={expanded.has(row.key)}
-            toggle={()=>setExpanded(prev=>{const next=new Set(prev);if(!next.delete(row.key))next.add(row.key);return next})}/>
+          <GroupTrack review={toolsOpen&&review(row.book)} {...{trim,row,recordings,track,selected,start,end,tags,width,select,highlighted,primaryLabels}} hover={setHover} expanded={!collapsed.has(row.key)}
+            toggle={()=>{
+              if(active?.choice?.rank&&bookOf(active.code)===row.book)clear();
+              setCollapsed(prev=>{const next=new Set(prev);if(!next.delete(row.key))next.add(row.key);return next});
+            }}/>
           {!solo&&<div className="track-line tl-actions">
-            {focused&&selection&&!i?<span className="tl-live-label">Live coding</span>:<div>{toolsOpen&&review(row.key)}</div>}
-            <TimelineCodes codes={row.codes} stream={row.key} all={study.codes} action={action}/>
+            <BookTitle name={row.book}/>
+            <TimelineCodes codes={row.codes} all={study.codes} action={action}/>
           </div>}
         </>:<>
-          {(!i||streamOf(rows[i-1].codes[0])!==streamOf(row.codes[0]))&&<div className="cr-lane-title">{groupLabel(row.codes[0])}{toolsOpen&&review(streamOf(row.codes[0]))}</div>}
+          {(!i||rows[i-1].book!==row.book)&&<div className="cr-lane-title"><BookTitle name={row.book}/>{toolsOpen&&review(row.book)}</div>}
           <div className="track-line">
             <div className="tl-code-label">
               <CodeButton code={row.codes[0]} action={action} all={study.codes}/>
@@ -290,75 +306,105 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
         </>}
       </div>)}
     </div>
-    {active&&!live&&<div className="tl-clip-editor" ref={editor}><ClipEditor compact onEditing={setEditing} visible={visible} select={id=>{const clip=study.evidence.find(e=>e.id===tags.get(id)?.evidenceId);if(clip)select(id,clip.start)}} key={active.assignmentId+active.code.id+displayClipRange(active.clip)+JSON.stringify(tags.get(active.assignmentId)?.relation)} assignmentId={active.assignmentId} {...{study,time,recordings,commit}} limit={limit} close={clear}/></div>}
+    {active&&!live&&<div className="tl-clip-editor" ref={editor}><ClipEditor onEditing={setEditing} visible={visible} select={id=>{const clip=study.evidence.find(e=>e.id===tags.get(id)?.evidenceId);if(clip)select(id,clip.start)}} key={active.assignmentId+active.code.id+displayClipRange(active.clip)+JSON.stringify(tags.get(active.assignmentId)?.relation)} assignmentId={active.assignmentId} {...{study,time,recordings,commit}} limit={limit} close={clear}/></div>}
     {children}
     {panels.resize(hasTracks?'coding':'notes')}
   </section>
 }
 
-type EvidenceProps=Shared & {rows:RecordItem[];openText:(r:RecordItem)=>void;excerpts:RecordItem[];renderMatch:RenderMatch;renderClip:(e:Evidence)=>React.ReactNode;filter:string;setFilter:(value:string)=>void};
-export function EvidenceList({study,clips:availableClips,codes,excerpts:availableText,rows,openText,renderMatch,renderClip,filter,setFilter}:EvidenceProps){
+type EvidenceProps=Shared & {pause:()=>void;playback:Playback;origin:Observation;tags:string[];open:(row:RecordItem)=>void;rows:RecordItem[];openText:(r:RecordItem)=>void;excerpts:RecordItem[];renderMatch:RenderMatch;renderClip:(e:Evidence,group?:Code)=>React.ReactNode;filter:string;setFilter:(value:string)=>void};
+export function EvidenceList({study,origin,tags,open,pause,playback,clips:availableClips,codes,excerpts:availableText,rows,openText,renderMatch,renderClip,filter,setFilter}:EvidenceProps){
+  const [related,setRelated]=useState(false);
   const [source,pick]=useState('');
+  const [query,setQuery]=useState('');
+  const [expanded,setExpanded]=useState<Set<string>>(new Set());
+  const [mode,setMode]=useView(study.id,'evidence',['code','time'] as const);
   const sources=Array.from(new Set(rows.map(r=>r.source)));
   const selected=sources.includes(source as RecordItem['source'])?source:'';
-  const ids=new Set(rows.filter(r=>!selected||r.source===selected).map(r=>r.clip?.id));
-  const clips=availableClips.filter(c=>ids.has(c.id));
-  const excerpts=availableText.filter(r=>!selected||r.source===selected);
-  const notes=excerpts.filter(r=>!r.code);
-  const textSet=new Set(excerpts),codeSet=new Set(codes.map(c=>c.id));
 
-  const [mode,setMode]=useView(study.id,'evidence',['code','time'] as const);
-  const byCode=new Map(evidenceGroups(study,codes.filter(c=>filter==='all'||c.id===filter),clips).map(g=>[g.code.id,g.clips]));
-  const groups=codes.map(code=>({code,clips:byCode.get(code.id)??[],quotes:excerpts.filter(r=>r.code?.id===code.id)})).filter(g=>g.clips.length||g.quotes.length);
-  const visible=new Set(clips.map(e=>e.id));
-  const exportRows=rows.filter(r=>r.clip?visible.has(r.clip.id)&&r.code&&codeSet.has(r.code.id)&&(filter==='all'||filter===r.code.id):textSet.has(r));
-  const visibleMarks=new Set(study.assignments.filter(a=>visible.has(a.evidenceId)).map(a=>a.id));
+  const active=!!(query.trim()||selected||filter!=='all');
+  const exportRows=useMemo(()=>{
+    const matches=evidenceQuery(query);
+    const clipSet=new Set(availableClips.map(e=>e.id)),textSet=new Set(availableText),codeSet=new Set(codes.map(c=>c.id));
+    return rows.filter(r=>(!selected||r.source===selected)&&matches(r)&&
+      (r.clip?clipSet.has(r.clip.id)&&r.code&&codeSet.has(r.code.id)&&(filter==='all'||filter===r.code.id):textSet.has(r)));
+  },[rows,availableClips,availableText,codes,selected,query,filter]);
+  if(related)return <RelatedEvidence {...{study,origin,tags,open,pause,playback}} seed={exportRows} close={()=>setRelated(false)}/>;
+  const visible=new Set(exportRows.flatMap(r=>r.clip?[r.clip.id]:[]));
+  const clips=availableClips.filter(c=>visible.has(c.id));
+  const excerpts=exportRows.filter(r=>r.annotation);
+  const notes=excerpts.filter(r=>!r.code);
+  const groups=codes.map(code=>{
+    const marked=new Set(exportRows.filter(r=>r.code?.id===code.id&&r.clip).map(r=>r.clip!.id));
+    return {code,clips:clips.filter(c=>marked.has(c.id)),quotes:excerpts.filter(r=>r.code?.id===code.id)};
+  }).filter(g=>g.clips.length||g.quotes.length);
+  const books=evidenceBooks(groups,g=>g.code);
+  const used=new Set(rows.map(r=>r.code?.id));
+  const usedCodes=codes.filter(c=>used.has(c.id)||c.id===filter);
+  const showBooks=new Set(study.codes.filter(c=>!c.deletedAt&&!c.archived).map(bookOf)).size>1||books.some(b=>b.book!=='Main');
+  const summary=evidenceSummary(clips.length,excerpts.length-notes.length,notes.length);
+  const allOpen=groups.every(g=>expanded.has(g.code.id));
+  const reset=()=>{pick('');setFilter('all');setQuery('')};
   const textRows=(quotes:RecordItem[])=>quotes.length>0&&<div className="em-excerpts">
     {quotes.map(r=><div key={r.id} className="em-excerpt">
-      <div className="se-record"><b data-source={r.source}>{r.source}</b>
-        <strong>{r.code?<><i style={{background:r.code.color}}/>{r.code.label}</>:'Note'}</strong>
-        <button className="qv-text-button" onClick={()=>openText(r)}>Open source ↗</button>
-        <small>{[r.range,r.file,r.recording&&(r.source==='Transcript'?'Transcript from ':'Source · ')+r.recording].filter(Boolean).join(' · ')}</small>
+      <div className="ev-passage">
+        <button className="qv-text-button" title={[r.material?textFileLabel(r.material):r.file,r.range,r.recordingIds.length?r.recording:''].filter(Boolean).join(' · ')}
+          aria-label={'Open source · '+r.file+' '+r.range} onClick={()=>openText(r)}>
+          {r.source==='Other text'&&r.material?textFileLabel(r.material):r.source} ↗
+        </button>
+        {!r.code&&<strong>Note</strong>}
+        {r.code&&mode==='time'&&<strong><i style={{background:r.code.color}}/>{showBooks&&bookOf(r.code)+' · '}{r.code.label}</strong>}
+        {r.quote&&<blockquote>“{r.quote}”</blockquote>}
       </div>
-      {r.quote&&<blockquote>“{r.quote}”</blockquote>}
       {r.memo&&<small>{r.memo}</small>}
       {r.linkedTasks?.map(t=><small key={t.id}>Linked to this task · {t.task}</small>)}
       {renderMatch(r,selected?undefined:visible)}
     </div>)}
   </div>;
-  const [expanded,setExpanded]=useState<Set<string>>(new Set());
-  const sharedStream=groups.length>0&&groups.every(g=>streamOf(g.code)===streamOf(groups[0].code))?groups[0].code:undefined;
-  const allOpen=groups.every(g=>expanded.has(g.code.id));
-  return <section className="qv-panel qv-workspace-evidence">
-    <header className="qv-panel-heading"><strong>Evidence · {clips.length} {clips.length===1?'clip':'clips'}{excerpts.length>notes.length&&<> · {excerpts.length-notes.length} {excerpts.length-notes.length===1?'excerpt':'excerpts'}</>}{notes.length>0&&<> · {notes.length} text {notes.length===1?'note':'notes'}</>}</strong>
-      <Help label="Evidence">Clips and text excerpts are counted separately. Preview a time beside a quote, then choose Link to connect them. Matching codes alone do not link evidence. A clip with multiple codes appears in each group. Changes to that clip appear in all groups. Play clip previews the recording. Adjusting playback limits leaves coding times unchanged. Optionally link the clip to one or more outcomes.</Help>
-      {mode==='code'&&sharedStream&&groupLabel(sharedStream)&&<span className="wp-evidence-scope">{groupLabel(sharedStream)}</span>}
-      {mode==='code'&&!!groups.length&&<button className="qv-text-button" onClick={()=>setExpanded(new Set(allOpen?[]:groups.map(g=>g.code.id)))}>{allOpen?'Collapse all':'Expand all'}</button>}
-      {sources.length>1&&<select aria-label="Evidence source" value={selected} onChange={e=>pick(e.target.value)}><option value="">All sources</option>{sources.map(s=><option key={s}>{s}</option>)}</select>}
-      <select aria-label="Evidence view"  value={mode} onChange={e=>setMode(e.target.value as 'code'|'time')}>
-        <option value="code">By code</option><option value="time">By time</option>
-      </select>
-      <select aria-label="Filter evidence by code" value={filter} onChange={e=>{setFilter(e.target.value);if(e.target.value!=='all')setExpanded(new Set([e.target.value]))}}>
-        <option value="all">All codes</option>{codes.map(c=><option key={c.id} value={c.id}>{codeLabel(c,codes)}{c.archived?' (archived)':''}</option>)}
-      </select>
+  return <section className="qv-panel qv-workspace-evidence" aria-label="Evidence">
+    <header className="qv-panel-heading">
+      <strong>Evidence</strong>
+      {summary&&<span className="ev-count">{summary}</span>}
+      <Help label="Evidence">A clip with several codes appears under each one and counts once in the total. Link excerpts to clips to keep them together.</Help>
+      <button className="qv-text-button" onClick={()=>setRelated(true)}><Search size={15}/>Find similar</button>
+      {mode==='code'&&groups.length>1&&<button className="qv-icon-button" aria-label={allOpen?'Collapse all':'Expand all'}
+        onClick={()=>setExpanded(new Set(allOpen?[]:groups.map(g=>g.code.id)))}>{allOpen?<ChevronsDownUp size={16}/>:<ChevronsUpDown size={16}/>}</button>}
       <button aria-label="Export evidence CSV" title="Export evidence CSV" className="qv-icon-button" disabled={!exportRows.length} onClick={()=>download('qualivision-evidence.csv',evidenceCSV(exportRows,rows),'text/csv')}><Download size={15}/></button>
     </header>
+    <section className="ev-tools">
+      <EvidenceSearch value={query} change={setQuery}/>
+      {sources.length>1&&<select aria-label="Evidence source" value={selected} onChange={e=>pick(e.target.value)}><option value="">All sources</option>{sources.map(s=><option key={s}>{s}</option>)}</select>}
+      {(usedCodes.length>1||filter!=='all'||rows.some(r=>!r.code)&&usedCodes.length>0)&&<select aria-label="Filter evidence by code" value={filter} onChange={e=>{setFilter(e.target.value);if(e.target.value!=='all')setExpanded(new Set([e.target.value]))}}>
+        <option value="all">All codes</option><CodeOptions codes={usedCodes}/>
+      </select>}
+      {active&&<button className="qv-text-button" onClick={reset}>Clear</button>}
+      <div className="ev-order" role="group" aria-label="Evidence view">
+        <button aria-pressed={mode==='code'} onClick={()=>setMode('code')}>By code</button>
+        <button aria-pressed={mode==='time'} onClick={()=>setMode('time')}>By time</button>
+      </div>
+    </section>
     <div className="evidence-sections">
       {mode==='code'&&textRows(notes)}
-      {!clips.length&&!excerpts.length&&<small>No evidence in this selection.</small>}
-      {mode==='time'?<>{textRows(excerpts)}<div className="clip-grid">{clips.map(renderClip)}</div></>:groups.map(({code,clips:items,quotes})=>{
-        const linked=quotes.reduce((n,q)=>n+(q.linkedTasks?.length??0)+(q.links?.filter(id=>selected||visibleMarks.has(id)).length??0),0);
-        const open=expanded.has(code.id);
-        return <section key={code.id} className="clip-group">
-          <button className="clip-summary" aria-expanded={open} onClick={()=>setExpanded(prev=>{
-            const next=new Set(prev);if(open)next.delete(code.id);else next.add(code.id);return next;
-          })}>
-            <ChevronRight size={15}/><i style={{background:code.color}}/><strong>{code.label}{code.archived?' (archived)':''}</strong>
-            {!sharedStream&&groupLabel(code)&&<span>{groupLabel(code)}</span>}<b>{items.length} {items.length===1?'clip':'clips'}{!!quotes.length&&<> · {quotes.length} {quotes.length===1?'excerpt':'excerpts'}{linked>0&&<> · {linked} {linked===1?'link':'links'}</>}</>}</b>
-          </button>
-          {open&&textRows(quotes)}{open&&items.length>0&&<div className="clip-grid">{items.map(renderClip)}</div>}
-        </section>
-      })}
+      {!clips.length&&!excerpts.length&&<small>{active?'No matching evidence.':'No evidence yet.'}</small>}
+      {mode==='time'?<div className="clip-grid">{[
+        ...clips.map(clip=>({at:clip.start,id:clip.id,content:renderClip(clip)})),
+        ...excerpts.map(r=>({at:r.timing?.start??Infinity,id:r.id,content:textRows([r])}))
+      ].sort((a,b)=>a.at-b.at).map(entry=><React.Fragment key={entry.id}>{entry.content}</React.Fragment>)}</div>
+      :books.map(({book,items:groups})=><section className="ev-book" key={book}>
+        {showBooks&&<EvidenceBook name={book}/>}
+        {groups.map(({code,clips:items,quotes})=>{
+          const open=expanded.has(code.id);
+          return <section key={code.id} className="clip-group">
+            <button className="clip-summary" aria-expanded={open} onClick={()=>setExpanded(prev=>{
+              const next=new Set(prev);if(open)next.delete(code.id);else next.add(code.id);return next;
+            })}>
+              <ChevronRight size={15}/><i style={{background:code.color}}/><strong>{code.label}{code.archived?' (archived)':''}</strong>
+              <b>{evidenceSummary(items.length,quotes.length)}</b>
+            </button>
+            {open&&textRows(quotes)}{open&&items.length>0&&<div className="clip-grid">{items.map(e=>renderClip(e,code))}</div>}
+          </section>
+        })}
+      </section>)}
     </div>
   </section>
 }

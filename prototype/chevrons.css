@@ -1,0 +1,38 @@
+/* One indicator for every native dropdown, including controls in dialogs.
+   Keep the native popup, keyboard behavior and high-contrast rendering. */
+@media (forced-colors: none) {
+  .qv-app.studio {
+    --qv-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%236e727c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --qv-chevron-inset: 9px;
+  }
+
+  /* Local background and padding shorthands must not cover the icon or its gutter. */
+  .qv-app.studio select:not([multiple]):is(:not([size]),[size="0"],[size="1"]) {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: var(--qv-chevron) !important;
+    background-repeat: no-repeat !important;
+    background-position: right var(--qv-chevron-inset) center !important;
+    background-size: 16px 16px !important;
+    padding-right: calc(var(--qv-chevron-inset) + 23px) !important;
+    text-overflow: ellipsis;
+  }
+  .qv-app.studio .wp-scope { --qv-chevron-inset: 2px }
+  .qv-app.studio .study-select { --qv-chevron-inset: 1px }
+
+  /* Leave custom disclosure buttons intact. Replace native triangles elsewhere. */
+  .qv-app.studio details > summary { list-style: none }
+  .qv-app.studio details > summary::-webkit-details-marker { display: none }
+  .qv-app.studio details > summary:not(:has(> :is(.lucide-chevron-down,.lucide-chevron-right,.lucide-chevron-up)))::before {
+    content: "";
+    display: inline-block;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-inline-end: 4px;
+    vertical-align: -3px;
+    background: var(--qv-chevron) center / contain no-repeat;
+    transform: rotate(-90deg);
+  }
+  .qv-app.studio details[open] > summary::before { transform: none }
+}

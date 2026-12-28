@@ -15,10 +15,10 @@ import {RangeTimeline} from './RangeTimeline';
 type Props={
   project:string;preferred?:string;clip:Evidence; observation:Observation; recordings:Recording[]; playback:Playback;
   close:()=>void;
-  save:(excerpt?:Evidence['excerpt'])=>void;jump:(id?:string)=>void;
+  context?:string;save?:(excerpt?:Evidence['excerpt'])=>void;jump:(id?:string)=>void;
 };
 
-export function EvidencePlayer({project,preferred,clip,observation,recordings,playback,save,close,jump}:Props){
+export function EvidencePlayer({project,preferred,context,clip,observation,recordings,playback,save,close,jump}:Props){
   const ids=codedIds(recordings,clip);
   const choices=recordings.filter(r=>ids.includes(r.id));
   const [sourceId,setSourceId]=useState(preferred&&ids.includes(preferred)?preferred:clip.excerpt?.recordingId);
@@ -43,12 +43,12 @@ export function EvidencePlayer({project,preferred,clip,observation,recordings,pl
         {choices.map(r=><option key={r.id} value={r.id} title={recordingLabel(recordings,r.id)}>{shortRecording(recordings,r.id)}</option>)}
       </select>:<span title={recording?.label}>{recording&&shortRecording(recordings,recording.id)}</span>;
   return <dialog ref={dialog} aria-label="Evidence clip" className="ev-player" onCancel={e=>{e.preventDefault();close()}}>
-    <header><strong><Scissors size={17}/>Evidence clip</strong>
-      <span className="ev-person" title={observation.participantId+' · '+observation.task}>{observation.participantId} · {observation.task}</span>
+    <header><strong>{save?<Scissors size={17}/>:<Play size={17}/>}Evidence clip</strong>
+      <span className="ev-person" title={observation.participantId+' · '+observation.task}>{context??[observation.participantId,observation.task].join(' · ')}</span>
       <button className="qv-icon-button" aria-label="Close clip" onClick={close}><X size={18}/></button>
     </header>
     <div className="ev-context">
-      <button className="qv-text-button" onClick={()=>jump(recording?.id)} title="Go to the original recording">Coded at {displayClipRange(clip)} ↗</button>
+      <button className="qv-text-button" onClick={()=>jump(recording?.id)} title="Go to the original recording">{save?'Coded at':'Open in Workspace ·'} {displayClipRange(clip)} ↗</button>
       <ClipLink project={project} id={clip.id}/>
       {sourcePicker}
     </div>
@@ -147,9 +147,9 @@ function Preview({clip,observation,recording:r,draft,setDraft,settings,setSettin
         </select>
         <button className="qv-text-button" title="Restart at the beginning of the selection when playback reaches the end" aria-pressed={loop} onClick={()=>{if(!loop&&range&&(time<range.start||time>=range.end))seek(range.start);setLoop(!loop)}}><Repeat size={15}/>Repeat selection</button>
       </div>
-      <RangeTimeline {...{limits,time,update}} range={{start,end}} seek={t=>{video.current?.pause();seek(t)}}/>
+      {save&&<RangeTimeline {...{limits,time,update}} range={{start,end}} seek={t=>{video.current?.pause();seek(t)}}/>}
     </>}
-    <footer>
+    {save&&<footer>
       <div className="ev-save">
         <Help label="Save clip">Only the preview changes. The original recording and coded times stay unchanged.</Help>
         <input aria-label="Clip title" placeholder="Clip title (optional)" maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/>
@@ -157,6 +157,6 @@ function Preview({clip,observation,recording:r,draft,setDraft,settings,setSettin
         <button className="qv-button" onClick={close}>Cancel</button>
         <button className="qv-button qv-primary" disabled={!ready} onClick={()=>save!({start,end,recordingId:r.id,title:title.trim()})}>{clip.excerpt?'Update clip':'Save clip'}</button>
       </div>
-    </footer>
+    </footer>}
   </>;
 }

@@ -4,7 +4,7 @@ import React,{useMemo,useState} from 'react';
 import {ArrowUpRight,ChevronRight,Search,SlidersHorizontal} from 'lucide-react';
 import type {Study,Code,Observation} from './model';
 import {groupUsage,usageCounts,reviewTasks,type Usage} from './codeUsage';
-import {localStream} from './codeGroups';
+import {bookOf} from './codeGroups';
 import {versionDiff,versionsOf,revisionSummary} from './revisionData';
 import './codeUsage.css';
 
@@ -20,7 +20,7 @@ export function ChangeImpact({study,code,uses,draft}:{study:Study;code:Code;uses
   return <div className="cu-impact">
     <strong>{draft?'Shared definition · '+(fields.length?fields.join(', ')+' changed':'All participants'):'Direct use'}</strong>
     <div>{describe(uses)}</div>
-    <small>Existing evidence stays linked. {draft&&code.parentId!==draft.parentId&&'Parent totals in Analysis may change. '}{completed.length>0&&count(completed.length,'completed task')+' in '+localStream(code)+' will need review.'}</small>
+    <small>Existing evidence stays linked. {draft&&code.parentId!==draft.parentId&&'Parent totals in Analysis may change. '}{completed.length>0&&count(completed.length,'completed task')+' in '+bookOf(code)+' will need review.'}</small>
   </div>;
 }
 export function Pager({total,page,change,size=10}:{total:number;page:number;change:(n:number)=>void;size?:number}){
@@ -36,13 +36,13 @@ function PersonRows({uses,open,summary}:{uses:Usage[];open:Open;summary:boolean}
   const index=Math.min(page,Math.max(0,Math.ceil(uses.length/8)-1));
   return <div className="cu-uses">
     {uses.slice(index*8,index*8+8).map(r=><div className="cu-use" key={r.id}>
-      <span className={'cu-role '+(r.role==='Alternative'?'alt':'')}>{r.role==='Independent'?'Standalone':r.role}</span>
+      <span className={'cu-role '+(r.role==='Alternative'?'alt':'')}>{r.role}</span>
       <div><strong>{[summary&&r.label,r.source,r.task&&conditionTask(r.task),r.range].filter(Boolean).join(' · ')}</strong>
         {r.role==='Alternative'&&r.primaryLabel&&<div>Primary · {r.primaryLabel}</div>}
-        {r.peers&&<div>{r.role==='Kept together'?'Kept with':r.role==='Primary'?'Alternatives':'Other alternatives'} · {r.peers}</div>}
+        {r.peers&&<div>{r.role==='Primary'?'Alternatives':'Other alternatives'} · {r.peers}</div>}
         <small>{r.location}</small>{r.note&&<p>{r.note}</p>}
       </div>
-      {r.task&&<button className="qv-text-button" onClick={()=>open(r.task!.id,r.start,r.ids)}>Open <ArrowUpRight size={13}/></button>}
+      {r.task&&<button className="qv-text-button" title="Open this mark in Workspace" onClick={()=>open(r.task!.id,r.start,r.ids)}>Open <ArrowUpRight size={13}/></button>}
     </div>)}
     <Pager total={uses.length} page={index} change={go} size={8}/>
   </div>;
@@ -50,8 +50,8 @@ function PersonRows({uses,open,summary}:{uses:Usage[];open:Open;summary:boolean}
 function ReviewList({study,tasks,open,code}:{study:Study;tasks:Observation[];open:Open;code:Code}){
   const repeats=repeatedTasks(study.observations);
   const [page,go]=useState(0);
-  return <details className="cu-review"><summary>Stream review · {localStream(code)} · {count(tasks.length,'task')}</summary>
-    <p>These tasks cover the whole stream, including other codes. The stream changed after review. Open each task to check the coding, then mark the stream complete in Workspace.</p>
+  return <details className="cu-review"><summary>Review · {bookOf(code)} · {count(tasks.length,'task')}</summary>
+    <p>This codebook changed after review. Check these tasks in Workspace and mark them complete again.</p>
     {tasks.slice(page*8,page*8+8).map(t=><button className="qv-text-button" key={t.id} onClick={()=>open(t.id)}>
       {t.participantId} · {[conditionTask(t,study),repeatLabel(repeats,t.id)].filter(Boolean).join(' · ')} <ArrowUpRight size={13}/></button>)}
     <Pager total={tasks.length} page={page} change={go} size={8}/>
@@ -84,7 +84,7 @@ export function UsagePanel({study,code,uses,open,initialVersion}:{study:Study;co
           <option value="">All sources</option>{sources.map(s=><option key={s}>{s}</option>)}
         </select></label>}
         {roles.length>1&&<label>Role on clip<select value={role} onChange={e=>setRole(e.target.value)}>
-          <option value="">All roles</option>{roles.map(s=><option value={s} key={s}>{s==='Independent'?'Standalone':s}</option>)}
+          <option value="">All roles</option>{roles.map(s=><option value={s} key={s}>{s}</option>)}
         </select></label>}
       </div>}
     </div>

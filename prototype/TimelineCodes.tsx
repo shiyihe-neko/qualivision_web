@@ -1,7 +1,7 @@
 import React from 'react';
 import {Bookmark,Radio,Square,X} from 'lucide-react';
 import type {Code} from './model';
-import {bookOf,localStream,streamKey,codeLabel} from './codeGroups';
+import {bookOf,codeLabel} from './codeGroups';
 
 export type CodingAction={
   activate:(code:Code)=>void;
@@ -16,7 +16,7 @@ export function CodeButton({code,action,all,includeSummaries=true}:{code:Code;ac
   const label=codeLabel(code,all);
   const marking=action.pendingId===code.id;
   const hint=code.kind==='point'?'Mark at playhead':marking?'End segment':'Start segment at playhead';
-  const parent=all.find(c=>c.id===code.parentId&&bookOf(c)===bookOf(code)&&localStream(c)===localStream(code));
+  const parent=all.find(c=>c.id===code.parentId&&bookOf(c)===bookOf(code));
   const summaries=includeSummaries&&all.filter(c=>!c.archived&&bookOf(c)===bookOf(code)&&c.synthesizedFrom?.includes(code.id));
   return <div className="tl-code-item">
     <button type="button" className={'qv-code-chip'+(marking?' recording':'')} aria-label={marking?label+' End segment':label} disabled={action.disabled||!!action.pendingId&&!marking&&code.kind==='interval'}
@@ -34,10 +34,9 @@ export function CodeButton({code,action,all,includeSummaries=true}:{code:Code;ac
   </div>;
 }
 
-export function TimelineCodes({codes,stream,action,all}:{codes:Code[];stream:string;action:CodingAction;all:Code[]}){
-  // A choice can refer to another stream. Keep its button in its home stream.
-  const ids=new Set(codes.filter(c=>streamKey(c)===stream).map(c=>c.id));
-  const own=all.filter(c=>ids.has(c.id)&&!c.synthesizedFrom);
+export function TimelineCodes({codes,action,all}:{codes:Code[];action:CodingAction;all:Code[]}){
+  const own=codes.filter(c=>!c.synthesizedFrom);
+  const ids=new Set(own.map(c=>c.id));
   const summaries=all.filter(c=>!c.archived&&c.synthesizedFrom?.some(id=>ids.has(id)));
   return <div className="tl-codes">
     {own.map(code=><CodeButton key={code.id} {...{code,action,all}} includeSummaries={false}/>)}

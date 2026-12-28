@@ -58,7 +58,7 @@ export default function MaterialViewer(props: Props) {
     </>:<div className="qv-material-notes">{composer}{annotations.map(note=>{
       const c=study.codes.find(c=>c.id===note.codeId);
       return <article key={note.id}>
-        <div className="ws-subhead">{note.quote&&<select className="ws-recode" aria-label={'Recode quote '+note.id} value={c?.id??''} style={{color:c?.color}} onChange={event=>{
+        <div className="ws-subhead">{note.quote&&<select className="ws-recode" aria-label={'Replace code on quote '+note.id} value={c?.id??''} style={{color:c?.color}} onChange={event=>{
           const next=study.codes.find(x=>x.id===event.target.value);
           patch(items=>items.map(n=>n.id===note.id?{...n,assignmentIds:next?.id===n.codeId?n.assignmentIds:undefined,assignmentId:next?.id===n.codeId?n.assignmentId:undefined,codeId:next?.id,codeVersion:next?.version}:n));
         }}><option value="">No code</option>{codes.filter(x=>(!c||canShareClip(study,c,x))&&(!x.archived||x.id===c?.id)).map(x=><option key={x.id} value={x.id}>{codeLabel(x,codes)}</option>)}</select>}

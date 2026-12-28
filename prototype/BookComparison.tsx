@@ -3,7 +3,7 @@ import {rowOrigins} from './reporting';
 import {AddFigure} from './AddFigure';
 import React,{useState} from 'react';
 import {ArrowRight,GitBranch,X} from 'lucide-react';
-import {bookOf,booksOf,localStream} from './codeGroups';
+import {bookOf,booksOf} from './codeGroups';
 import {compareDefinitions,createAlternative,pairedResults} from './alternatives';
 import type {Code,Study} from './model';
 import {versionsOf} from './revisionData';
@@ -35,7 +35,7 @@ export function AlternativeDialog({study,initial,setStudy,close}:DialogProps){
     <label className="qv-field">Reason (optional)<input value={reason} onChange={e=>setReason(e.target.value)} placeholder="e.g. Count only deliberate changes"/></label>
     <label className="alt-copy"><input type="checkbox" checked={copy} onChange={e=>setCopy(e.target.checked)} disabled={!clips&&!quotes}/>
       Copy existing coding · {clips} {clips===1?'clip':'clips'} · {quotes} text {quotes===1?'annotation':'annotations'}
-      <Help label="Copy coding">Copies active marks, alternatives, groups and clip memos. Outcome links and standalone notes stay in place. Review each copied stream before comparing results.</Help></label>
+      <Help label="Copy coding">Copies active marks, alternatives, groups and clip memos. Outcome links and standalone notes stay in place. Review each copied codebook before comparing results.</Help></label>
     <div className="alt-footer"><small>{copy?'Independent copies, pending review':'Start with no coding'} · {base} stays unchanged</small>
       <button className="qv-button qv-primary" disabled={!name.trim()}><GitBranch size={14}/>Duplicate codebook</button></div>
     {error&&<div role="alert">{error}</div>}
@@ -65,7 +65,7 @@ export function BookComparison({study,current,initial,analyze,observations,openT
     const baseline=source&&versionsOf(study,source).find(v=>v.code.version===c.alternativeOf!.version)?.code;
     const count=study.assignments.filter(a=>a.codeId===c.id).length;
     return <td><strong><i style={{background:c.color}}/>{c.label} {c.archived&&<small>Archived</small>}</strong>
-      <small>{localStream(c)}{parent?' / '+parent.label:''} · {c.kind} · {count} {count===1?'clip':'clips'}</small>
+      <small>{parent?parent.label+' · ':''}{c.kind} · {count} {count===1?'clip':'clips'}</small>
       {c.definition&&<p>{c.definition}</p>}
       {source&&<small>From {bookOf(source)} / {baseline?.label??source.label}</small>}</td>;
   };
@@ -86,13 +86,13 @@ export function BookComparison({study,current,initial,analyze,observations,openT
           <option value="all">All active codes in each book</option>{linked.map(({a,b})=><option disabled={a!.archived||b!.archived} key={a!.id} value={a!.id}>{a!.label} ↔ {b!.label}</option>)}</select></label>}
         <div className="book-paired"><strong>{results.count} / {results.total} tasks reviewed in both</strong>
           <AddFigure target=".book-compare" origins={()=>rowOrigins(results.left.rows.map(({task})=>({participant:task.participantId,task:task.task})))} title={'Codebook comparison · '+left+' / '+right} note={focus?[focus.a!.label,focus.b!.label].join(' / '):'All active codes in each book'} disabled={!results.count}/>
-          <Help label="Paired tasks">Uses the participant, condition, task and tag filters above. Only timed tasks marked complete for the selected streams on both sides contribute. A code pair counts direct labels. Whole books count shared clips once and overlapping seconds once per task.</Help>
+          <Help label="Paired tasks">Uses the participant, condition, task and tag filters above. Only timed tasks marked complete for the selected codebooks on both sides contribute. A code pair counts direct labels. Whole books count shared clips once and overlapping seconds once per task.</Help>
         </div>
         <table><thead><tr><th>Measure</th><th>{left}</th><th>{right}</th></tr></thead><tbody>
           {([['reviewed','Reviewed tasks'],['clips','Clips'],['events','Point events'],['seconds','Coded seconds']] as const).map(([key,title])=>
             <tr key={key}><td>{title}</td>{[results.left,results.right].map((v,i)=><td key={i}>{key!=='reviewed'&&!results.count?'—':key==='seconds'?+v[key].toFixed(3):v[key]}</td>)}</tr>)}
         </tbody></table>
-        {!results.count?<small>Mark the relevant streams Complete in Workspace for the same task in both books.</small>:
+        {!results.count?<small>Mark the relevant codebooks Complete in Workspace for the same task in both books.</small>:
           <details><summary>By task · clips and coded seconds</summary><table><thead><tr><th>Task</th><th>{left}</th><th>{right}</th></tr></thead><tbody>
             {results.left.rows.map(({task:o},i)=><tr key={o.id}><td><button className="qv-text-button" onClick={()=>openTask?.(o.id)}>{o.participantId} · {conditionTask(o,study)} {o.order?'· #'+o.order:''}</button></td>
               {[results.left,results.right].map((v,j)=><td key={j}>{v.rows[i].clips} · {+v.rows[i].seconds.toFixed(3)} s</td>)}</tr>)}

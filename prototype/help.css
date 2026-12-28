@@ -13,3 +13,9 @@
   box-shadow:0 5px 20px #142d3630;font:400 13px/1.55 system-ui,sans-serif;
   overflow-wrap:anywhere;white-space:pre-line;text-align:left;
 }
+
+.qv-help-tip.qv-icon-hint {
+  max-width:min(275px,calc(100vw - 20px));max-height:min(10rem,calc(100dvh - 20px));overflow:hidden;
+  padding:6px 9px;background:#24262d;border-radius:6px;box-shadow:0 2px 8px #14162520;
+  font-size:12px;line-height:1.45;white-space:normal;
+}

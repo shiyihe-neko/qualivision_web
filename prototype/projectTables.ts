@@ -34,7 +34,7 @@ export function projectRows(study:Study,active:string,keys:FileCheck):Row[]{
     observation_id:o.id,participant_id:o.participantId,session_id:o.sessionId,
     condition_label:o.conditionLabel||'Condition',condition:conditionName(o.condition),task:o.task,...repeatField(repeats,o.id),
     execution_order:o.order??null,start_s:o.start,end_s:o.end,original_s:o.end-o.start,workspace_s:kept,excluded_s:+(o.end-o.start-kept).toFixed(6),coding_reviewed:status.complete,
-    completed_streams:status.done.join(', '),pending_streams:status.remaining.join(', ')
+    completed_codebooks:status.done.join(', '),pending_codebooks:status.remaining.join(', ')
     }});
   }
   if(active==='media')return study.sessions.flatMap(s=>{

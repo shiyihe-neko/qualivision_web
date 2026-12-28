@@ -1,7 +1,7 @@
-import {clock} from './model';
+import {clock,uid} from './model';
 import {codedIds} from './recordingEvidence';
 import type {Assignment,Code,Evidence,Recording,Study} from './model';
-import {bookOf,localStream,canRecode} from './codeGroups';
+import {bookOf,canRecode,canShareClip} from './codeGroups';
 import {codingTargets} from './materials';
 import {coverTime} from './playlist';
 import {removeEvidence} from './outcomes';
@@ -14,7 +14,7 @@ export function codePath(study:Study,c:Code){
     if(!node)break;
     path.unshift(node.label);seen.add(parent);parent=node.parentId;
   }
-  return [bookOf(c),localStream(c),...path].join(' / ');
+  return [bookOf(c),...path].join(' / ');
 }
 
 export function sourceKey(recordings:Recording[],clip:Evidence){
@@ -29,6 +29,23 @@ export function timeLabel(time:number){
 }
 export const displayClipRange=(e:Evidence)=>clock(e.start)+(e.end===undefined?'':'–'+clock(e.end));
 export const clipRange=(e:Evidence)=>timeLabel(e.start)+(e.end===undefined?'':'–'+timeLabel(e.end));
+
+// Keep close boundaries distinguishable when the editor shortens timestamps.
+export function compactClipRange(clip:Evidence,peers:Evidence[]){
+  const ambiguous=(time:number)=>peers.some(p=>[p.start,p.end].some(t=>
+    t!==undefined&&time!==t&&Math.floor(time)===Math.floor(t)));
+  return ambiguous(clip.start)||clip.end!==undefined&&(clip.end-clip.start<1||ambiguous(clip.end))
+    ?clipRange(clip):displayClipRange(clip);
+}
+
+// The shared duration is a comparison aid only. Each reading keeps its own bounds.
+export function overlapLabel(a:Evidence,b:Evidence){
+  if(a.observationId!==b.observationId||a.end===undefined||b.end===undefined||
+     a.start===b.start&&a.end===b.end)return '';
+  const seconds=Math.min(a.end,b.end)-Math.max(a.start,b.start);
+  if(seconds<=0)return 'No overlap';
+  return (seconds<0.1?'<0.1':+seconds.toFixed(1))+' s overlap';
+}
 
 export function overlaps(a:Evidence,b:Evidence){
   if(a.id===b.id||a.observationId!==b.observationId)return false;
@@ -67,4 +84,28 @@ export function removeMark(study:Study,tag:Assignment){
   return study.assignments.some(a=>a.id!==tag.id&&a.evidenceId===tag.evidenceId)
     ?{...study,assignments:study.assignments.filter(a=>a.id!==tag.id)}
     :removeEvidence(study,tag.evidenceId);
+}
+
+
+export type ClipCodeAction='replace'|'additional';
+
+export function clipCodeOptions(study:Study,tag:Assignment,clip:Evidence,source:Code,action:ClipCodeAction){
+  const assigned=new Set(study.assignments.filter(a=>a.evidenceId===clip.id).flatMap(a=>[a.codeId,a.alternative?.codeId]));
+  return study.codes.filter(c=>!c.deletedAt&&!c.archived&&!c.synthesizedFrom&&!c.textOnly&&
+    c.kind===(clip.end===undefined?'point':'interval')&&!assigned.has(c.id)&&
+    (action==='replace'?canRecode(study,tag.id,source,c):canShareClip(study,source,c)));
+}
+
+// Independent coding shares the evidence (time, sources, memo and outcomes), never its choice group.
+export function applyClipCode(study:Study,tagId:string,action:ClipCodeAction,codeId:string,limit:number){
+  const tag=study.assignments.find(a=>a.id===tagId);
+  const clip=study.evidence.find(e=>e.id===tag?.evidenceId);
+  const source=study.codes.find(c=>c.id===tag?.codeId);
+  if(!tag||!clip||!source)throw Error('Select a clip first.');
+  const code=clipCodeOptions(study,tag,clip,source,action).find(c=>c.id===codeId);
+  if(!code)throw Error('Choose another compatible code for this clip.');
+  if(action==='replace')return editMark(study,tag.id,code.id,clip.start,clip.end,limit);
+  return {...study,assignments:[...study.assignments,{
+    id:uid('assignment'),evidenceId:clip.id,codeId:code.id,codeVersion:code.version
+  }]};
 }

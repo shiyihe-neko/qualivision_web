@@ -6,15 +6,14 @@ import {codeUsage,usageCounts,reviewTasks,restoreDraft} from './codeUsage';
 import {versionDiff} from './revisionData';
 import RevisionHistory from './RevisionHistory';
 import {AlternativeDialog} from './BookComparison';
-import {booksOf,defaultBook,streamCollision,bookOf,localStream,colorChoices,similarColors,codeLabel,codeSourceLabel,newCodeScope,codeHierarchy} from './codeGroups';
-import Help from './Help';
+import {booksOf,defaultBook,bookOf,colorChoices,similarColors,codeLabel,codeSourceLabel,newCodeScope,codeHierarchy} from './codeGroups';
 import {reviseStreams} from './streamReviews';
 import {useDraftWarning} from './libraryStorage';
 import React, { useState } from 'react';
 import { Copy, Archive, ArrowRight, Bookmark, Check, Circle, GitBranch, History, Pencil, Plus, Radio, RotateCcw, X } from 'lucide-react';
 import { Code, Study, uid } from './model';
 import { requestText, confirmAction } from './dialogs';
-import {streamOf} from './outcomes';
+
 import { descendantIds } from './analysisData';
 
 interface Props { study: Study; setStudy: React.Dispatch<React.SetStateAction<Study>>; openEvidence: (id: string, time?: number, recordingIds?: string[]) => void; notify: (s: string) => void }
@@ -51,7 +50,7 @@ export default function Codebook({ study, setStudy, openEvidence, notify }: Prop
   const completed=reviewTasks(study,code,'complete').length;
 
   const archive = async () => {
-    const reason = await requestText((code.archived?'Restore ':'Archive ')+code.label+' across the project? '+impact+'. '+(code.archived?'The code becomes available again.':'Evidence stays. Analysis skips this code and uses the next active reading where available.')+(completed?' '+count(completed,'completed task')+' in this stream will need review.':'')+' Enter a reason.');
+    const reason = await requestText((code.archived?'Restore ':'Archive ')+code.label+' across the project? '+impact+'. '+(code.archived?'The code becomes available again.':'Evidence stays. Analysis skips this code and uses the next active reading where available.')+(completed?' '+count(completed,'completed task')+' in this codebook will need review.':'')+' Enter a reason.');
     if (!reason?.trim()) return;
     setHistoryTarget(undefined);setShowArchived(true);setTab('history');
     const after = { ...code, archived: !code.archived, version: code.version + 1 };
@@ -70,7 +69,7 @@ export default function Codebook({ study, setStudy, openEvidence, notify }: Prop
   const book=bookOf(code);
   const books=booksOf(study.codes);
   const inBook=study.codes.filter(c=>bookOf(c)===book);
-  const listed=inBook.filter(c=>(showArchived||!c.archived)&&[c.label,bookOf(c),localStream(c)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const listed=inBook.filter(c=>(showArchived||!c.archived)&&[c.label,bookOf(c)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const navigate=(c:Code)=>{pick(c.id);search('');if(c.archived)setShowArchived(true)};
   return <>
     <div className="qv-codebook-grid"><section className="qv-panel cu-nav"><div className="qv-panel-heading"><div><GitBranch size={17}/><strong>Codebook</strong></div><button className="qv-icon-button" aria-label="New code" onClick={() => beginEdit()}><Plus size={17}/></button></div>
@@ -152,10 +151,9 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
   if(!books.length)books.push(defaultBook);
   const bookName=draft.book?.trim()??defaultBook;
   const duplicateBook=creatingBook&&books.some(b=>b.toLowerCase()===bookName.toLowerCase());
-  const bookError=duplicateBook?'This codebook already exists. Select it from the list.':
-    streamCollision(study.codes,draft)?'Choose a different codebook name.':'';
+  const bookError=duplicateBook?'This codebook already exists. Select it from the list.':'';
   const changeBook=(name:string)=>{
-    const scope=name?newCodeScope(study,name):{book:'',stream:'General'};
+    const scope=name?newCodeScope(study,name):{book:''};
     setDraft({...draft,...scope,parentId:undefined});
     setError('');
   };
@@ -172,8 +170,8 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
   const save = () => {
     if (unchanged||!bookName||bookError||!draft?.label.trim()||reasonNeeded) return;
     const before = study.codes.find(c => c.id === draft.id) ?? null;
-    const after = { ...draft, book:bookOf(draft), stream:draft.stream?.trim()||'General', label: draft.label.trim(), version: before ? before.version + 1 : 1 };
-    if(after.parentId&&!study.codes.some(c=>c.id===after.parentId&&streamOf(c)===streamOf(after)&&(!c.textOnly||after.textOnly))){setError('Choose a compatible parent code.');return}
+    const after = { ...draft, book:bookOf(draft), label: draft.label.trim(), version: before ? before.version + 1 : 1 };
+    if(after.parentId&&!study.codes.some(c=>c.id===after.parentId&&bookOf(c)===bookOf(after)&&(!c.textOnly||after.textOnly))){setError('Choose a compatible parent code.');return}
     if (after.parentId && descendantIds(study, after.id).has(after.parentId)) { setError("Parent-child relationships cannot form a cycle."); return; }
     setStudy(p => reviseStreams(p,{ ...p, codes: before ? p.codes.map(c => c.id === after.id ? after : c) : [...p.codes, after], revisions: [...p.revisions, { id: uid('revision'), codeId: after.id, at: new Date().toISOString(), reason: reason.trim()||(fromText?'Created while coding text':'Code created'), before, after }] }));
     close(after);
@@ -184,7 +182,7 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
   const hasRecordings=study.sessions.some(s=>s.recordings.length>0);
   const limited=codeSourceLabel(draft)!=='All sources';
   const descendants=descendantIds(study,draft.id);
-  const parents=study.codes.filter(c=>!creatingBook&&bookOf(c)===bookName&&(!current||streamOf(c)===streamOf(draft))&&(!c.archived||c.id===current?.parentId)
+  const parents=study.codes.filter(c=>!creatingBook&&bookOf(c)===bookName&&(!c.archived||c.id===current?.parentId)
     &&(!c.textOnly||draft.textOnly)&&!c.synthesizedFrom&&!descendants.has(c.id));
   const reasonField=<label className="qv-field">{current?'Reason for change':<span>Creation note <span className="ce-optional">Optional</span></span>}
     <textarea rows={2} placeholder={current?'Why are you making this change?':'Why did you add this code?'} value={reason} onChange={e=>setReason(e.target.value)}/>
@@ -194,7 +192,7 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
       <button className="qv-modal-close" aria-label="Close" onClick={()=>close()}><X size={18}/></button>
     </div>
     <div className="ce-body">
-      {restore&&<p>Review the name, definition, color and parent. Saving adds an entry to Code changes. {restore.parentId!==restoreDraft(study,current!,restore).parentId?'The old parent is unavailable. The current parent is retained.':''}</p>}{choose&&current&&<label className="qv-field">Code<select aria-label="Code to edit" value={current.id} onChange={e=>choose(e.target.value)}>{study.codes.filter(c=>!c.archived).map(c=><option key={c.id} value={c.id}>{streamOf(c)} · {c.label}</option>)}</select></label>}
+      {restore&&<p>Review the name, definition, color and parent. Saving adds an entry to Code changes. {restore.parentId!==restoreDraft(study,current!,restore).parentId?'The old parent is unavailable. The current parent is retained.':''}</p>}{choose&&current&&<label className="qv-field">Code<select aria-label="Code to edit" value={current.id} onChange={e=>choose(e.target.value)}>{study.codes.filter(c=>!c.archived).map(c=><option key={c.id} value={c.id}>{bookOf(c)} · {c.label}</option>)}</select></label>}
       <div className="ce-name">
         <label className="qv-field">Code name<input autoFocus placeholder="e.g. Compare options" value={draft.label} onChange={e=>setDraft({...draft,label:e.target.value})}/></label>
 
@@ -229,7 +227,7 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
             <input aria-label="New codebook name" placeholder="New codebook name" autoFocus value={draft.book??''}
               onChange={e=>setDraft({...draft,book:e.target.value})}/>
             <button type="button" className="qv-icon-button" aria-label="Choose existing codebook" title="Choose existing codebook"
-              onClick={()=>{setCreatingBook(false);setDraft({...draft,...(current?{book:bookOf(current),stream:localStream(current),parentId:current.parentId}:newCodeScope(study,book))})}}><X size={14}/></button>
+              onClick={()=>{setCreatingBook(false);setDraft({...draft,...(current?{book:bookOf(current),parentId:current.parentId}:newCodeScope(study,book))})}}><X size={14}/></button>
           </div>:<select aria-label="Codebook" value={bookName} disabled={lockedBook}
             title={lockedBook?'This codebook is fixed to preserve linked codes and saved versions.':undefined}
             onChange={e=>{setCreatingBook(!e.target.value);changeBook(e.target.value)}}>
@@ -239,8 +237,7 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
         </div>
         <label className="qv-field">Parent code<select disabled={!parents.length} value={draft.parentId??''} onChange={e=>{
           const parent=parents.find(c=>c.id===e.target.value);
-          const scope=current?{}:parent?{stream:localStream(parent)}:newCodeScope(study,bookName);
-          setDraft({...draft,...scope,parentId:parent?.id});
+          setDraft({...draft,parentId:parent?.id});
         }}>
           <option value="">No parent</option>
           {parents.map(c=><option key={c.id} value={c.id}>{codeLabel(c,parents)}</option>)}
@@ -261,7 +258,7 @@ export function WorkspaceCodes({book,study,setStudy,notify,onOpen,onSaved,fromTe
   const [manage,setManage]=useState(false);
   const [editId,setEditId]=useState<string>();
   return <div className="qv-actions ws-code-actions">
-    <button className="qv-text-button" onClick={()=>{onOpen?.();setEditId('')}}><Plus size={14}/>Add code</button>
+    <button className="qv-text-button" onClick={()=>{onOpen?.();setEditId('')}}><Plus size={14}/>New code</button>
     {!addOnly&&study.codes.length>0&&<button className="qv-text-button" onClick={()=>{onOpen?.();setManage(true)}}><GitBranch size={14}/>Manage codes</button>}
     {manage&&editId===undefined&&<CodeManager {...{study,setStudy,notify,book}} edit={setEditId} close={()=>setManage(false)}/>}
     {editId!==undefined&&<CodeEditor book={book} fromText={fromText&&!editId} key={editId} study={study} setStudy={setStudy} notify={notify} current={study.codes.find(c=>c.id===editId)} close={c=>{if(c){onSaved?.(c);notify('Code saved')}setEditId(undefined)}}/>}
@@ -272,7 +269,7 @@ function CodeManager({book,study,setStudy,notify,edit,close}:EditorProps&{edit:(
   const [changes,change]=useState<Record<string,string>>({});
   const codes=study.codes.map(c=>Object.hasOwn(changes,c.id)?{...c,parentId:changes[c.id]||undefined}:c);
   const books=booksOf(codes);
-  const [activeBook,setActiveBook]=useState(book||books[0]);
+  const [activeBook,setActiveBook]=useState(book&&books.includes(book)?book:books[0]);
   const visible=codes.filter(c=>bookOf(c)===activeBook&&!c.archived);
   const draft={...study,codes};
   const pending=codes.filter((c,i)=>c.parentId!==study.codes[i].parentId);
@@ -291,29 +288,23 @@ function CodeManager({book,study,setStudy,notify,edit,close}:EditorProps&{edit:(
   }
   return <div className="qv-modal-backdrop"><section role="dialog" aria-modal="true" aria-label="Manage codes" className="qv-modal ct-manager">
     <button className="qv-modal-close" aria-label="Close manager" onClick={close}><X size={18}/></button>
-    <h2>Manage codes</h2>
-    <div className="cp-bar">
+    <header className="cp-bar">
+      <h2>Manage codes</h2>
       {books.length>1&&<select aria-label="Manage codebook" value={activeBook} onChange={e=>setActiveBook(e.target.value)}>{books.map(b=><option key={b}>{b}</option>)}</select>}
-      Parent codes
-      <Help label="Parent codes">Codes with the same parent are peers. Choose No parent to move a code to the top level. A parent includes its children in Analysis. A change to the hierarchy can require review. Choose alternatives directly on a timeline clip.</Help>
-    </div>
-    <div className="ct-library">
-      <details className="rel-section"><summary>Relationships &amp; history</summary><RelationshipHistory study={study} book={activeBook}/></details>
+    </header>
+    <div className="ct-library" key={activeBook}>
       {!visible.length&&<p>No active codes</p>}
-      {[...new Set(visible.map(streamOf))].map(k=>{
-        const group=visible.filter(c=>streamOf(c)===k);
-        return <section key={k}>{localStream(group[0])!=='General'&&<h3>{localStream(group[0])}</h3>}
+      {!!visible.length&&<section>
           <div className="ct-code-row"><b>Code</b><b>Parent code</b><span/></div>
-          {group.map(c=><div key={c.id} className="ct-code-row">
+          {visible.map(c=><div key={c.id} className="ct-code-row">
             <span><i style={{background:c.color}}/>{c.label}{c.textOnly&&<small>Text only</small>}{c.synthesizedFrom&&<small>Parent</small>}</span>
             <select aria-label={'Parent of '+c.label} value={c.parentId??''} onChange={e=>change({...changes,[c.id]:e.target.value})}>
               <option value="">No parent</option>
-              {codes.filter(x=>streamOf(x)===k&&!x.synthesizedFrom&&(!x.textOnly||c.textOnly)&&(!x.archived||x.id===c.parentId)&&!descendantIds(draft,c.id).has(x.id)).map(x=><option key={x.id} value={x.id}>{x.label}</option>)}
+              {codes.filter(x=>bookOf(x)===activeBook&&!x.synthesizedFrom&&(!x.textOnly||c.textOnly)&&(!x.archived||x.id===c.parentId)&&!descendantIds(draft,c.id).has(x.id)).map(x=><option key={x.id} value={x.id}>{x.label}</option>)}
             </select>
             <button className="qv-text-button" disabled={!!pending.length} aria-label={'Edit '+c.label} onClick={()=>edit(c.id)}><Pencil size={13}/>Edit</button>
           </div>)}
-        </section>
-      })}
+      </section>}
     </div>
     {!!pending.length&&<div className="cu-impact"><strong>Hierarchy · All participants</strong>
       {pending.map(c=><div key={c.id}>{c.label} · {codes.find(x=>x.id===study.codes.find(old=>old.id===c.id)?.parentId)?.label??'No parent'} → {codes.find(x=>x.id===c.parentId)?.label??'No parent'}</div>)}

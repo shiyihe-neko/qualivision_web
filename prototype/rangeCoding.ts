@@ -1,6 +1,6 @@
-import {uid,type Study,type Evidence,type Outcome} from './model';
+import {uid,type Study,type Evidence} from './model';
 import {normalizeRelations} from './clipRelations';
-import {linkIds} from './sourceEvidence';
+import {segment,remapClipLinks} from './clipSegments';
 import {excludeRange,intersectsCut} from './workspaceCuts';
 import type {ClipWindow} from './evidencePlayback';
 
@@ -22,21 +22,12 @@ export function cutImpact(study:Study,task:string,range:ClipWindow){
 export function cutWithCoding(study:Study,task:string,range:ClipWindow):Study{
   const next=excludeRange(study,task,range);
   const remap=new Map<string,string[]>(),tags=new Map<string,string[]>();
-  const replacements=(ids:string[],map:Map<string,string[]>)=>ids.flatMap(id=>map.get(id)??[id]);
   const evidence=study.evidence.flatMap((clip):Evidence[]=>{
     if(clip.observationId!==task||!intersectsCut([range],clip.start,clip.end))return [clip];
     const pieces:Evidence[]=[];
     function keep(start:number,end:number){
       const id=pieces.length?uid('evidence'):clip.id;
-      // Retain each source's offset at coding time, including older projects.
-      const mediaTimes=clip.mediaTimes?.map(m=>{
-        const offset=m.start-clip.start;
-        return {...m,start:start+offset,end:end+offset};
-      });
-      const preview=clip.excerpt;
-      const excerpt=preview&&preview.start<end&&preview.end>start?
-        {...preview,start:Math.max(start,preview.start),end:Math.min(end,preview.end)}:undefined;
-      pieces.push({...clip,id,start,end,mediaTimes,excerpt});
+      pieces.push(segment(clip,start,end,id));
     }
     if(clip.start<range.start)keep(clip.start,range.start);
     if(clip.end!==undefined&&clip.end>range.end)keep(range.end,clip.end);
@@ -60,18 +51,6 @@ export function cutWithCoding(study:Study,task:string,range:ClipWindow):Study{
     if(parts.length!==1)tags.set(a.id,parts.map(x=>x.id));
     return parts;
   });
-  const update=(v:Outcome):Outcome=>({...v,evidenceIds:replacements(v.evidenceIds,remap)});
-  const observations=next.observations.map(o=>o.id!==task?o:{
-    ...o,reviewed:false,streamReviews:undefined,
-    outcome:o.outcome&&update(o.outcome),
-    cameraOutcomes:o.cameraOutcomes&&Object.fromEntries(Object.entries(o.cameraOutcomes).map(([k,v])=>[k,update(v)])),
-    additionalSubmissions:o.additionalSubmissions?.map(x=>({...x,value:update(x.value)}))
-  });
-  const materials=study.materials?.map(m=>!m.annotations?m:{...m,annotations:m.annotations.map(a=>{
-    const old=linkIds(a);
-    if(!old.some(id=>tags.has(id)))return a;
-    const ids=replacements(old,tags);
-    return {...a,assignmentId:undefined,assignmentIds:ids.length?ids:undefined};
-  })});
-  return normalizeRelations({...next,observations,evidence,assignments,materials});
+  const observations=next.observations.map(o=>o.id!==task?o:{...o,reviewed:false,streamReviews:undefined});
+  return normalizeRelations(remapClipLinks({...next,observations,evidence,assignments},task,remap,tags));
 }

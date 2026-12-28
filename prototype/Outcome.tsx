@@ -148,7 +148,7 @@ export function EditOutcome({study,o,setStudy,close,initialScope='trial'}:CasePr
         <select value={target} aria-label="Link to" onChange={e=>{setManualScope(true);setTarget(e.target.value);setError('')}}>
           {target==='pick-recording'&&<option value="pick-recording" disabled>Choose recording…</option>}
           {choices.map(id=><option key={id} value={id}>{labelFor(id)}</option>)}
-        </select><ChevronDown size={14} aria-hidden="true"/>
+        </select>
       </span>}
   </label>;
   return <div className="qv-modal-backdrop"><form className="qv-modal outcome-form" role="dialog" aria-label={heading} aria-modal="true" onSubmit={e=>{e.preventDefault();void save()}}
@@ -184,7 +184,7 @@ export function EditOutcome({study,o,setStudy,close,initialScope='trial'}:CasePr
           {kind&&!editing?<span className="outcome-destination">
             <select aria-label="File type" value={role} onChange={e=>{setRole(e.target.value as FileRole);setError('')}}>
               {fileRoles(kind).filter(r=>r!=='pending'&&r!=='palette').map(r=><option key={r} value={r}>{roleNames[r]}</option>)}
-            </select><ChevronDown size={14} aria-hidden="true"/>
+            </select>
           </span>:<span className="outcome-fixed">{fixedLabel}</span>}
         </label>
       </div>

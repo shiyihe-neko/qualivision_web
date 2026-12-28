@@ -1,9 +1,10 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {ChevronDown,ChevronRight,GripVertical,ArrowUp,ArrowDown,ArrowLeft,ArrowRight,RotateCcw} from 'lucide-react';
+import {ChevronDown,GripVertical,ArrowUp,ArrowDown,ArrowLeft,ArrowRight,RotateCcw} from 'lucide-react';
 import {storagePrefix} from './site';
 import './workspaceLayout.css';
 
 import {defaultLayout,parseLayout,placePanel,resizePanel,panelNames as labels,type Panel,type Layout,type Column,type Drop,type ResizeKey} from './workspaceDock';
+const panelGap=14;
 type Target=Drop & {left:number;top:number;width:number;height?:number};
 type Drag={x:number;y:number;size:number;origin:Layout;moving?:Panel;target?:Target};
 
@@ -24,7 +25,7 @@ export function usePanelLayout(project:string,video:boolean,coding:boolean,stop:
     const grid=root.current;
     if(!grid)return;
     const measure=(node:HTMLElement)=>{
-      const end='span '+Math.ceil(node.getBoundingClientRect().height+10);
+      const end='span '+Math.ceil(node.getBoundingClientRect().height+panelGap);
       if(node.style.gridRowEnd!==end)node.style.gridRowEnd=end;
     };
     const observer=new ResizeObserver(items=>items.forEach(({target})=>measure(target as HTMLElement)));
@@ -69,7 +70,7 @@ export function usePanelLayout(project:string,video:boolean,coding:boolean,stop:
     const next=rows.find(r=>y<r.box.top+r.box.height/2);
     const left=narrow||!side?bounds.left:divider+8;
     const right=narrow||side?bounds.right:divider-8;
-    const top=next?next.box.top-5:(rows.at(-1)?.box.bottom??bounds.top)+4;
+    const top=next?next.box.top-panelGap/2:(rows.at(-1)?.box.bottom??bounds.top)+panelGap/2;
     return {column:narrow?column(next?.k??rows.at(-1)?.k??id):side,before:next?.k,left:left-bounds.left,top:top-bounds.top,width:right-left};
   }
   function handlers(id:Panel,grip=false){
@@ -113,7 +114,7 @@ export function usePanelLayout(project:string,video:boolean,coding:boolean,stop:
     const folded=layout.collapsed.includes(id);
     return <button className="qv-icon-button wp-fold" title={(folded?'Expand ':'Collapse ')+labels[id]} aria-label={(folded?'Expand ':'Collapse ')+labels[id]} aria-expanded={!folded}
       onClick={()=>{if(id==='video'&&!folded)stop();if(folded)show(id);else set({...layout,collapsed:[...layout.collapsed,id]})}}>
-      {folded?<ChevronRight size={16}/>:<ChevronDown size={16}/>}
+      <ChevronDown size={16}/>
     </button>;
   }
   function resize(target:Panel|'sidebar'|'notes'|{id:string;label:string}){

@@ -2,7 +2,7 @@ import {conditionTask} from './taskContext';
 import {markOrigins} from './reporting';
 import {AddFigure} from './AddFigure';
 import React,{useState} from 'react';
-import {bookOf,booksOf,localStream,timelineRows,streamKey} from './codeGroups';
+import {bookOf,booksOf,timelineRows,streamKey} from './codeGroups';
 import {timeLabel} from './clipEditing';
 import {visibleTimes,type TimeFilter} from './compareTimes';
 import {sections} from './comparison';
@@ -43,7 +43,7 @@ export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props
     return <section className="qa-panel qx">
       <div className="qa-line"><strong>Aligned timelines</strong><span>{cases.length} runs with marks · {name}</span>
         {!book&&books.length>1&&<select aria-label="Timeline codebook" value={name} onChange={e=>choose(e.target.value)}>{books.map(b=><option key={b}>{b}</option>)}</select>}
-        <div className="qa-options">{['By group','By code'].map((label,i)=><button key={label} aria-pressed={mode===(i?'code':'stream')} onClick={()=>setMode(i?'code':'stream')}>{label}</button>)}</div>
+        <div className="qa-options">{['By codebook','By code'].map((label,i)=><button key={label} aria-pressed={mode===(i?'code':'stream')} onClick={()=>setMode(i?'code':'stream')}>{label}</button>)}</div>
         <select aria-label="Align timelines by" value={relative?'relative':'seconds'} onChange={e=>setRelative(e.target.value==='relative')}><option value="relative">Task progress</option><option value="seconds">Elapsed seconds</option></select>
         <select aria-label="Time ranges" value={filter} onChange={e=>setFilter(e.target.value as TimeFilter)}><option value="all">All times</option><option value="overlap">Overlap only</option><option value="separate">Non-overlap only</option></select>
         <AddFigure title="Aligned timelines" origins={()=>markOrigins(study,[...lanesByRun.values()].flatMap(r=>r.spans))} note={'By '+mode+' · '+(relative?'Task progress':'Elapsed seconds')+' · '+filter+' ranges'}/>
@@ -85,12 +85,12 @@ export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props
       <select aria-label="Overlap task" value={o.id} onChange={e=>{setTask(e.target.value);hide([])}}>
         {cases.map(x=><option key={x.id} value={x.id}>{[x.participantId,conditionTask(x,study),repeatLabel(repeats,x.id)].filter(Boolean).join(' · ')}</option>)}
       </select>
-      <div role="group" aria-label="Timeline layout">{(['stream','code'] as const).map(k=><button key={k} aria-pressed={mode===k} onClick={()=>{setMode(k);hide([])}}>By {k}</button>)}</div>
+      <div role="group" aria-label="Timeline layout">{(['stream','code'] as const).map(k=><button key={k} aria-pressed={mode===k} onClick={()=>{setMode(k);hide([])}}>By {k==='stream'?'codebook':'code'}</button>)}</div>
       <div role="group" aria-label="Compare time ranges">
         {([['all','All times'],['overlap','Overlap only'],['separate','Non-overlap only']] as const).map(([id,label])=>
           <button key={id} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}
       </div>
-      <Help label="Code overlap">Select streams or codes to compare. Overlap shows when at least two different codes occur at the same task time across recordings. Clip choices determines which reading counts. These filters only change this chart.</Help>
+      <Help label="Code overlap">Select codebooks or codes to compare. Overlap shows when at least two different codes occur at the same task time across recordings. Use Clip choices to select the primary mark or an alternative. These filters only change this chart.</Help>
       <AddFigure origins={()=>markOrigins(study,parts)} title="Timeline" disabled={!parts.length} note={[o.participantId,conditionTask(o,study),repeatLabel(repeats,o.id),'By '+mode,filter+' ranges'].join(' · ')}/>
     </div></div>
     <div className="track-body overlap-chart">
@@ -100,7 +100,7 @@ export function OverlapAnalysis({by,eligible,study,tasks,book,stream,open}:Props
         const code=r.codes[0],members=new Set(r.marks.map(m=>m.assignmentId));
         return <div key={r.key} data-html2canvas-ignore={hidden.includes(r.key)?true:undefined} className="track-line">
           <label className="track-name"><input type="checkbox" checked={!hidden.includes(r.key)} onChange={e=>hide(e.target.checked?hidden.filter(k=>k!==r.key):[...hidden,r.key])}/>
-            <span>{r.label}{mode==='code'&&<small>{localStream(code)}</small>}</span></label>
+            <span>{r.label}</span></label>
           <div className="track-strip" style={{height:r.height*18+8}}>
             {parts.filter(m=>members.has(m.assignmentId)).map(({assignmentId,lane,part,code})=>{
               const title=code.label+' · '+timeLabel(part.start)+(part.end===undefined?'':'–'+timeLabel(part.end));

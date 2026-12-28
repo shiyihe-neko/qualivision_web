@@ -3,7 +3,7 @@ import {conditionTask} from './taskContext';
 import React,{useMemo,useState} from 'react';
 import {ArrowRight,ArrowRightLeft,Check,X} from 'lucide-react';
 import {mergeCodes,mergePreview,selectMatchingClips} from './mergeCodes';
-import {bookOf,localStream} from './codeGroups';
+import {bookOf} from './codeGroups';
 import {combineCodes,entries,relations} from './clipRelations';
 import {clipRange} from './clipEditing';
 import {codedIds,recordingNames} from './recordingEvidence';
@@ -25,17 +25,15 @@ export function CombineCodes({study,code,close,save}:{study:Study;code:Code;clos
   const plan=useMemo(()=>merge&&from&&to?mergePreview(study,from,to):undefined,[study,merge,from,to]);
   useDraftWarning(!!name.trim()||!!other);
   const options=combinable(study,code);
-  const {clips,kept}=useMemo(()=>{
+  const clips=useMemo(()=>{
     const groups=relations(study,true);
     const tasks=new Map(study.observations.map(o=>[o.id,o]));
     const sessions=new Map(study.sessions.map(s=>[s.id,s.recordings]));
-    const skipped=new Set<string>();
-    const clips=entries(study).flatMap(({tag,clip,code:c})=>{
+    return entries(study).flatMap(({tag,clip,code:c})=>{
       if(!other||![code.id,other].includes(c.id)||tag.alternative)return [];
       const task=tasks.get(clip.observationId);
       if(!task)return [];
       const rel=tag.relation;
-      if(rel?.kind==='keep'){skipped.add(rel.id);return []}
       const group=rel&&groups.get(rel.id);
       const rs=sessions.get(task.sessionId)??[];
       const source=recordingNames(rs,codedIds(rs,clip))||'Recording unspecified';
@@ -43,7 +41,6 @@ export function CombineCodes({study,code,close,save}:{study:Study;code:Code;clos
       return [{id:tag.id,clipId:clip.id,group:rel?.id,rank:rel?.rank,kind:c.kind,context,caption:c.label+' · '+clipRange(clip)+' · '+source,
         primary:group?.[0].code.label??c.label}];
     });
-    return {clips,kept:skipped.size};
   },[study,code,other]);
   const chosen=new Set(targets);
   const selected=clips.filter(c=>chosen.has(c.id));
@@ -75,7 +72,7 @@ export function CombineCodes({study,code,close,save}:{study:Study;code:Code;clos
     <label className="qv-field">{merge?'Merge “'+code.label+'” with':'Combine “'+code.label+'” with'}
       <select required value={other} onChange={e=>{choose(e.target.value);pick([]);mark(false);swap(false);warn('');search('');go(0);setKind('interval')}}>
         <option value="">Choose a code</option>
-        {options.map(c=><option key={c.id} value={c.id}>{localStream(c)} · {c.label}</option>)}
+        {options.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}
       </select>
     </label>
     {merge?plan&&from&&to&&<>
@@ -127,7 +124,6 @@ export function CombineCodes({study,code,close,save}:{study:Study;code:Code;clos
         <Pager page={page} total={rows.length} change={go} size={6}/>
 
       </>}
-      {kept>0&&<small>{count(kept,'group')} marked Keep all will stay unchanged. To switch one, open it in Workspace.</small>}
     </div>}
     </>}
     {error&&<small role="alert">{error}</small>}

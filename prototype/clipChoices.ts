@@ -1,5 +1,5 @@
 import type {Study,Assignment,VersionMark,StreamPair,Code} from './model';
-import {colorChoices,streamKey,bookOf,localStream} from './codeGroups';
+import {colorChoices,streamKey,bookOf} from './codeGroups';
 import {uid} from './model';
 import {reviseStreams,streamStatus} from './streamReviews';
 
@@ -32,8 +32,8 @@ export function chooseForClip(s:Study,id:string,codeId?:string):Study{
 export function addClipCode(s:Study,source:Code,name:string){
   const label=name.trim();
   if(!label||s.codes.some(c=>streamKey(c)===streamKey(source)&&c.label.toLowerCase()===label.toLowerCase()))
-    throw Error('Enter a unique name for this stream.');
-  const code:Code={id:uid('code'),book:bookOf(source),stream:localStream(source),label,definition:'',color:'#7659cd',kind:source.kind,version:1,archived:false};
+    throw Error('Enter a unique name for this codebook.');
+  const code:Code={id:uid('code'),book:bookOf(source),label,definition:'',color:'#7659cd',kind:source.kind,version:1,archived:false};
   code.color=colorChoices(s.codes,code)[0]??code.color;
   const study=reviseStreams(s,{...s,codes:[...s.codes,code],revisions:[...s.revisions,{id:uid('revision'),codeId:code.id,at:new Date().toISOString(),reason:'Added while reviewing a clip',before:null,after:code}]});
   return {study,code};

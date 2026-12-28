@@ -1,7 +1,7 @@
 import React,{useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {CircleHelp} from 'lucide-react';
-import './help.css';
+import {placeHint} from './iconHints';
 
 export default function Help({label,children}:{label:string;children:React.ReactNode}){
   const id=useId(),anchor=useRef<HTMLSpanElement>(null),tip=useRef<HTMLDivElement>(null);
@@ -12,11 +12,7 @@ export default function Help({label,children}:{label:string;children:React.React
     if(!open)return;
     const place=()=>{
       if(!anchor.current||!tip.current)return;
-      const rect=anchor.current.getBoundingClientRect(),box=tip.current;
-      const left=Math.max(10,Math.min(innerWidth-box.offsetWidth-10,rect.left+rect.width/2-box.offsetWidth/2));
-      const top=rect.bottom+8+box.offsetHeight<innerHeight-10?rect.bottom+8:rect.top-8-box.offsetHeight;
-      box.style.left=left+'px';
-      box.style.top=Math.max(10,top)+'px';
+      placeHint(anchor.current,tip.current);
     };
     const outside=(e:Event)=>{if(!anchor.current?.contains(e.target as Node))close()};
     const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}};

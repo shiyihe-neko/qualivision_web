@@ -1,30 +1,32 @@
+import {ClipCodeActions,ClipCodeForm,type CodePanel} from './ClipCodeActions';
 import {ClipLink} from './ClipLink';
-import {codedIds,recordingNames,shortRecording} from './recordingEvidence';
-import {ClipRelations} from './RelationEditor';
+import {codedIds,recordingNames} from './recordingEvidence';
+import {ClipRelations,type RelationPanel} from './RelationEditor';
 import {retime,nearby,groupClips} from './clipRelations';
-import {bookOf,localStream} from './codeGroups';
-import {canRecode} from './codeGroups';
+import {bookOf,groupLabel,canRecode} from './codeGroups';
 import React,{useState} from 'react';
-import {Check,Trash2,X,Pencil,Plus,Star} from 'lucide-react';
+import {Check,Trash2,X,Pencil,Star} from 'lucide-react';
 import type {Study,Recording} from './model';
-import {displayClipRange,codePath,removeMark,sourceKey} from './clipEditing';
+import {clipRange,compactClipRange,displayClipRange,codePath,removeMark,sourceKey} from './clipEditing';
 import {useDraftWarning} from './libraryStorage';
 import {confirmAction} from './dialogs';
 
-type Props={compact?:boolean;onEditing:(value:boolean)=>void;visible:Set<string>;select:(id:string)=>void;study:Study;assignmentId:string;time:number;limit:number;recordings:Recording[];
+type Props={onEditing:(value:boolean)=>void;visible:Set<string>;select:(id:string)=>void;study:Study;assignmentId:string;time:number;limit:number;recordings:Recording[];
   commit:(next:Study)=>void;close:()=>void};
 
-export function ClipEditor({compact,onEditing,visible,select,study,assignmentId,time,limit,recordings,commit,close}:Props){
+export function ClipEditor({onEditing,visible,select,study,assignmentId,time,limit,recordings,commit,close}:Props){
   const tag=study.assignments.find(a=>a.id===assignmentId)!;
   const clip=study.evidence.find(e=>e.id===tag.evidenceId)!;
   const code=study.codes.find(c=>c.id===tag.codeId)!;
-  const [details,showDetails]=useState(false);
-  const [panel,setPanel]=useState<'edit'|'add'|''>('');
+  const [panel,setPanel]=useState<RelationPanel|CodePanel|'edit'>('');
   React.useLayoutEffect(()=>{onEditing(!!panel);return ()=>onEditing(false)},[panel,onEditing]);
   const list=React.useMemo(()=>nearby(study,tag).filter(m=>!m.code.archived&&(m.tag.relation||visible.has(m.tag.id))),[study,tag,visible]);
+  const members=tag.relation?list.filter(m=>m.tag.relation?.id===tag.relation!.id):[];
   const main=tag.relation?.kind==='choice'&&list[0].tag.id===tag.id;
-  const makePrimary=()=>commit(groupClips(study,list.filter(m=>m.tag.relation?.id===tag.relation!.id).map(m=>m.tag.id),'choice',tag.id));
+  const canPromote=!panel&&tag.relation?.kind==='choice'&&!main;
+  const makePrimary=()=>commit(groupClips(study,members.map(m=>m.tag.id),'choice',tag.id));
   const point=clip.end===undefined;
+  const coding={study,tag,code,limit,commit};
   const display=(n:number)=>String(+n.toFixed(3));
   const [start,setStart]=useState(display(clip.start)),[end,setEnd]=useState(clip.end===undefined?'':display(clip.end));
   const [choice,setChoice]=useState(code.id);
@@ -36,7 +38,9 @@ export function ClipEditor({compact,onEditing,visible,select,study,assignmentId,
   const tags=study.assignments.filter(a=>a.evidenceId===clip.id);
   const others=tags.filter(a=>a.id!==assignmentId);
   const path=(id:string)=>{const c=study.codes.find(c=>c.id===id)!;return codePath(study,c)};
-  const sources=recordingNames(recordings,codedIds(recordings,clip));
+  const sourceIds=codedIds(recordings,clip);
+  const sources=recordingNames(recordings,sourceIds);
+  const timeHint=[clipRange(clip),sources||sourceKey(recordings,clip)].join(' · ');
   const save=()=>{
     try{
       if(!start||(!point&&!end))throw Error('Enter the time in seconds.');
@@ -55,26 +59,28 @@ export function ClipEditor({compact,onEditing,visible,select,study,assignmentId,
   const removeTitle=others.length?'Remove this code':'Delete clip';
   return <section className="mark-editor" aria-label="Edit timeline mark" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();if(panel)cancel();else close()}}}>
     <div className="mark-caption">
-      <i style={{background:code.color}}/><strong title={codePath(study,code)}>{code.label}</strong>
-      {tag.relation?.kind==='choice'&&<b className="clip-role">{main&&<Star size={11} fill="currentColor"/>}{main?'Primary':'Alternative'}</b>}
-      <span>{localStream(code)}</span><span>{displayClipRange(clip)}</span>
-      <span className="clip-sources" title={sources}>{compact?sourceKey(recordings,clip):sources?'Coded on '+codedIds(recordings,clip).map(id=>shortRecording(recordings,id)).join(' + '):'Recording unspecified'}</span>
-      <div className="clip-tools">
+      <div className="mark-details">
+        <i style={{background:code.color}}/><strong title={codePath(study,code)}>{code.label}</strong>
+        {tag.relation?.kind==='choice'&&<b className="clip-role">{main&&<Star size={11} fill="currentColor"/>}{main?'Primary':'Alternative'}</b>}
+        {groupLabel(code)&&<span className="clip-group-label">{groupLabel(code)}</span>}
+        <span title={timeHint} aria-label={timeHint}>{compactClipRange(clip,list.map(m=>m.clip))}</span>
+        {recordings.length>1&&sourceIds.length>0&&<span className="clip-sources" title={sources}>{sourceKey(recordings,clip)}</span>}
+      </div>
+      <div className={canPromote?'clip-tools has-promotion':'clip-tools'} role="group" aria-label="Clip actions">
         {!panel&&<>
-          {tag.relation?.kind==='choice'&&!main&&<button className="qv-text-button" aria-label={'Make '+code.label+' primary'} onClick={makePrimary}><Star size={13}/>Make primary</button>}
-          <ClipLink key={clip.id} project={study.id} id={clip.id}/>
-          <button className="qv-text-button" title="Edit code or timing" onClick={()=>setPanel('edit')}><Pencil size={14}/>Edit</button>
-          {tag.relation?.kind!=='keep'&&<button className="qv-text-button" onClick={()=>setPanel('add')}><Plus size={14}/>Add alternative</button>}
-          {compact&&(tag.relation||list.length>1)&&<button className="qv-text-button" aria-expanded={details} onClick={()=>showDetails(!details)}>{tag.relation?'Group':'Overlaps'} ({list.length-1})</button>}
-          <button className="qv-text-button remove-mark" title={removeTitle} aria-label={removeTitle} onClick={remove}><Trash2 size={14}/>{removeTitle}</button>
+          {canPromote&&<button className="qv-text-button" title={'Use '+code.label+' by default in Analysis.'} aria-label={'Make '+code.label+' primary'} onClick={makePrimary}><Star size={14}/>Make primary</button>}
+          <button className="qv-icon-button" aria-label="Edit code or timing" title="Edit code or timing" onClick={()=>setPanel('edit')}><Pencil size={15}/></button>
+          <ClipLink key={clip.id} project={study.id} id={clip.id} compact/>
+          <button className="qv-icon-button remove-mark" title={removeTitle} aria-label={removeTitle} onClick={remove}><Trash2 size={15}/></button>
         </>}
-        <button className="qv-icon-button" aria-label="Close clip editor" title="Close clip editor" onClick={close}><X size={16}/></button>
+        <button className="qv-icon-button clip-close" aria-label="Close clip editor" title="Close clip editor" onClick={close}><X size={16}/></button>
       </div>
     </div>
-    {panel!=='edit'?(!compact||details||panel==='add')&&<ClipRelations key={panel} {...{study,tag,commit,recordings,limit,select,list,visible}} adding={panel==='add'} close={cancel}/>:<form className="clip-edit-form" onSubmit={e=>{e.preventDefault();save()}}>
+    {!panel&&<ClipCodeActions {...coding} clip={clip} open={setPanel}/>}
+    {panel==='alternative'||panel==='replace'||panel==='additional'?<ClipCodeForm {...coding} panel={panel} close={cancel}/>:panel!=='edit'?(!!tag.relation||list.length>1||!!panel)&&<ClipRelations key={panel} {...{study,tag,commit,recordings,select,list,visible,panel}} open={setPanel} close={cancel}/> :<form className="clip-edit-form" onSubmit={e=>{e.preventDefault();save()}}>
     <div className="mark-fields">
-      <label>Recode clip<select aria-label="Change clip code" value={choice} onChange={e=>{setChoice(e.target.value);setError('')}}>
-        {study.codes.filter(c=>!c.textOnly&&(!c.synthesizedFrom||c.id===code.id)&&!c.archived&&bookOf(code)===bookOf(c)&&canRecode(study,assignmentId,code,c)&&c.kind===code.kind&&!others.some(a=>a.codeId===c.id)).map(c=><option key={c.id} value={c.id}>{codePath(study,c)}</option>)}
+      <label>Replace code<select aria-label="Replace code" value={choice} onChange={e=>{setChoice(e.target.value);setError('')}}>
+        {study.codes.filter(c=>!c.deletedAt&&!c.textOnly&&(!c.synthesizedFrom||c.id===code.id)&&!c.archived&&bookOf(code)===bookOf(c)&&canRecode(study,assignmentId,code,c)&&c.kind===code.kind&&!others.some(a=>a.codeId===c.id)).map(c=><option key={c.id} value={c.id}>{codePath(study,c)}</option>)}
       </select></label>
       <label>{point?'Time (s)':'Start (s)'}<input aria-label={point?'Point time':'Clip start'} type="number" step="0.001" value={start} onChange={e=>{setStart(e.target.value);setError('')}}/></label>
       {!point&&<label>End (s)<input aria-label="Clip end" type="number" step="0.001" value={end} onChange={e=>{setEnd(e.target.value);setError('')}}/></label>}

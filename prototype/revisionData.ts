@@ -1,5 +1,5 @@
 import type {Code,Revision,Study} from './model';
-import {bookOf,localStream,codeSourceLabel} from './codeGroups';
+import {bookOf,codeSourceLabel} from './codeGroups';
 
 export type Version={code:Code;revision?:Revision};
 export function versionsOf(study:Study,code:Code){
@@ -15,7 +15,7 @@ export function versionsOf(study:Study,code:Code){
 export function fieldsOf(code:Code){
   return {
     Name:code.label,Definition:code.definition||'',Color:code.color?.toUpperCase()||'',
-    Codebook:bookOf(code),Stream:localStream(code),Parent:code.parentId||'',
+    Codebook:bookOf(code),Parent:code.parentId||'',
     Sources:codeSourceLabel(code),
     Type:code.kind==='point'?'Point event':'Duration',Status:code.deletedAt?'Deleted':code.archived?'Archived':'Active'
   };
@@ -34,7 +34,7 @@ export function changeTitle(v:Version){
   if(before.archived!==after.archived)return after.archived?'Archived':'Restored';
   const fields=versionDiff(before,after).map(c=>c.field);
   if(fields.length===1)return ({Name:'Renamed',Definition:'Redefined',Color:'Recolored',Parent:'Parent changed',
-    Codebook:'Book changed',Stream:'Stream changed',Sources:'Sources changed',Type:'Type changed',Status:'Status changed'})[fields[0]];
+    Codebook:'Book changed',Sources:'Sources changed',Type:'Type changed',Status:'Status changed'})[fields[0]];
   return fields.length===2?fields.join(' + '):fields.length?fields.length+' fields changed':'Decision recorded';
 }
 

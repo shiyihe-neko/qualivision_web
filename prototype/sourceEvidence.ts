@@ -1,5 +1,5 @@
 import {type Study,type Material,type MaterialAnnotation,type Observation,type Evidence,type Code,type Row,toCsv,uid} from './model';
-import {bookOf,localStream} from './codeGroups';
+import {bookOf} from './codeGroups';
 import {appliesTo,isInterview,materialScope,scopeCaption} from './scopes';
 import {clipRange,timeLabel} from './clipEditing';
 import {saveCodingNote} from './codingNotes';
@@ -206,7 +206,7 @@ export function evidenceCSV(rows:RecordItem[],all:RecordItem[],scope?:string,rol
     const children=r.clip?quotes.filter(q=>q.links!.includes(r.id)):[];
     const joined=(fn:(p:RecordItem)=>string|undefined)=>parents.map(fn).join(' | ');
     const fields:Row={...(groups?{comparison_group:groups.get(r.id)?.join(' | ')??''}:{}),...(scope?{analysis_scope:scope,clip_choice:roles?.get(r.id)??""}:{}),source:r.source,participant:r.participant,scope:r.scope,condition:r.task?.condition??r.material?.scopeCondition??'',task:r.task?.task??'',task_id:r.task?.id??'',
-      codebook:r.code?bookOf(r.code):'',stream:r.code?localStream(r.code):'',code:r.code?.label??'',code_id:r.code?.id??'',code_version:r.version??null,
+      codebook:r.code?bookOf(r.code):'',code:r.code?.label??'',code_id:r.code?.id??'',code_version:r.version??null,
       record_id:r.id,session_id:r.sessionId??'',recording_ids:r.recordingIds.join(' | '),material_id:r.material?.id??'',cue_id:r.annotation?.cueId??'',quote_from:r.annotation?.from??null,quote_to:r.annotation?.to??null,transcript_origin:r.material?.transcriptOrigin??'',clip_id:r.clip?.id??'',filename:r.file,recording:r.recording,position:r.range,quote:r.quote,note:r.memo,
       whole_task_ids:r.linkedTasks?.map(t=>t.id).join(' | ')??'',whole_tasks:r.linkedTasks?.map(t=>t.task).join(' | ')??'',
       linked_clip_id:joined(p=>p.clip?.id),linked_mark_id:joined(p=>p.id),linked_task:joined(p=>p.task?.task),linked_position:joined(p=>p.range),linked_recording:joined(p=>p.recording),linked_recording_ids:joined(p=>p.recordingIds.join(' + ')),

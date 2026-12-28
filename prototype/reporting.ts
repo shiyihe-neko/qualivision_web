@@ -1,6 +1,6 @@
 import {conditionTask} from './taskContext';
 import {uid,type Study,type Code,type Evidence,type ReviewMark,type EvidenceOrigins,type AnalysisResult,type ReportDraft,type ReportRef,type Row} from './model';
-import {bookOf,localStream} from './codeGroups';
+import {bookOf} from './codeGroups';
 import type {RecordItem} from './sourceEvidence';
 
 export const draftFor=(study:Study):ReportDraft=>study.report??{title:study.title,question:'',findings:[]};
@@ -22,7 +22,7 @@ export function unused(study:Study){
   return (study.analysisResults??[]).filter(a=>!used.has(a.id));
 }
 export function evidenceResult(r:RecordItem,role?:string):AnalysisResult{
-  return {id:uid('source'),created:new Date().toISOString(),title:r.code?.label||r.source+' note',scope:[r.code&&bookOf(r.code),r.code&&localStream(r.code),role].filter(Boolean).join(' · '),
+  return {id:uid('source'),created:new Date().toISOString(),title:r.code?.label||r.source+' note',scope:[r.code&&bookOf(r.code),role].filter(Boolean).join(' · '),
     origins:{participants:[r.participant],tasks:r.task?[r.task.task]:[],clips:r.clip?[r.clip.id]:[],marks:r.clip&&r.task?[snapshot(r.clip,r.task,r.code,r.recordingIds)]:undefined},
     definition:r.code?.definition,note:'',rows:[],restricted:true,
     evidence:{source:r.source,recordId:r.id,participant:r.participant,task:r.task?[conditionTask(r.task),'Trial '+r.task.trial].filter(Boolean).join(' · '):r.scope,
@@ -51,7 +51,7 @@ export function measureOrigins(rows:Row[],video:Study,keys:string[]):EvidenceOri
 function snapshot(clip:Evidence,run:Study['observations'][number],code?:Code,ids?:string[],pair?:string):ReviewMark{
   return {clipId:clip.id,trial:run.trial,run:run.id,participant:run.participantId,task:run.task,start:clip.start,end:clip.end,
     recordings:ids??clip.recordingIds??clip.mediaTimes?.map(m=>m.recordingId)??[],code:code?.label??'',
-    stream:code?[bookOf(code),localStream(code)].join(' / '):'',definition:code?.definition??'',pair};
+    stream:code?bookOf(code):'',definition:code?.definition??'',pair};
 }
 export function markOrigins(study:Study,marks:{clip:Pick<Evidence,'id'|'observationId'>&Partial<Evidence>;code?:Code;pair?:string}[]):EvidenceOrigins{
   const runs=new Set(marks.map(m=>m.clip.observationId));

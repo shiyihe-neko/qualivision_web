@@ -58,7 +58,6 @@ body:has(.wp-layout.range-focus){overflow:hidden}
 /* Keep codes reachable even if many overlapping intervals fill the track. */
 .studio .wp-layout.range-focus .tl-stream .track-group{display:flex;flex-direction:column;gap:6px}
 .studio .wp-layout.range-focus .tl-stream .tl-actions{order:-1;margin:0}
-.studio .wp-layout.range-focus .tl-stream .tl-actions>div:first-child{display:none}
 .studio .wp-layout.range-focus .tl-stream .tl-codes{grid-column:2}
 .studio .wp-layout.range-focus .tl-brush .tl-selection{padding-bottom:3px}
 .studio .wp-layout.range-focus .range-title>.qv-button:hover{background:#004c9d}
@@ -76,8 +75,8 @@ body:has(.wp-layout.range-focus){overflow:hidden}
 .studio .wp-layout.range-focus .tl-clip-editor{flex:none;position:sticky;bottom:0;z-index:8;background:#fff}
 .studio .wp-layout.range-focus .tl-clip-editor .mark-editor{background:#fafafc;border-color:var(--separator);padding:6px 15px}
 .studio .wp-layout.range-focus .mark-caption{gap:4px 9px}
-.studio .wp-layout.range-focus .mark-caption>strong{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.studio .wp-layout.range-focus .mark-caption>span:first-of-type{display:none}
+.studio .wp-layout.range-focus .mark-details>strong{max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.studio .wp-layout.range-focus .mark-details>.clip-group-label{display:none}
 .studio .wp-layout.range-focus .mark-caption .clip-sources{max-width:135px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .studio .wp-layout.range-focus .clip-tools{gap:3px}
 .studio .wp-layout.range-focus .tl-clip-editor .clip-relations{max-height:24dvh;overflow:auto}

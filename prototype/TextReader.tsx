@@ -1,6 +1,7 @@
 import {conditionTask} from './taskContext';
 import {codedIds,recordingNames,shortRecording,compactFileName,textFileLabel} from './recordingEvidence';
 import React,{useState,useRef,useEffect,useMemo} from 'react';
+import {createPortal} from 'react-dom';
 import {ClockPlus,Tag,PinOff,Trash2,X,Check,Link2} from 'lucide-react';
 import {type Evidence,type Material,type MaterialAnnotation as Annotation,type Study,type Observation,clock,uid} from './model';
 import {isTaskScript,setPassageTime,readerPassages,editPassage,patchMaterial,followsTaskClock,type Passage as Line} from './materialContent';
@@ -17,8 +18,8 @@ import {confirmAction} from './dialogs';
 
 export type ReadingPosition={top:number;follow:boolean;current?:string};
 export type ExcerptDraft={annotation:Annotation;create?:NewClip};
-type Props={positions?:Map<string,ReadingPosition>;namedTab?:boolean;readTime?:()=>number;outcomeName?:string;pinned?:{unpin:()=>void;height?:number;handle:React.ReactNode};targets?:string[];playClip?:(clip:Evidence,preferred?:string)=>void;target?:{id:string};dismiss?:()=>void;commit?:(s:Study)=>void;drafts?:Map<string,ExcerptDraft>;study:Study;setStudy:React.Dispatch<React.SetStateAction<Study>>;material:Material;observation?:Observation;time:number;seek:(t:number,recordingIds?:string[])=>void;stop:()=>void;notify:(msg:string)=>void;focus?:{id:string}};
-export default function TextReader({positions,namedTab,readTime,outcomeName,pinned,targets,playClip,target,dismiss,commit,drafts,study,setStudy,material:m,observation:o,time,seek,stop,notify,focus}:Props){
+type Props={positions?:Map<string,ReadingPosition>;hideFileName?:boolean;followHost?:HTMLDivElement|null;readTime?:()=>number;outcomeName?:string;pinned?:{unpin:()=>void;height?:number;handle:React.ReactNode};targets?:string[];playClip?:(clip:Evidence,preferred?:string)=>void;target?:{id:string};dismiss?:()=>void;commit?:(s:Study)=>void;drafts?:Map<string,ExcerptDraft>;study:Study;setStudy:React.Dispatch<React.SetStateAction<Study>>;material:Material;observation?:Observation;time:number;seek:(t:number,recordingIds?:string[])=>void;stop:()=>void;notify:(msg:string)=>void;focus?:{id:string}};
+export default function TextReader({positions,hideFileName,followHost,readTime,outcomeName,pinned,targets,playClip,target,dismiss,commit,drafts,study,setStudy,material:m,observation:o,time,seek,stop,notify,focus}:Props){
   const [follow,setFollow]=useState(()=>positions?.get(m.id)?.follow??true),[draft,setDraft]=useState<Annotation|undefined>(()=>drafts?.get(m.id)?.annotation),[dirty,mark]=useState(!!drafts?.has(m.id));
   const [create,setNew]=useState<NewClip|undefined>(()=>drafts?.get(m.id)?.create);
   const setCreate=(v?:NewClip)=>{setNew(v);mark(true)};
@@ -178,10 +179,16 @@ export default function TextReader({positions,namedTab,readTime,outcomeName,pinn
     selectionField.current=field;
     select({...line,text:value},from,to);
   }
+  const followControl=aligned&&<label className="sp-follow" title="Scroll to the current passage during playback">
+    <input type="checkbox" aria-label="Follow video" checked={follow} onChange={e=>setFollow(e.target.checked)}/>
+    <span>Follow<span> video</span></span>
+  </label>;
   const documentBody=<>
-    {(!namedTab||aligned||textSource(m)==='Interview'||pinned)&&<div className="se-caption"><span title={m.path}>{compactFileName(outcomeName||textFileLabel(m))}</span>
+    {followHost&&followControl&&createPortal(followControl,followHost)}
+    {(!hideFileName||(aligned&&!followHost)||textSource(m)==='Interview'||pinned)&&<div className="se-caption">
+      {(!hideFileName||pinned)&&<span title={m.path||m.label}>{hideFileName?'Transcript':compactFileName(outcomeName||textFileLabel(m))}</span>}
       {textSource(m)==='Interview'&&<small>{materialScope(m)==='participant'?'All tasks':scopeCaption(m)}</small>}
-      {aligned&&<label title="Scroll to the current passage during playback"><input type="checkbox" checked={follow} onChange={e=>setFollow(e.target.checked)}/> Follow video</label>}
+      {!followHost&&followControl}
       {pinned&&<button className="qv-icon-button" title="Return to the source panel" aria-label={'Unpin '+m.label} onClick={pinned.unpin}><PinOff size={15}/></button>}
     </div>}
     {chosen&&clip&&<div className="se-target">
@@ -256,7 +263,7 @@ export default function TextReader({positions,namedTab,readTime,outcomeName,pinn
         </div>
         <div className="se-palette">{code&&!choices.includes(code)&&<button className="se-chip" aria-pressed="true" onClick={()=>patch({codeId:undefined})}><i style={{background:code.color}}/>{code.label} · {bookOf(code)}<Check size={12}/></button>}{choices.map(c=><button key={c.id} className="se-chip" title={c.definition||codeLabel(c,choices)} aria-pressed={code?.id===c.id} onClick={()=>patch({codeId:code?.id===c.id?undefined:c.id})}>
           <i style={{background:c.color}}/>{codeLabel(c,choices)}{code?.id===c.id&&<Check size={12}/>}</button>)}
-          {!choices.length&&<small>Add a code or save a note on its own.</small>}</div>
+          {!choices.length&&<small>Create a code or save a note.</small>}</div>
         {o&&textSource(m)==='Interview'?<InterviewLinks key={draft.id} {...{study,m,draft,patch}} current={o} preview={playClip}/>:code&&o&&<ExcerptClips {...{draft,code,patch,create,setCreate,propose,seek}} options={matches} target={target?.id} timed={aligned}
           recordings={recordings} preview={playClip?e=>playClip(e,m.recordingId??m.scopeRecordingId):undefined}/>}
         {draft.id&&linkIds(notes.find(a=>a.id===draft.id)??draft).length>0&&notes.find(a=>a.id===draft.id)?.codeId!==draft.codeId&&<small>Changing this code will remove its previous clip links.</small>}

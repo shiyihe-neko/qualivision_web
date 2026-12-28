@@ -31,7 +31,7 @@ function save(p:Props,title:string,rows:Row[]){
       const selected_participants=[...new Set(p.rows.map(row=>row.participant))].join(', ');
       const selected_tasks=[...new Set(p.rows.map(row=>row.task))].join(', ');
       const csv=toCsv(rows.map(r=>({scope:p.preview?'Preview':'Complete only',compare_by:p.dimension,...r,
-        selected_participants,selected_tasks,...p.scope?{codebook:p.scope.book,stream:p.scope.name}:{}})));
+        selected_participants,selected_tasks,...p.scope?{codebook:p.scope.book}:{}})));
       download(title+(p.preview?'-preview':'')+'.csv',csv,'text/csv');
     }}><Download size={15}/></button>;
 }
@@ -61,8 +61,8 @@ export function Patterns(p:Props){
   const [focus,setFocus]=useState<{study:Study;config:Settings;by:string;mode:string;detail:Drill}>();
   const props={...p,groups,codes,show:(detail:Drill)=>setFocus({study,config:p.config,by,mode,detail})};
   if(p.mode==='Share'&&!p.scope)return <div className="qa-empty">Add a video code in Codebook to see shares.</div>;
-  if(p.scope&&(!codes.length||!groups.length))return <div className="qa-empty">No recording marks in {p.scope.book} / {p.scope.name} for this selection. Choose another stream or adjust the filters.</div>;
-  if(!codes.length||!groups.length)return <div className="qa-empty">No matching marks. Try another task, stream or coding scope.</div>;
+  if(p.scope&&(!codes.length||!groups.length))return <div className="qa-empty">No recording marks in {p.scope.book} for this selection. Choose another codebook or adjust the filters.</div>;
+  if(!codes.length||!groups.length)return <div className="qa-empty">No matching marks. Try another task, codebook or coding scope.</div>;
   return <section className="qa-panel qx">
     {mode==='Transitions'?<TransitionView {...props}/>:mode==='Share'?<Shares {...props}/>:<Frequency {...props}/>}
     {focus&&focus.study===study&&focus.config===p.config&&focus.by===by&&focus.mode===mode&&
@@ -91,7 +91,7 @@ function Frequency(p:View){
   const stats=describe(codeSeries(entries(p.study)).flatMap(x=>x.durations));
   const count=rows.reduce((n,r)=>n+r.cells.reduce((m,x)=>m+x.ms.length,0),0);
   const csv=rows.flatMap(({g,cells})=>cells.map(x=>({group:g.label,participants:g.people,tasks:g.rows.length,minutes:g.minutes,
-    stream:streamKey(x.code),code:x.code.label,marks:x.ms.length,measure:box?'Interval length (s)':d?'Duration (s)':'Count',unit:box?'Seconds':units[c.unit],value:box?x.q?.median??null:x.v,...x.q})));
+    codebook:streamKey(x.code),code:x.code.label,marks:x.ms.length,measure:box?'Interval length (s)':d?'Duration (s)':'Count',unit:box?'Seconds':units[c.unit],value:box?x.q?.median??null:x.v,...x.q})));
   function inspect(g:Section,x:typeof rows[number]['cells'][number]){
     show({title:g.label+' · '+x.code.label,items:x.ms.filter(m=>!d||m.clip.end!==undefined).map(m=>[m])});
   }
@@ -153,7 +153,7 @@ function Shares(p:View){
   const roots=groups.map(g=>hierarchy(study,g.marks,scope,flat?'code':'codebook',d));
   const {visible,crumbs}=focusBranches(roots,flat?[]:c.branch);
   const ids=crumbs.map(n=>n.id),trail=crumbs.map(n=>n.name).join(' › ');
-  const context=[scope.book,scope.name,trail].filter(Boolean).join(' › ');
+  const context=[scope.book,trail].filter(Boolean).join(' › ');
   const full=(path:string)=>context+' › '+path;
   const rings=groups.map((g,i)=>{
     const root=visible[i];
@@ -180,7 +180,7 @@ function Shares(p:View){
       fill={light||a.n.kind==='direct'?'#122931':'white'}>{lines.map((line,i)=><tspan key={i} x="0" dy={i?11:lines.length>1?-5.5:0}>{line}</tspan>)}</text>;
   };
   const csv=rings.flatMap(({g,arcs,root,total})=>arcs.map(({n,depth,path})=>({group:g.label,participants:g.people,tasks:g.rows.length,
-    chart:style,codebook:scope.book,stream:scope.name,breakdown:flat?'Direct codes':sun?'Hierarchy':'This level',branch:trail||scope.name,path:full(path),level:ids.length+depth+1,
+    chart:style,codebook:scope.book,breakdown:flat?'Direct codes':sun?'Hierarchy':'This level',branch:trail||scope.name,path:full(path),level:ids.length+depth+1,
     scope_of_value:n.children.size?'Includes descendants':'Direct',unit:d?'Seconds':'Marks',value:n.value,group_total:total,
     branch_total:root!.value,share_percent:n.value*100/root!.value})));
   const inspect=(g:Section,n:Tree,path:string)=>show({title:g.label+' · '+path,items:n.marks.map(m=>[m])});
@@ -202,7 +202,7 @@ function Shares(p:View){
       {!p.report&&<span data-html2canvas-ignore>{flat?'Select a code to see evidence.':sun?'Select a parent to zoom in or a leaf to see evidence.':'Select a parent to see the next level.'}</span>}
     </nav>
     <p>{flat?'Each code shows its own marks. ':'Parent totals include subcodes. '}
-      {ids.length?'Percentages use this branch':'Percentages use this stream'}{by==='overall'?'. ':' within each group. '}
+      {ids.length?'Percentages use this branch':'Percentages use this codebook'}{by==='overall'?'. ':' within each group. '}
       {d&&'Overlapping intervals count separately.'}</p>
     {stack&&<div className="qa-key qx-legend">{codes.map(code=><Key key={code.id} code={code} all={codes}/>)}</div>}
     <div className={stack?'qx-stacks':'qx-rings'+(rings.length===1?' solo':'')}>{rings.map(({g,root,arcs,total},i)=><div key={i} className="qx-card">
@@ -306,16 +306,16 @@ function TransitionView(p:View){
   }
   const csv=displayed.flatMap(({g,t})=>codes.flatMap(a=>codes.map(b=>{
     const x=cell(t,a.id,b.id);
-    return {group:g.label,participants:g.people,tasks:g.rows.length,stream,from:a.label,to:b.label,count:x.count,outgoing:x.out,probability:x.probability,excluded_pairs:t.skipped,
+    return {group:g.label,participants:g.people,tasks:g.rows.length,codebook:stream,from:a.label,to:b.label,count:x.count,outgoing:x.out,probability:x.probability,excluded_pairs:t.skipped,
       ...(diff?{difference:first.g.label+' minus '+second!.g.label,percentage_points:change(a,b)}:{})};
   })));
   return <>
     <div className="qa-line"><strong>{stream} · Transitions</strong><span>{style} · {total} transitions{p.by==='tag'?' across tag groups':''}{skip?' · '+skip+' excluded':''}</span>
       <Switch values={valid.length>=2?['Count','Probability','Flow','Difference']:['Count','Probability','Flow']} value={style} on={v=>update({transition:v})}/>
-      <AddFigure origins={()=>markOrigins(p.study,displayed.flatMap(({t})=>t.edges.flatMap(e=>[...e.from,...e.to].map(m=>({...m,pair:e.from[0].code.label+' → '+e.to[0].code.label})))))} title={'Transitions · '+style} restricted={p.by!=='overall'} rows={csv} disabled={!total} note={'Adjacent starts within each task run and stream. Pairs touching simultaneous starts of different codes are excluded.'}/>
+      <AddFigure origins={()=>markOrigins(p.study,displayed.flatMap(({t})=>t.edges.flatMap(e=>[...e.from,...e.to].map(m=>({...m,pair:e.from[0].code.label+' → '+e.to[0].code.label})))))} title={'Transitions · '+style} restricted={p.by!=='overall'} rows={csv} disabled={!total} note={'Adjacent starts within each task run and codebook. Pairs touching simultaneous starts of different codes are excluded.'}/>
       {save(p,'transitions',csv)}</div>
     <p>{diff?'Row probabilities in the first group minus the second. Teal is higher, orange is lower. Values are percentage points.':flow?'Band width shows transition counts on the same scale across groups.':prob?'Each row divides the pair count by all valid transitions from that code. A dash means no outgoing transitions.':'Rows show the starting code. Columns show which code started next.'} {!p.report&&<span data-html2canvas-ignore>Select a {flow?'band':'cell'} to inspect both clips.</span>}</p>
-    <details className="qx-method"><summary>How transitions are counted</summary><p>Order the selected marks by start time within each task run and stream. Count adjacent starts, including repeated codes. Skip pairs touching simultaneous starts of different codes. Never connect runs or participants. Group probabilities pool outgoing counts across runs.</p></details>
+    <details className="qx-method"><summary>How transitions are counted</summary><p>Order the selected marks by start time within each task run and codebook. Count adjacent starts, including repeated codes. Skip pairs touching simultaneous starts of different codes. Never connect runs or participants. Group probabilities pool outgoing counts across runs.</p></details>
     {diff&&<div className="qa-key qx-delta"><b>{first.g.label} − {second!.g.label}</b>
       {[first,second!].map((v,i)=><select className="qx-control" key={i} aria-label={i?'Subtract group':'First group'} value={v.g.label} onChange={e=>{
         const other=i?first:second!,label=e.target.value;
@@ -324,7 +324,7 @@ function TransitionView(p:View){
       }}>{valid.map(({g})=><option key={g.label}>{g.label}</option>)}</select>)}</div>}
     <div className="qx-panels">{(diff?[first]:all).map(({g,t},i)=><div className="qx-card" key={i}>
       <div className="qx-heading"><b data-review-heading={p.by==='overall'?'Overall':undefined}>{diff?'Difference (pp)':p.by==='overall'?runContext(g.rows).label||g.label:g.label}</b><small>{diff?displayed.map(x=>x.g.label+' · '+x.t.total+' transitions').join(' / '):sample(g)+' · '+t.total+' transitions'}</small></div>
-      {!t.total?<p>No consecutive, unambiguous starts in this stream.</p>:flow?<Flow result={t} peak={Math.max(...valid.map(v=>v.t.total))} codes={codes} inspect={(a,b)=>inspect(a,b,[{g,t}])}/>:<div className="qa-scroll"><table className="qa-heat" style={{minWidth:Math.max(315,codes.length*85+125)}}>
+      {!t.total?<p>No consecutive, unambiguous starts in this codebook.</p>:flow?<Flow result={t} peak={Math.max(...valid.map(v=>v.t.total))} codes={codes} inspect={(a,b)=>inspect(a,b,[{g,t}])}/>:<div className="qa-scroll"><table className="qa-heat" style={{minWidth:Math.max(315,codes.length*85+125)}}>
         <thead><tr><th>From ↓ / To →</th>{codes.map(a=><th key={a.id}>{a.label}</th>)}</tr></thead>
         <tbody>{codes.map(a=><tr key={a.id}><th><Key code={a} all={codes}/></th>{codes.map(b=>{
           const x=cell(t,a.id,b.id),delta=change(a,b);

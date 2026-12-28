@@ -1,5 +1,5 @@
 import {type Code,type Study,uid} from './model';
-import {bookOf,localStream} from './codeGroups';
+import {bookOf} from './codeGroups';
 import {descendantIds} from './analysisData';
 import {reviseStreams} from './streamReviews';
 import {type Entry} from './clipRelations';
@@ -24,7 +24,7 @@ export function parentPlan(study:Study,codes:Code[],parent:Code){
     if(more.some(c=>descendants(c.id).has(parent.id)))return null;
     if(more.length)changes.set(parent.id,{...parent,synthesizedFrom:[...parent.synthesizedFrom,...more.map(c=>c.id)]});
   }else{
-    if(codes.some(c=>localStream(c)!==localStream(parent)))return null;
+
     const children=codes.filter(c=>c.id!==parent.id);
     // Promoting one of the selected codes can reverse a previous hierarchy.
     // Lift it above the highest selected ancestor first. Never move an unrelated parent.

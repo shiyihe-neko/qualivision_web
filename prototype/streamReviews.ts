@@ -30,7 +30,7 @@ export function progress(study:Study,o:Observation){
   return {streams,done,remaining,complete:streams.length>0&&!remaining.length};
 }
 export function markStream(study:Study,id:string,stream:string,complete:boolean):Study{
-  if(!activeStreams(study).includes(stream))throw Error('Choose an active coding stream.');
+  if(!activeStreams(study).includes(stream))throw Error('Choose an active codebook.');
   return {...study,observations:study.observations.map(o=>{
     if(o.id!==id||o.end<=o.start)return o;
     const updated={...o,streamReviews:[...reviews(o,study.codes),{

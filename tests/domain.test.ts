@@ -215,7 +215,7 @@ test('a saved submission cannot reference a different trial or a deleted clip',(
   assert.equal(isStudy(study),false);
 });
 
-test('multi-stream coverage is independent, and union across streams does not inflate duration',()=>{
+test('multi-codebook coverage is independent, and union across codebooks does not inflate duration',()=>{
   const study=colorStudy();
   const first=(stream:string)=>observationRows(study,{...filters,stream},'all','')[0];
   assert.equal(first('Behavior').duration_seconds,15);
@@ -857,7 +857,7 @@ test('playlist maps boundaries and reordered parts to source times without chang
 import {markStream,progress,reviseStreams,streamStatus} from '../prototype/streamReviews';
 import {saveCodingNote} from '../prototype/codingNotes';
 
-test('reviewed streams distinguish observed zero from pending at code, stream and task level',()=>{
+test('reviewed codebooks distinguish observed zero from pending at code, book and task level',()=>{
   let s=colorStudy();
   const o=s.observations[0];
   o.reviewed=false;
@@ -877,7 +877,7 @@ test('reviewed streams distinguish observed zero from pending at code, stream an
   assert.ok(isStudy(JSON.parse(JSON.stringify(s))));
 });
 
-test('legacy completion preserves other streams across a code revision and records re-review',()=>{
+test('legacy completion preserves other codebooks across a code revision and records re-review',()=>{
   const s=colorStudy(),o=s.observations[0];
   const next=reviseStreams(s,{...s,codes:s.codes.map(c=>c.id==='Explore'?{...c,label:'Look around',version:2}:c)});
   assert.equal(streamStatus(next,next.observations[0],'Behavior'),'stale');
@@ -932,7 +932,7 @@ import {bookOf,streamKey,similarColors,colorChoices,timelineRows,evidenceGroups}
 test('codebooks isolate identically named streams, reviews, analysis and parent relationships',()=>{
   let s=colorStudy();
   const o=s.observations[0],base=s.codes[0],second={...base,id:'also-explore',book:'Interviews'};
-  assert.equal(bookOf(base),'Main');
+  assert.equal(bookOf(base),'Behavior');
   s=reviseStreams(s,{...s,codes:[...s.codes,second]});
   assert.equal(streamStatus(s,s.observations[0],streamKey(base)),'complete');
   assert.equal(streamStatus(s,s.observations[0],streamKey(second)),'open');
@@ -986,7 +986,7 @@ test('a timestamp note adds no coding, even when the playhead is at the end',()=
   assert.ok(isStudy(next));
 });
 
-import {editMark,removeMark,sourceKey,overlaps,codePath,clipRange} from '../prototype/clipEditing';
+import {editMark,removeMark,sourceKey,overlaps,codePath,clipRange,compactClipRange} from '../prototype/clipEditing';
 import {versionDiff,versionsOf,versionUsage,changeTitle} from '../prototype/revisionData';
 
 test('timeline editing updates source times and preserves unrelated clips, links and the original assignment version',()=>{
@@ -1040,7 +1040,7 @@ test('recording membership is distinct from temporal overlap, shared recording s
   assert.equal(overlaps(clips[0],{...clips[1],start:4.9}),true);
   assert.equal(overlaps(clips[0],{...clips[1],start:5,end:undefined}),false);
   assert.equal(overlaps(clips[0],clips[0]),false);
-  assert.equal(codePath(s,{...s.codes[1],parentId:s.codes[0].id}),'Main / Behavior / Explore / Evaluate');
+  assert.equal(codePath(s,{...s.codes[1],parentId:s.codes[0].id}),'Behavior / Explore / Evaluate');
 });
 
 test('revision timeline recovers a prior version without fabricating a dated decision and compares only changed fields',()=>{
@@ -1151,7 +1151,7 @@ test('paired results distinguish pending reviews from genuine zeros and use only
   assert.equal(results.left.seconds,11);
   assert.equal(results.right.seconds,0);
   assert.equal(results.right.clips,0);
-  assert.equal(report(markStream(reviewed,s.observations[0].id,'General',false)).count,0);
+  assert.equal(report(markStream(reviewed,s.observations[0].id,'Main',false)).count,0);
   assert.ok(isStudy(reviewed));
 });
 
@@ -1192,7 +1192,7 @@ test('old single-code books return to the original stream and keep IDs, reviews 
 
 test('saved readings split uncovered ranges, keep different recording sets and leave the working timeline unchanged',()=>{
   const s=createSample('tasks');
-  const marks=taskMarks(s,'O01','General');
+  const marks=taskMarks(s,'O01','Main');
   const first=marks[0],second=marks.find(m=>m.tag.codeId==='reflect')!;
   second.clip.start=7;second.clip.end=11;
   first.clip.recordingIds=['one'];second.clip.recordingIds=['one'];
@@ -1212,27 +1212,27 @@ test('saved readings split uncovered ranges, keep different recording sets and l
 test('named versions apply only to specified tasks, preserve unrelated participants and separate pending from zero',()=>{
   const s=createSample('tasks');
   const first=s.observations[0],second=s.observations[1];
-  const marks=taskMarks(s,first.id,'General');
+  const marks=taskMarks(s,first.id,'Main');
   const selected=marks.find(m=>m.tag.codeId==='reflect')!;
   selected.clip.start=10;selected.clip.end=18;
   const task={observationId:first.id,reviewed:true,at:'2026-12-17',fill:true,marks:splitVersions(marks,new Set([selected.tag.id]),true)};
-  const {saved,study}=savePair(s,'General',['Reading A','Reading B'],task);
+  const {saved,study}=savePair(s,'Main',['Reading A','Reading B'],task);
   assert.ok(isStudy(JSON.parse(JSON.stringify(study))));
-  const read=(side:number)=>observationRows(versionStudy(study,saved,side),{...filters,stream:'General'},'all','');
+  const read=(side:number)=>observationRows(versionStudy(study,saved,side),{...filters,stream:'Main'},'all','');
   const a=read(0),b=read(1);
   assert.equal(a[0].duration_seconds,11);assert.equal(b[0].duration_seconds,14);
   assert.equal(b[0].event_count,a[0].event_count);
   assert.deepEqual(a.slice(1),b.slice(1));
-  const other=observationRows(s,{...filters,stream:'General'},'all','').find(r=>r.participant==='P02')!;
+  const other=observationRows(s,{...filters,stream:'Main'},'all','').find(r=>r.participant==='P02')!;
   assert.equal(b.find(r=>r.participant==='P02')!.duration_seconds,other.duration_seconds);
   s.evidence[0].end=9;
   assert.equal(read(0)[0].duration_seconds,11);
-  assert.throws(()=>savePair(study,'General',['A','B'],task,saved.id));
-  assert.throws(()=>savePair(study,'General',['reading A','C'],task));
-  const more=taskMarks(study,second.id,'General');
-  const added=savePair(study,'General',saved.labels,{...task,reviewed:false,observationId:second.id,marks:splitVersions(more,new Set([more[0].tag.id]),true)},saved.id);
+  assert.throws(()=>savePair(study,'Main',['A','B'],task,saved.id));
+  assert.throws(()=>savePair(study,'Main',['reading A','C'],task));
+  const more=taskMarks(study,second.id,'Main');
+  const added=savePair(study,'Main',saved.labels,{...task,reviewed:false,observationId:second.id,marks:splitVersions(more,new Set([more[0].tag.id]),true)},saved.id);
   assert.equal(added.saved.tasks.length,2);
-  assert.equal(observationRows(versionStudy(added.study,added.saved,1),{...filters,stream:'General'},'all','')[1].duration_seconds,null);
+  assert.equal(observationRows(versionStudy(added.study,added.saved,1),{...filters,stream:'Main'},'all','')[1].duration_seconds,null);
   assert.ok(isStudy(added.study));
   const changed=structuredClone(added.study);
   const recordings=changed.sessions.find(x=>x.id===first.sessionId)!.recordings;
@@ -1247,28 +1247,28 @@ test('named versions apply only to specified tasks, preserve unrelated participa
 import {fillVersion,markSignature,startVersions,writeVersionMark} from '../prototype/streamVersions';
 test('duplicate keeps overlapping marks on both sides and editing one copy never affects the other',()=>{
   const s=createSample('tasks'),o=s.observations[0];
-  const original=taskMarks(s,o.id,'General');
+  const original=taskMarks(s,o.id,'Main');
   original[1].clip.start=6;
   const [a,b]=startVersions(original,true);
   assert.deepEqual(a,b);
   assert.notEqual(a[0].clip,b[0].clip);
   assert.deepEqual(startVersions(original,false),[original,[]]);
   const input={id:b[0].tag.id,codeId:'reflect',start:8,end:12,recordingIds:[]};
-  const edited=writeVersionMark(s,o.id,'General',b,input);
+  const edited=writeVersionMark(s,o.id,'Main',b,input);
   assert.equal(a[0].clip.start,4);
   assert.deepEqual(original,a);
   assert.ok(edited.some(m=>m.clip.start===8&&m.tag.codeId==='reflect'));
-  assert.throws(()=>writeVersionMark(s,o.id,'General',b,{...input,end:56}));
+  assert.throws(()=>writeVersionMark(s,o.id,'Main',b,{...input,end:56}));
   const task={observationId:o.id,reviewed:true,at:'2026-12-17',fill:false,marks:startVersions(original,true)};
-  const {study,saved}=savePair(s,'General',['Original','Alternate'],task);
-  const revised=savePair(study,'General',saved.labels,{...task,reviewed:false,marks:[a,edited]},saved.id,true);
+  const {study,saved}=savePair(s,'Main',['Original','Alternate'],task);
+  const revised=savePair(study,'Main',saved.labels,{...task,reviewed:false,marks:[a,edited]},saved.id,true);
   assert.equal(revised.saved.tasks.length,1);
   assert.equal(saved.tasks[0].reviewed,true);
   assert.deepEqual(revised.saved.tasks[0].marks,[a,edited]);
   assert.ok(isStudy(JSON.parse(JSON.stringify(revised.study))));
 });
 test('copy gaps is repeatable and respects event types and recording offsets',()=>{
-  const s=createSample('tasks'),o=s.observations[0],stream='General';
+  const s=createSample('tasks'),o=s.observations[0],stream='Main';
   const ids=[s.sessions[0].recordings[1].id];
   const a=writeVersionMark(s,o.id,stream,[],{codeId:'explore',start:4,end:10,recordingIds:ids});
   const b=writeVersionMark(s,o.id,stream,[],{codeId:'reflect',start:7,end:12,recordingIds:ids});
@@ -1285,7 +1285,7 @@ test('copy gaps is repeatable and respects event types and recording offsets',()
 import {candidates,chooseForClip,clipPairs,codeFamilies} from '../prototype/clipChoices';
 import {compareMarks,versionOptions} from '../prototype/streamVersions';
 test('a different interpretation belongs to one assignment, with live unchanged context in both readings',()=>{
-  const s=createSample('tasks'),o=s.observations[0],group='General';
+  const s=createSample('tasks'),o=s.observations[0],group='Main';
   const original=taskMarks(s,o.id,group),first=original[0].tag;
   assert.ok(candidates(s,first).some(c=>c.id==='reflect'));
   assert.throws(()=>chooseForClip(s,first.id,first.codeId));
@@ -1316,7 +1316,7 @@ test('a different interpretation belongs to one assignment, with live unchanged 
   assert.equal(isStudy(invalid),false);
 });
 test('coder tracks persist independently and do not borrow results for tasks neither person reviewed',()=>{
-  const s=createSample('tasks'),o=s.observations[0],stream='General';
+  const s=createSample('tasks'),o=s.observations[0],stream='Main';
   const original=taskMarks(s,o.id,stream),marks=startVersions(original,false);
   assert.equal(marks[1].length,0);
   const first=original[0].clip;
@@ -1352,22 +1352,22 @@ import {comparisonMarks,reading} from '../prototype/clipChoices';
 test('a previously copied alternative appears once on the selected span without deleting either evidence record',()=>{
   const {study,code}=createAlternative(createSample('tasks'),{...altOptions,label:'check'});
   const task=study.observations[0].id;
-  const original=taskMarks(study,task,'General');
+  const original=taskMarks(study,task,'Main');
   const source=original.find(m=>m.tag.codeId==='explore')!;
   const copy=original.find(m=>m.tag.codeId===code.id)!;
   assert.notEqual(copy.clip.id,source.clip.id);
   const chosen=chooseForClip(study,source.tag.id,code.id);
-  const raw=taskMarks(chosen,task,'General');
+  const raw=taskMarks(chosen,task,'Main');
   const visible=comparisonMarks(chosen,raw);
   assert.equal(visible.length,raw.length-1);
   const [pair]=clipPairs(chosen);
   for(const side of [0,1]){
-    const projected=taskMarks(versionStudy(chosen,pair,side),task,'General');
+    const projected=taskMarks(versionStudy(chosen,pair,side),task,'Main');
     assert.equal(projected.length,visible.length);
     assert.equal(projected.filter(m=>m.tag.codeId===code.id).length,side);
     assert.equal(projected.filter(m=>m.tag.codeId==='explore').length,1-side);
   }
-  assert.equal(taskMarks(chosen,task,'General').length,original.length);
+  assert.equal(taskMarks(chosen,task,'Main').length,original.length);
   assert.deepEqual(chosen.evidence,study.evidence);
   assert.deepEqual(comparisonMarks(study,original),original);
   for(const patch of [{recordingIds:['different']},{start:source.clip.start+.001},{end:source.clip.end!+.01}]){
@@ -1377,7 +1377,7 @@ test('a previously copied alternative appears once on the selected span without 
 });
 test('a concurrent independent code stays in the original and counts once in the alternate reading',()=>{
   const study=createSample('tasks');
-  const marks=taskMarks(study,study.observations[0].id,'General');
+  const marks=taskMarks(study,study.observations[0].id,'Main');
   const first=marks[0];
   const second=marks.find(m=>m.tag.codeId==='reflect')!;
   const same=[{clip:first.clip,tag:{...first.tag,alternative:{codeId:second.tag.codeId,codeVersion:1}}},
@@ -1592,10 +1592,11 @@ test('timeline places siblings together after their explicit parent, even when t
  assert.deepEqual(tree.children.get(root.id)?.map(c=>c.id),[child.id,sibling.id]);
  assert.deepEqual(tree.ordered.map(c=>c.id),[root.id,child.id,leaf.id,sibling.id,other.id]);
 });
-test('timeline keeps other books, other streams and alternative definitions out of the parent group',()=>{
+test('timeline groups children within a book regardless of legacy tracks',()=>{
  const [root,child,sibling,peer]=createSample('tasks').codes;
  const codes=[root,{...child,book:'Another book'},{...sibling,stream:'Another stream'},{...peer,variantOf:{id:root.id,version:root.version}}];
- assert.deepEqual(codeHierarchy(codes).roots,codes);
+ assert.deepEqual(codeHierarchy(codes).roots,[codes[0],codes[1],codes[3]]);
+ assert.deepEqual(codeHierarchy(codes).children.get(root.id),[codes[2]]);
 });
 test('workspace separates identical streams in two books, preserving the alternative group in each',()=>{
  const book=createAlternative(threeReadings(),{...altOptions,scope:'book',name:'Second'}).study;
@@ -1610,15 +1611,14 @@ test('workspace separates identical streams in two books, preserving the alterna
    assert.ok(nearby(book,a).every(m=>bookOf(m.code)===name));
  }
 });
-test('by stream keeps alternatives with their primary, by code keeps their original labels',()=>{
+test('by codebook keeps alternatives with their primary, by code keeps their original labels',()=>{
  const s=threeReadings();
  const members=[...relations(s).values()][0];
  s.codes=s.codes.map(c=>c.id===members[1].code.id?{...c,stream:'Reflection'}:c);
  const rows=workspaceRows(s,'Main',s.evidence,'stream');
  const group=new Set(members.map(m=>m.tag.id));
- assert.equal(rows.length,2);
- assert.equal(rows.find(r=>r.label==='General')!.marks.filter(m=>group.has(m.assignmentId)).length,3);
- assert.ok(!rows.find(r=>r.label==='Reflection')!.marks.some(m=>group.has(m.assignmentId)));
+ assert.deepEqual(rows.map(r=>r.label),['Main']);
+ assert.equal(rows[0].marks.filter(m=>group.has(m.assignmentId)).length,3);
  const codes=workspaceRows(s,'Main',s.evidence,'code');
  for(const m of members)assert.ok(codes.find(r=>r.key===m.code.id)!.marks.some(x=>x.assignmentId===m.tag.id));
 });
@@ -1718,12 +1718,12 @@ test('kept marks can share a parent across the book, excluding invalid targets a
  assert.ok(isStudy(p));
  assert.equal(resolveReadings(p).assignments.length,kept.assignments.length);
  assert.equal(p.codes.find(c=>c.id==='help')!.parentId,'explore');
- for(const invalid of [{archived:true},{book:'Other'},{stream:'Other'},{parentId:'explore'}]){
+ for(const invalid of [{archived:true},{book:'Other'},{parentId:'explore'}]){
    const draft={...kept,codes:kept.codes.map(c=>c.id==='retry'?{...c,...invalid}:c)};
    assert.throws(()=>setClipParent(draft,a,'retry'));
  }
  const mixed={...kept,codes:kept.codes.map(c=>c.id==='help'?{...c,stream:'Other'}:c)};
- assert.throws(()=>setClipParent(mixed,a,'explore'));
+ assert.equal(setClipParent(mixed,a,'explore').codes.find(c=>c.id==='help')!.parentId,'explore');
  const summary=synthesize(mixed,a,'Summary');
  assert.ok(isStudy(summary));
  assert.equal(summary.codes.find(c=>c.id==='reflect')!.parentId,'strategy');
@@ -2260,9 +2260,9 @@ test('shared camera marks count once, clip statistics exclude points and use sam
  assert.equal(describe([3])?.sd,null);
  assert.equal(describe([]),null);
 });
-test('transition edges do not cross tasks or streams and omit adjacent tied starts',()=>{
+test('transition edges do not cross tasks or codebooks and omit adjacent tied starts',()=>{
  const s=createSample('tasks'), a=entries(s)[0];
- const mark=(start:number,id:string,task='t',stream='design')=>({...a,clip:{...a.clip,start,observationId:task},code:{...a.code,id,stream}});
+ const mark=(start:number,id:string,task='t',book='design')=>({...a,clip:{...a.clip,start,observationId:task},code:{...a.code,id,book}});
  const result=transitions([mark(0,'a'),mark(1,'b'),mark(2,'c'),mark(2,'d'),mark(3,'c'),mark(4,'b','second'),mark(5,'j','t','other')]);
  assert.equal(result.total,1);assert.equal(result.skipped,2);assert.equal(result.matrix.get('a')?.get('b'),1);
 });
@@ -2270,7 +2270,7 @@ test('agreement keeps separate recordings, reviewed coder pairs and full units o
  const s=createSample('tasks'), o=s.observations[0], rs=s.sessions.find(session=>session.id===o.sessionId)!.recordings;
  const first=entries(s)[0];
  const make=(a:number,b:number,r=rs[0].id)=>({tag:first.tag,clip:{...first.clip,observationId:o.id,start:o.start+a,end:o.start+b,recordingIds:[r]}});
- const pair:import('../prototype/model').StreamPair={id:'p',kind:'coders',stream:'General',labels:['A','B'],tasks:[{observationId:o.id,reviewed:true,fill:false,at:'now',marks:[[make(0,10),make(1,5)],[make(2,12),make(2,4,rs[1].id)]]}]};
+ const pair:import('../prototype/model').StreamPair={id:'p',kind:'coders',stream:'Main',labels:['A','B'],tasks:[{observationId:o.id,reviewed:true,fill:false,at:'now',marks:[[make(0,10),make(1,5)],[make(2,12),make(2,4,rs[1].id)]]}]};
  const ids=new Set([o.id]);
  const shared=coderSources(s,pair,ids);
  assert.equal(shared.length,1);
@@ -2378,14 +2378,14 @@ test('shares preserve direct marks and interval lengths across cameras and chart
 });
 test('sunburst separates direct marks from subcodes and navigates the same branch across participants',()=>{
   const s=createSample('tasks'),seed=entries(s)[0];
-  const make=(id:string,parentId?:string,stream='design')=>({...seed.code,id,label:id,parentId,stream,book:'Main'});
+  const make=(id:string,parentId?:string,book='design')=>({...seed.code,id,label:id,parentId,book});
   s.codes=[make('refinement'),make('exploration','refinement'),make('click','exploration'),make('test','exploration'),make('check'),make('haha',undefined,'General')];
   const ms=s.codes.flatMap((code,i)=>Array.from({length:[4,2,3,3,1,1][i]},(_,j)=>({...seed,code,clip:{...seed.clip,id:code.id+j}})));
   const scope=analysisOptions(s).selected!;
   const design=hierarchy(s,ms,scope,'codebook',false);
   assert.equal(design.value,13);
   assert.equal(design.name,'design');
-  assert.equal(hierarchy(s,ms,analysisOptions(s,'Main','General').selected!,'codebook',false).value,1);
+  assert.equal(hierarchy(s,ms,analysisOptions(s,'General').selected!,'codebook',false).value,1);
   assert.deepEqual([...design.children.keys()],['check','refinement']);
   const ref=design.children.get('refinement')!,exp=ref.children.get('exploration')!;
   assert.equal(ref.value,12);assert.equal(ref.children.get('direct:refinement')!.value,4);
@@ -2409,7 +2409,7 @@ test('sunburst respects explicit parents and never duplicates codes across compe
   }
   assert.deepEqual(path([base,summary]),['summary']);
   assert.deepEqual(path([base,summary,{...summary,id:'other'}]),['base']);
-  assert.deepEqual(path([base,{...summary,stream:'other'}]),['base']);
+  assert.deepEqual(path([base,{...summary,book:'other'}]),['base']);
   assert.deepEqual(path([{...base,parentId:'parent'},summary,{...base,id:'parent'}]),['parent']);
 });
 test('Compare by uses only distinct values in the included runs',()=>{
@@ -2423,13 +2423,13 @@ test('Compare by uses only distinct values in the included runs',()=>{
   assert.deepEqual(comparisonOptions(rows,'Tool'),expected);
   assert.deepEqual(comparisonOptions(rows,'Tool',true),{...expected,execution_order:'Execution order'});
 });
-test('Reviewing another stream does not start coding in a different book',()=>{
+test('Reviewing one codebook does not start coding in another',()=>{
   const s=createSample('tasks');
   s.codes=[{...s.codes[0],book:'Main',stream:'design'},{...s.codes[0],book:'Other',id:'copy',stream:'design'}];
   s.assignments=[];
   const o=s.observations[0];
   o.reviewed=false;o.streamReviews=[];
-  const reviewed=markStream(s,o.id,'design',true);
+  const reviewed=markStream(s,o.id,'Main',true);
   const row=(book:string)=>observationRows(reviewed,{participant:'',task:'',condition:'',preview:true,book,stream:analysisOptions(reviewed,book).selected!.key},'all','')[0];
   assert.equal(row('Main').coding_reviewed,true);
   assert.equal(row('Other').started,false);
@@ -2438,26 +2438,26 @@ test('Reviewing another stream does not start coding in a different book',()=>{
 test('Share isolates same-named streams across books and keeps one denominator for Pie and Sunburst',()=>{
   const s=createSample('tasks'),seed=entries(s)[0];
   const make=(id:string,stream:string,book='Main')=>({...seed.code,id,stream,book,parentId:undefined});
-  s.codes=[make('g','General'),make('p','design'),{...make('c','design'),parentId:'p'},make('x','design','Copy'),make('empty','Unused','Copy'),{...make('t','notes','Text'),textOnly:true}];
+  s.codes=[make('g','General'),make('p','design'),{...make('c','design'),parentId:'p'},make('x','design','Copy'),make('empty','Unused','Unused'),{...make('t','notes','Text'),textOnly:true}];
   const ms=s.codes.slice(0,4).map((code,i)=>({...seed,code,tag:{...seed.tag,id:code.id,codeId:code.id},clip:{...seed.clip,start:0,end:i+1}}));
   s.assignments=ms.map(m=>m.tag);
   const options=analysisOptions(s);
-  assert.deepEqual(options.books,['Main','Copy']);
-  assert.deepEqual(analysisOptions(s,'Text','','all',true).selected,{book:'Text',name:'notes',key:'Text / notes'});
-  assert.deepEqual(options.streams.map(t=>t.name),['General','design']);
-  assert.equal(options.selected?.key,'design');
-  assert.equal(analysisOptions(s,'','','g').selected?.name,'General');
+  assert.deepEqual(options.books,['Main','Copy','Unused']);
+  assert.deepEqual(analysisOptions(s,'Text','','all',true).selected,{book:'Text',name:'Text',key:'Text'});
+  assert.deepEqual(options.streams.map(t=>t.name),['Main']);
+  assert.equal(options.selected?.key,'Main');
+  assert.equal(analysisOptions(s,'','','g').selected?.name,'Main');
   const copy=analysisOptions(s,'Copy').selected!;
-  assert.equal(copy.key,'Copy / design');
-  assert.equal(analysisOptions(s,'','Copy / design').selected?.book,'Copy');
-  const empty=analysisOptions(s,'Copy','Copy / Unused').selected!;
+  assert.equal(copy.key,'Copy');
+  assert.equal(analysisOptions(s,'','Copy').selected?.book,'Copy');
+  const empty=analysisOptions(s,'Unused').selected!;
   assert.equal(empty.name,'Unused');
   for(const layout of ['codebook','code'] as const){
     const root=hierarchy(s,ms,options.selected!,layout,true);
-    assert.equal(root.value,5);
-    assert.equal([...root.children.values()].reduce((n,v)=>n+v.value,0),5);
-    assert.equal(root.children.size,layout==='codebook'?1:2);
-    assert.deepEqual(root.marks.map(m=>m.code.id),['p','c']);
+    assert.equal(root.value,6);
+    assert.equal([...root.children.values()].reduce((n,v)=>n+v.value,0),6);
+    assert.equal(root.children.size,layout==='codebook'?2:3);
+    assert.deepEqual(root.marks.map(m=>m.code.id),['g','p','c']);
     assert.equal(hierarchy(s,ms,copy,layout,true).value,4);
     assert.equal(hierarchy(s,ms,empty,layout,false).value,0);
   }
@@ -3176,13 +3176,13 @@ test('compact workspace labels keep subsecond source times intact',()=>{
  assert.equal(readClock('89'),89);
  assert.equal(readClock('1:60'),undefined);
 });
-test('range editor stacks simultaneous marks and keeps unused streams ready to code',()=>{
+test('range editor stacks simultaneous marks and keeps unused codebooks ready to code',()=>{
  const s=upgradeMaterials(createSample('tasks')),o=s.observations[0];
  const marks=recordingMarks(s,o.id,s.sessions[0].recordings[0].id);
  const first=marks[0];
- const extra={...first.code,stream:'Decisions',id:'comparison'};
+ const extra={...first.code,book:'Decisions',id:'comparison'};
  const rows=rangeStreams([...s.codes,extra],[first,{...first,clip:{...first.clip,start:6,end:11}},...marks.slice(1)],{start:5,end:21},600);
- assert.deepEqual(rows.map(r=>[r.key,r.height,r.bars.length]),[['General',2,3],['Decisions',1,0]]);
+ assert.deepEqual(rows.map(r=>[r.key,r.height,r.bars.length]),[['Main',2,3],['Decisions',1,0]]);
  assert.deepEqual(rows[0].bars.map(m=>m.lane),[0,1,0]);
  assert.equal(rows[1].codes[0].id,extra.id);
 });
@@ -3208,10 +3208,10 @@ test('dragging a coded block moves or trims its original recording times without
  assert.deepEqual(dragTiming(s,m,'move',80,o),{start:19,end:30});
  assert.deepEqual(dragTiming(s,m,'end',80,o),{start:4,end:30});
 });
-test('search matches names, tracks and definitions and only offers valid codes for the mode',()=>{
+test('search matches names, codebooks and definitions and only offers valid codes for the mode',()=>{
  const s=upgradeMaterials(createSample('tasks'));
  const source=s.codes.find(c=>c.id==='explore')!;
- const choices=Array.from({length:120},(_,i)=>({...source,id:'item'+i,label:'Option '+i,stream:'Actions',definition:'Comparing routes'}));
+ const choices=Array.from({length:120},(_,i)=>({...source,id:'item'+i,label:'Option '+i,book:'Actions',definition:'Comparing routes'}));
  assert.deepEqual(matchingCodes(choices,'aCtions 119 ROUTES',false),[choices[119]]);
  assert.deepEqual(matchingCodes(choices,'other',true),[]);
  const point=s.codes.find(c=>c.kind==='point')!;
@@ -3939,7 +3939,7 @@ test('new project codes do not depend on which materials have been imported',()=
   const empty=newStudy('Empty');
   const s=upgradeMaterials(createSample('tasks'));
   const c={...s.codes[0],...newCodeScope(empty)};
-  assert.deepEqual(newCodeScope(empty),{book:'Main',stream:'General'});
+  assert.deepEqual(newCodeScope(empty),{book:'Main'});
   assert.equal(codeSourceLabel(c),'All sources');
   const text=taskTranscriptMaterials(s,s.participants[0].id)[0];
   assert.ok(allowsText(c,text));
@@ -3969,7 +3969,7 @@ test('independent codebooks can use the same code name and recording type',()=>{
   const base={...createSample('tasks').codes[0],id:'a',label:'Check',parentId:undefined,...newCodeScope(study)};
   const other={...base,id:'b',...newCodeScope(study,' Second ')};
   study.codes=[base,other];
-  assert.deepEqual(newCodeScope(study,'Second'),{book:'Second',stream:'General'});
+  assert.deepEqual(newCodeScope(study,'Second'),{book:'Second'});
   assert.equal(codeLabel(base,study.codes),'Check · Main');
   assert.equal(codeLabel(other,study.codes),'Check · Second');
   assert.deepEqual(matchingCodes(study.codes,'Second',true),[other]);
@@ -4054,4 +4054,396 @@ test('first and additional recordings use one session and are visible in partici
   const removed=removeFile(second,participantMaterials(second,'new')[0]).next;
   assert.deepEqual(participantMaterials(removed,'new').map(m=>m.id),['view-b']);
   assert.ok(isStudy(removed));
+});
+
+test('By codebook combines legacy tracks without changing saved groups or losing alternatives',()=>{
+  const s=threeReadings();
+  const group=[...relations(s).values()][0];
+  const extra={...s.codes[0],id:'other-book',book:'Second',stream:'？？',parentId:undefined};
+  s.codes=[...s.codes.map(c=>({...c,stream:c.id===group[0].code.id?'？？':c.id===group[1].code.id?'yes':'General'})),extra];
+  const before=JSON.stringify(s);
+  const rows=workspaceRows(s,'',s.evidence,'book');
+  assert.deepEqual(rows.map(r=>r.label),['Main','Second']);
+  assert.deepEqual(rows[1].codes,[extra]);
+  assert.equal(rows[1].marks.length,0);
+  assert.deepEqual(rows[0].marks.map(m=>m.assignmentId).sort(),s.assignments.map(a=>a.id).sort());
+  assert.deepEqual(workspaceRows(s,'Main',s.evidence,'book'),[rows[0]]);
+  assert.deepEqual(workspaceRows(s,'',[],'book')[0].codes,rows[0].codes);
+  assert.equal(JSON.stringify(s),before);
+});
+
+import {upgradeCodebooks} from '../prototype/codebookMigration';
+
+test('legacy tracks disappear from recoding, reviews and saved views without moving codes or marks',()=>{
+ const s=createSample('tasks');
+ s.codes=s.codes.map(c=>({...c,book:['help','retry'].includes(c.id)?'yes':'Main',
+   parentId:undefined,stream:c.id==='explore'?'？？':'General',
+   label:c.id==='explore'?'test':c.id==='reflect'?'check':c.label}));
+ s.revisions[0].after.stream='General';
+ const [first,partial,outdated]=s.observations;
+ const review=(stream:string,...ids:string[])=>({stream,complete:true,versions:ids.map(id=>({id,version:1}))});
+ first.streamReviews=[review('？？','explore'),review('General','reflect','strategy'),review('yes / General','help','retry')];
+ partial.streamReviews=[review('？？','explore')];
+ outdated.streamReviews=[...first.streamReviews,review('General','strategy')];
+ const mark=taskMarks(s,first.id,'Main').find(m=>m.tag.codeId==='explore')!;
+ s.streamPairs=[{kind:'coders',id:'pair',stream:'？？',labels:['A','B'],tasks:[
+   {observationId:first.id,fill:false,at:'2026-12-28',reviewed:true,marks:[[mark],[]]}]}];
+ s.views=['？？','yes / General','clip-choices:General:0','pair:1'].map((stream,i)=>({
+   id:'view'+i,name:'View '+i,stream,group:'',metric:'',participant:'',task:'',condition:'',weighting:'',codeId:'',datasetId:'',spec:'',query:''}));
+ assert.ok(isStudy(s));
+ const backup=JSON.stringify(s);
+ const saved=upgradeCodebooks(s);
+ assert.equal(JSON.stringify(s),backup);
+ const loaded=JSON.parse(JSON.stringify(saved));
+ assert.ok(isStudy(loaded));
+ assert.equal(upgradeCodebooks(loaded),loaded);
+ assert.ok(loaded.codes.every(c=>!('stream' in c)));
+ assert.ok(!('stream' in loaded.revisions[0].after));
+ assert.deepEqual(loaded.assignments,s.assignments);
+ assert.deepEqual(loaded.evidence,s.evidence);
+ assert.deepEqual(workspaceRows(loaded,'',loaded.evidence,'book').map(r=>r.label),['Main','yes']);
+ assert.deepEqual(loaded.codes.slice(1,3).map(c=>codePath(loaded,c)),['Main / test','Main / check']);
+ assert.deepEqual(loaded.views.map(v=>v.stream),['Main','yes','clip-choices:Main:0','pair:1']);
+ assert.equal(loaded.observations[0].reviewed,true);
+ assert.equal(streamStatus(loaded,loaded.observations[1],'Main'),'stale');
+ assert.equal(streamStatus(loaded,loaded.observations[2],'Main'),'stale');
+ const pair=loaded.streamPairs![0];
+ assert.equal(pair.id,'pair');
+ assert.equal(pair.stream,'Main');
+ assert.equal(pair.tasks[0].reviewed,false);
+ assert.deepEqual(versionStudy(loaded,pair,0).assignments,[mark.tag]);
+});
+test('real codebook and code names are preserved even if they resemble legacy tracks',()=>{
+ const s=createSample('tasks');
+ s.codes=s.codes.map(c=>({...c,book:'General',stream:'A / B'}));
+ s.codes[0].label='？？';
+ const saved=upgradeCodebooks(s);
+ assert.equal(codePath(saved,saved.codes[0]),'General / ？？');
+ assert.equal(saved.codes[1].parentId,s.codes[0].id);
+ assert.ok(isStudy(saved));
+});
+
+import {overlapLabel} from '../prototype/clipEditing';
+
+test('offset alternatives put the chosen primary on top and use its entire interval',()=>{
+ const s=createSample('tasks');
+ const clips=s.evidence.slice(0,2);
+ Object.assign(clips[0],{start:7,end:42});
+ Object.assign(clips[1],{start:18,end:45});
+ const [a,b]=s.assignments;
+ const ids=[a.id,b.id],view={start:0,end:48};
+ assert.equal(overlapLabel(clips[0],clips[1]),'24 s overlap');
+ assert.equal(overlapLabel(clips[0],clips[0]),'');
+ assert.equal(overlapLabel(clips[0],{...clips[1],start:42}),'No overlap');
+ assert.equal(overlapLabel(clips[0],{...clips[1],start:41.98}),'<0.1 s overlap');
+ const kept=groupClips(s,ids,'keep',b.id);
+ assert.equal(resolveReadings(kept).assignments.length,s.assignments.length);
+ const choice=groupClips(kept,ids,'choice',b.id);
+ const swapped=groupClips(choice,ids,'choice',a.id);
+ for(const [data,primary] of [[choice,b],[swapped,a]] as const){
+   const row=workspaceRows(data,'',clips,'book')[0];
+   assert.equal(row.marks.find(m=>m.assignmentId===primary.id)?.lane,0);
+   const lanes=codingLanes(row.marks,view,10,40);
+   assert.equal(lanes.bars.find(m=>m.mark?.assignmentId===primary.id)?.lane,0);
+   assert.equal(lanes.count,3);
+   const selected=resolveReadings(data);
+   assert.deepEqual(selected.evidence.filter(e=>clips.some(c=>c.id===e.id)),[clips.find(c=>c.id===primary.evidenceId)]);
+   assert.deepEqual(data.evidence,s.evidence);
+ }
+ const marks=workspaceRows(choice,'',clips,'book')[0].marks;
+ assert.equal(codingLanes(marks,{start:7,end:15},undefined,0).count,1);
+ assert.equal(codingLanes(marks,{start:19,end:24},undefined,0).bars.find(m=>m.mark?.assignmentId===b.id)?.lane,0);
+});
+test('a later primary leaves space for earlier independent marks, points and overlapping alternatives',()=>{
+ const marks=[
+  {clip:{start:1,end:8},choice:{id:'one',rank:1}},
+  {clip:{start:2,end:5}},
+  {clip:{start:5,end:9},choice:{id:'one',rank:0}},
+  {clip:{start:5},choice:{id:'one',rank:2}},
+  {clip:{start:9,end:11}},
+  {clip:{start:11,end:12},choice:{id:'two',rank:1}},
+  {clip:{start:11,end:12},choice:{id:'two',rank:0}}
+ ];
+ const {bars,count}=overviewLanes(marks,{start:0,end:13});
+ assert.equal(count,3);
+ const lane=(i:number)=>bars.find(b=>b.mark===marks[i])!.lane;
+ assert.deepEqual(marks.map((_,i)=>lane(i)),[1,0,0,2,0,1,0]);
+});
+
+import {sharedInterval} from '../prototype/clipSegments';
+import {setAlternatives} from '../prototype/clipRelations';
+
+function offsetStudy(){
+ const s=createSample('tasks');
+ s.evidence=s.evidence.slice(0,2);
+ s.assignments=s.assignments.slice(0,2);
+ Object.assign(s.evidence[0],{start:7,end:42});
+ Object.assign(s.evidence[1],{start:18,end:45});
+ return s;
+}
+test('Overlap only keeps both ends independent and changes only the common interval in Analysis',()=>{
+ const s=offsetStudy(),[a,b]=s.assignments,ids=[a.id,b.id];
+ const before=JSON.stringify(s);
+ const next=setAlternatives(s,ids,b.id,'overlap');
+ const [group,ms]=[...relations(next)][0];
+ assert.deepEqual(ms.map(m=>[m.tag.id,m.clip.start,m.clip.end]),[[b.id,18,42],[a.id,18,42]]);
+ assert.deepEqual(entries(next).filter(m=>!m.tag.relation).map(m=>[m.code.id,m.clip.start,m.clip.end]),
+   [['explore',7,18],['reflect',42,45]]);
+ const duration=(study:Study,id:string)=>observationRows(study,filters,id,'')[0].duration_seconds;
+ const primary=resolveReadings(next),switched=resolveReadings(next,[[group,a.id]]);
+ assert.deepEqual(['explore','reflect','all'].map(k=>duration(primary,k)),[11,27,38]);
+ assert.deepEqual(['explore','reflect','all'].map(k=>duration(switched,k)),[35,3,38]);
+ assert.deepEqual(next.observations.map(o=>o.workspaceCuts),s.observations.map(o=>o.workspaceCuts));
+ assert.equal(next.clipEvents?.length,1);
+ assert.equal(JSON.stringify(s),before);
+ const loaded=JSON.parse(JSON.stringify(next));
+ assert.ok(isStudy(loaded));
+ const independent=unlink(loaded,ms[0].tag);
+ assert.equal(relations(independent).size,0);
+ assert.deepEqual(independent.evidence,loaded.evidence);
+ assert.equal(resolveReadings(independent).assignments.length,4);
+ const entire=setAlternatives(s,ids,b.id,'entire');
+ assert.deepEqual(entire.evidence,s.evidence);
+ assert.equal(duration(resolveReadings(entire),'all'),27);
+});
+test('splitting only the chosen assignments preserves shared evidence, offsets, links and saved versions',()=>{
+ const s=upgradeMaterials(createSample('tasks')),o=s.observations[0],m=taskTranscriptMaterials(s,'P01')[0];
+ const input={ids:s.sessions[0].recordings.map(r=>r.id),limit:o.end,text:'outer'};
+ const a=saveCodingNote(s,o.id,{...input,codeId:'explore',start:4,end:28});
+ const b=saveCodingNote(a,o.id,{...input,codeId:'reflect',start:10,end:20,text:'inside'});
+ const first=a.assignments.at(-1)!,second=b.assignments.at(-1)!;
+ const original=b.evidence.find(e=>e.id===first.evidenceId)!;
+ original.excerpt={recordingId:input.ids[0],start:6,end:22,title:'Details'};
+ const unrelated={...first,id:'other',codeId:'strategy'};
+ b.assignments.push(unrelated);
+ b.codingPlans=[{book:'Main',name:'Other version',id:'plan',edits:[{id:'edit',observationId:o.id,source:first.id,marks:[]}]}];
+ const linked=saveExcerptLinks(b,m,{id:'quote',text:'',quote:'Clip',codeId:'explore',codeVersion:1,taskId:o.id,assignmentIds:[first.id]},o);
+ const current=saveOutcome(linked,o,'trial',{colors:[],note:'Result',evidenceIds:[first.evidenceId]});
+ const next=setAlternatives(current,[first.id,second.id],first.id,'overlap');
+ const parts=entries(next).filter(x=>x.code.id==='explore'&&x.clip.memo==='outer');
+ assert.deepEqual(parts.map(x=>[x.clip.start,x.clip.end]),[[4,10],[10,20],[20,28]]);
+ assert.deepEqual(parts.map(x=>[x.clip.excerpt!.start,x.clip.excerpt!.end]),[[6,10],[10,20],[20,22]]);
+ assert.deepEqual(parts.map(x=>[x.clip.mediaTimes![1].start,x.clip.mediaTimes![1].end]),[[6,12],[12,22],[22,30]]);
+ assert.deepEqual(entries(next).find(x=>x.tag.id==='other')?.clip,original);
+ assert.deepEqual(next.observations[0].outcome!.evidenceIds,[original.id,...parts.map(x=>x.clip.id)]);
+ assert.deepEqual(linkIds(next.materials!.find(v=>v.id===m.id)!.annotations!.find(v=>v.id==='quote')!),parts.map(v=>v.tag.id));
+ assert.deepEqual(new Set(next.codingPlans![0].edits.map(e=>e.source)),new Set(parts.map(v=>v.tag.id)));
+ assert.ok(isStudy(JSON.parse(JSON.stringify(next))));
+});
+test('only selected clips with a positive common interval support Overlap only',()=>{
+ const s=offsetStudy(),[a,b]=s.assignments;
+ const extra={...s.evidence[0],id:'third',start:20,end:39};
+ const c={...a,id:'third-tag',evidenceId:extra.id,codeId:'strategy'};
+ s.evidence.push(extra);s.assignments.push(c);
+ const next=setAlternatives(s,[a.id,b.id,c.id],c.id,'overlap');
+ assert.deepEqual([...relations(next).values()][0].map(m=>[m.clip.start,m.clip.end]),[[20,39],[20,39],[20,39]]);
+ assert.equal(entries(next).filter(m=>!m.tag.relation).length,4);
+ assert.ok(isStudy(next));
+ const pair=setAlternatives(s,[a.id,b.id],a.id,'overlap');
+ assert.deepEqual(entries(pair).find(m=>m.tag.id===c.id)?.clip,extra);
+ assert.equal(sharedInterval([{start:0,end:5},{start:5,end:12}]),undefined);
+ assert.equal(sharedInterval([{start:0,end:5},{start:3}]),undefined);
+ assert.equal(sharedInterval([{start:3,end:5},{start:3,end:5}]),undefined);
+ assert.deepEqual(sharedInterval([{start:0,end:5.25},{start:5.001,end:12}]),{start:5.001,end:5.25});
+ extra.start=8;extra.end=12;
+ assert.throws(()=>setAlternatives(s,[a.id,b.id,c.id],a.id,'overlap'));
+ assert.equal(relations(s).size,0);
+});
+test('new and legacy alternatives support splitting without changing other marks',()=>{
+ const s=offsetStudy(),[a,b]=s.assignments;
+ const kept=groupClips(s,[a.id,b.id],'keep');
+ const changed=setAlternatives(kept,[a.id,b.id],b.id,'overlap');
+ assert.equal([...relations(changed).values()][0][0].tag.id,b.id);
+ assert.equal(kept.assignments[0].relation!.kind,'keep');
+ const fresh=addReading(s,a,s.codes.find(c=>c.id==='reflect')!,13,46,48,'overlap');
+ assert.deepEqual([...relations(fresh).values()][0].map(m=>[m.clip.start,m.clip.end]),[[13,42],[13,42]]);
+ assert.deepEqual(fresh.evidence.find(e=>e.id===b.evidenceId),s.evidence[1]);
+ assert.ok(isStudy(fresh));
+});
+
+test('opening a project retires Keep both without changing marks, activity or later alternatives',()=>{
+ const s=offsetStudy(),[a,b]=s.assignments,ids=[a.id,b.id];
+ const old=groupClips(s,ids,'keep',b.id);
+ const before=JSON.stringify(old);
+ const opened=independentCodes(JSON.parse(before));
+ assert.equal(relations(opened).size,0);
+ assert.deepEqual(opened.assignments.map(m=>m.id),ids);
+ assert.deepEqual(opened.legacyKeptMarks,old.assignments.map(m=>({
+   assignmentId:m.id,groupId:m.relation!.id,rank:m.relation!.rank
+ })));
+ assert.deepEqual(opened.clipEvents,JSON.parse(before).clipEvents);
+ assert.deepEqual(opened.evidence,JSON.parse(before).evidence);
+ assert.deepEqual(resolveReadings(opened).assignments.map(m=>m.id),ids);
+ assert.deepEqual(nearby(opened,opened.assignments[0]).map(m=>m.tag.id),ids);
+ assert.equal(codeUsage(opened,opened.codes.find(c=>c.id===a.codeId)!)[0].role,'Independent');
+ assert.equal(independentCodes(opened),opened);
+ assert.ok(isStudy(opened));
+ const grouped=setAlternatives(opened,ids,b.id,'overlap');
+ const reloaded=independentCodes(JSON.parse(JSON.stringify(grouped)));
+ assert.ok(isStudy(reloaded));
+ assert.deepEqual(reloaded.legacyKeptMarks,opened.legacyKeptMarks);
+ assert.equal(relations(reloaded).size,1);
+ assert.deepEqual([...relations(reloaded).values()][0].map(m=>m.tag.id),[b.id,a.id]);
+ assert.equal(resolveReadings(reloaded).assignments.length,3);
+ assert.equal(relations(unlink(reloaded,reloaded.assignments.find(m=>m.id===b.id)!)).size,0);
+});
+
+test('compact clip times preserve short clips and distinct boundaries within a second',()=>{
+ const [a,b]=offsetStudy().evidence;
+ const outer={...a,start:7.417,end:42.311},inner={...b,start:18.248,end:45.721};
+ assert.equal(compactClipRange(outer,[inner]),'00:07–00:42');
+ assert.equal(compactClipRange(inner,[outer]),'00:18–00:45');
+ assert.equal(compactClipRange(inner,[{...outer,start:18.881}]),'00:18.248–00:45.721');
+ assert.equal(compactClipRange({...inner,end:18.9},[]),'00:18.248–00:18.9');
+ assert.equal(compactClipRange({...inner,end:undefined},[outer]),'00:18');
+});
+
+import {evidenceBooks,evidenceChoices,evidenceIndex,evidenceQuery,evidenceSummary,matchGroups,searchEvidence} from '../prototype/evidenceSearch';
+const matchingOptions={scope:'tasks',mode:'shared',query:'',codeId:'',sameTask:false} as const;
+function sampleIndex(s:Study,ids?:string[],tags?:string[]){
+ const origin=s.observations[0];
+ return evidenceIndex(s,origin,ids??collectEvidence(s,{observationId:origin.id}).map(r=>r.id),tags);
+}
+test('Evidence omits zero counts and searches notes, codebooks and display names',()=>{
+ assert.equal(evidenceSummary(0,1),'1 excerpt');
+ assert.equal(evidenceSummary(2,0,1),'2 clips · 1 note');
+ const s=createSample('tasks');
+ assert.ok(evidenceQuery('main   COMPARING')(collectEvidence(s)[0]));
+ const index=sampleIndex(s);
+ const other=searchEvidence(index,matchingOptions);
+ assert.deepEqual(new Set(other.map(h=>h.row.task?.id)),new Set(['O02','O03']));
+ const same=searchEvidence(index,{...matchingOptions,scope:'others',sameTask:true,query:'Participant 02 comparing'});
+ assert.deepEqual(same.map(h=>h.row.task?.id),['O04','O05']);
+ assert.equal(searchEvidence(index,{...matchingOptions,query:'absent'}).length,0);
+});
+test('matching uses exact code identity, visible seed records and participant tags',()=>{
+ const s=createSample('tasks');
+ s.codes.find(c=>c.id==='help')!.label=s.codes.find(c=>c.id==='explore')!.label;
+ s.participants[0].tags=s.participants[1].tags=['review'];
+ const index=sampleIndex(s,['A1'],['review']);
+ const results=searchEvidence(index,{...matchingOptions,scope:'others'});
+ assert.ok(results.length);
+ assert.ok(results.every(h=>h.row.participant==='P02'&&h.row.code?.id==='explore'));
+ assert.equal(index.patterns.size,0);
+ assert.equal(searchEvidence(sampleIndex(s,[]),matchingOptions).length,0);
+ assert.ok(searchEvidence(sampleIndex(s,[]),{...matchingOptions,mode:'all'}).length);
+});
+test('sequence search compares consecutive starts, never tied marks, unrelated recordings or alternative readings',()=>{
+ const s=createSample('tasks');
+ const options={...matchingOptions,mode:'sequence',pattern:JSON.stringify(['explore','help'])} as const;
+ const matches=()=>searchEvidence(sampleIndex(s),options);
+ assert.equal(matches().length,2);
+ const clip=s.evidence.find(e=>e.id==='E6')!,next=s.evidence.find(e=>e.id==='E8')!;
+ clip.recordingIds=['P01-S1-screen'];next.recordingIds=['P01-S1-room'];
+ assert.equal(matches().length,1);
+ clip.recordingIds=next.recordingIds=['P01-S1-screen','P01-S1-room'];
+ assert.equal(matches().length,2);
+ clip.start=next.start;
+ assert.equal(matches().length,1);
+ clip.start=52;
+ s.assignments[5].relation={kind:'choice',rank:1,id:'alt'};
+ s.assignments[7].relation={kind:'choice',rank:0,id:'alt'};
+ assert.equal(matches().length,1);
+ assert.ok(searchEvidence(sampleIndex(s),{...matchingOptions,mode:'all'}).some(h=>h.row.id==='A6'));
+});
+test('participant-wide excerpts stay single and do not masquerade as another task',()=>{
+ const s=createSample('tasks');
+ s.materials=['P01','P02'].map(id=>({id:'file-'+id,participantId:id,scope:'participant',role:'reference',kind:'text',label:'Debrief',path:'original.txt',src:'',annotations:[
+  {id:'quote',codeId:'explore',quote:'比较备选方案',text:''},{id:'note',text:'Check this later'}
+ ]}));
+ const index=sampleIndex(s);
+ assert.equal(searchEvidence(index,{...matchingOptions,query:'备选'}).length,0);
+ const q={...matchingOptions,scope:'others',query:'Debrief 备选'} as const;
+ const hits=searchEvidence(index,q);
+ assert.equal(hits.length,1);
+ assert.equal(hits[0].row.task,undefined);
+ assert.equal(searchEvidence(index,{...q,sameTask:true}).length,0);
+ assert.equal(searchEvidence(index,{...q,mode:'all',query:'later'}).length,1);
+});
+
+test('Evidence groups interleaved codes by book even when names repeat',()=>{
+ const [a,b,c]=createSample('tasks').codes;
+ const codes=[{...a,book:undefined},{...b,book:'Support',label:a.label},{...c,book:' Main '}];
+ assert.deepEqual(evidenceBooks(codes,code=>code).map(g=>[g.book,g.items.map(item=>item.id)]),
+   [['Main',[a.id,c.id]],['Support',[b.id]]]);
+});
+test('matching keeps repeated times together and separates distinct tasks, people and sequences',()=>{
+ const rows=collectEvidence(createSample('tasks'),{observationId:'O01'});
+ const [first,second]=rows.filter(r=>r.code?.id==='help');
+ const explore=rows.find(r=>r.code?.id==='explore')!,retry=rows.find(r=>r.code?.id==='retry')!;
+ const groups=matchGroups([{row:first},{row:explore},{row:second},{row:first,next:explore},{row:first,next:retry},
+   {row:{...first,task:{...first.task!,id:'repeat'}}},{row:{...first,participant:'another'}}]);
+ assert.equal(groups.length,3);
+ assert.deepEqual(groups[0].groups.map(g=>g.length),[2,1,1,1]);
+ assert.deepEqual(groups[0].groups[0].map(h=>h.row.id),[first.id,second.id]);
+});
+
+import {applyClipCode,clipCodeOptions} from '../prototype/clipEditing';
+test('adding another code keeps the same clip and counts independently of its alternatives',()=>{
+ const s=threeReadings(),primary=s.assignments[0];
+ const updated=applyClipCode(s,primary.id,'additional','reflect',48);
+ const extra=updated.assignments.at(-1)!;
+ assert.equal(updated.evidence,s.evidence);
+ assert.equal(updated.observations,s.observations);
+ assert.equal(extra.evidenceId,primary.evidenceId);
+ assert.equal(extra.relation,undefined);
+ assert.equal(updated.assignments[0],primary);
+ assert.equal(resolveReadings(updated).assignments.length,resolveReadings(s).assignments.length+1);
+ assert.throws(()=>applyClipCode(updated,primary.id,'additional','reflect',48));
+ assert.throws(()=>applyClipCode(updated,primary.id,'replace','reflect',48));
+ assert.ok(isStudy(updated));
+});
+test('replacing a grouped code preserves its primary role, timing and assignment identity',()=>{
+ const s=threeReadings(),primary=s.assignments[0],clip=s.evidence[0];
+ const fresh=addClipCode(s,s.codes.find(c=>c.id===primary.codeId)!,'New interpretation');
+ const next=applyClipCode(fresh.study,primary.id,'replace',fresh.code.id,48);
+ const mark=next.assignments[0];
+ assert.equal(mark.id,primary.id);
+ assert.equal(mark.codeId,fresh.code.id);
+ assert.deepEqual(mark.relation,primary.relation);
+ assert.equal(next.assignments.length,s.assignments.length);
+ assert.equal(next.evidence[0],clip);
+ assert.equal(resolveReadings(next).assignments.length,resolveReadings(s).assignments.length);
+ assert.ok(isStudy(next));
+});
+test('clip code actions filter wrong timing types, inactive and cross-book alternatives',()=>{
+ const s=threeReadings(),tag=s.assignments[0],clip=s.evidence[0],code=s.codes.find(c=>c.id===tag.codeId)!;
+ const other=s.codes.find(c=>c.id==='reflect')!;
+ other.book='Other';
+ const options=(action:'replace'|'additional')=>clipCodeOptions(s,tag,clip,code,action).map(c=>c.id);
+ assert.equal(options('replace').includes(other.id),false);
+ assert.ok(options('additional').includes(other.id));
+ assert.throws(()=>applyClipCode(s,tag.id,'replace',other.id,48));
+ assert.throws(()=>applyClipCode(s,tag.id,'additional','help',48));
+ other.archived=true;
+ assert.equal(options('additional').includes(other.id),false);
+});
+
+test('Find similar limits the code and sequence menu to the selected participants and tasks',()=>{
+ const s=createSample('tasks');
+ const origin=s.observations[0];
+ for(const o of s.observations.filter(o=>o.participantId!==origin.participantId&&o.task===origin.task)){
+   const clips=new Set(s.evidence.filter(e=>e.observationId===o.id).map(e=>e.id));
+   s.assignments=s.assignments.filter(a=>!clips.has(a.evidenceId)||a.codeId==='explore');
+ }
+ const index=sampleIndex(s);
+ const same={scope:'others',sameTask:true} as const;
+ const only=evidenceChoices(index,same);
+ assert.deepEqual([...only.codes],['explore']);
+ assert.equal(only.sharedDiffers,false);
+ assert.equal(only.showCodes,false);
+ assert.equal(only.sequences.size,0);
+ const all=evidenceChoices(index,{...same,sameTask:false});
+ assert.equal(all.showCodes,true);
+ assert.ok(all.sequences.size>0);
+ const sameRows=searchEvidence(index,{...matchingOptions,...same});
+ assert.ok(sameRows.length&&sameRows.every(h=>h.row.task?.task===origin.task&&h.row.participant!==origin.participantId));
+ assert.ok(searchEvidence(index,{...matchingOptions,...same,sameTask:false}).some(h=>h.row.task?.task!==origin.task));
+});
+test('Find similar retains access to alternatives even when there is only one matching code',()=>{
+ const s=createSample('tasks');
+ const index=sampleIndex(s);
+ const hit=index.hits.find(h=>h.row.participant!==index.origin.participantId&&h.row.code?.id==='explore')!;
+ const choices=evidenceChoices({...index,hits:[hit],primary:()=>false},{scope:'others',sameTask:false});
+ assert.equal(choices.sharedDiffers,true);
 });

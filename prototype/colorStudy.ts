@@ -4,18 +4,18 @@ import fixtures from './paletteFixtures.json';
 
 export const COLOR_ID = 'sample-color';
 const tools = ['Color Buddy','QualPal','Viz Palette','ColorExplorer'];
-const streams = [
+const books = [
   ['Behavior', '#2963AB', 'Explore', 'Evaluate', 'Fine-tune'],
   ['Tool interaction', '#0B8174', 'Check contrast', 'Preview', 'Generate'],
   ['Reasoning', '#9653AD', 'Accessibility', 'Aesthetics', 'Preference'],
   ['Response', '#B35922', 'Keep', 'Undo', 'Modify', 'Ignore'],
 ];
 export function colorStudy(): Study {
-  const codes: Code[] = streams.flatMap(([stream,color,...labels]) => labels.map(label => ({
-    id:label, label, color, stream, archived:false, version:1, definition:'',
-    kind:stream === 'Response' ? 'point' : 'interval',
+  const codes: Code[] = books.flatMap(([book,color,...labels]) => labels.map(label => ({
+    id:label, label, color, book, archived:false, version:1, definition:'',
+    kind:book === 'Response' ? 'point' : 'interval',
   })));
-  const s: Study = { schemaVersion:1, id:COLOR_ID, title:'Color Study', subtitle:'Synthetic palette study', template:'tasks',
+  const s: Study = { schemaVersion:1, codebookModel:1, id:COLOR_ID, title:'Color Study', subtitle:'Synthetic palette study', template:'tasks',
     codes, participants:[], sessions:[], observations:[], evidence:[], assignments:[], revisions:[], datasets:[], transcripts:[], views:[], materials:[] };
   fixtures.forEach(({ key, task, person, duration, colors, revert }) => {
     const participantId = key.split('-')[0], condition = tools[Math.floor(person/2)], recordingId = key+'-screen';

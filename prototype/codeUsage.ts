@@ -13,7 +13,17 @@ import {descendantIds} from './analysisData';
 // Expand only explicitly saved choices before retiring legacy definition trials.
 // Never infer a choice from matching names, ranges, or recording IDs.
 export function independentCodes(input:Study):Study{
-  const s=expandLegacy(restoreCodeAlternatives(input));
+  const expanded=expandLegacy(restoreCodeAlternatives(input));
+  // Keep both never changed analysis. Retire the old UI grouping on both
+  // local load and JSON import, retaining the exact membership for provenance.
+  const kept=expanded.assignments.flatMap(a=>a.relation?.kind==='keep'?
+    [{assignmentId:a.id,groupId:a.relation.id,rank:a.relation.rank}]:[]);
+  const s=kept.length?{...expanded,legacyKeptMarks:[...expanded.legacyKeptMarks??[],...kept],
+    assignments:expanded.assignments.map(a=>{
+      if(a.relation?.kind!=='keep')return a;
+      const {relation,...independent}=a;
+      return independent;
+    })}:expanded;
   if(!s.codes.some(c=>c.variantOf))return s;
   const codes=s.codes.map(c=>{
     if(!c.variantOf)return c;
@@ -25,7 +35,7 @@ export function independentCodes(input:Study):Study{
 }
 
 export type Usage={
-  id:string;participant:string;task?:Observation;version?:number;role:'Independent'|'Primary'|'Alternative'|'Kept together';
+  id:string;participant:string;task?:Observation;version?:number;role:'Independent'|'Primary'|'Alternative';
   source:string;location:string;range:string;note:string;start?:number;ids:string[];group?:string;peers?:string;primaryLabel?:string;
   clipId?:string;label:string;
 };
@@ -43,9 +53,9 @@ export function codeUsage(study:Study,code:Code){
     if(!task)continue;
     seen.add(clip.id);
     const rs=sessions.get(task.sessionId)??[],ids=codedIds(rs,clip);
-    const rel=tag.relation,members=rel&&groups.get(rel.id);
+    const rel=tag.relation?.kind==='choice'?tag.relation:undefined,members=rel&&groups.get(rel.id);
     const primary=members?.find(m=>!m.code.archived);
-    const role=!rel?'Independent':rel.kind==='keep'?'Kept together':(primary?primary.tag.id===tag.id:rel.rank===0)?'Primary':'Alternative';
+    const role=!rel?'Independent':(primary?primary.tag.id===tag.id:rel.rank===0)?'Primary':'Alternative';
     uses.push({id:tag.id,label:c.label,clipId:clip.id,participant:task.participantId,task,version:tag.codeVersion,role,
       source:ids.length&&rs.filter(r=>ids.includes(r.id)).every(r=>r.kind==='audio')?'Audio':'Video',
       location:recordingNames(rs,ids)||'Recording unspecified',ids,start:clip.start,range:clipRange(clip),note:clip.memo,

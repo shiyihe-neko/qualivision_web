@@ -1,3 +1,4 @@
+import {stackTimeline,type TimelineItem} from './timelineLanes';
 import type {ClipWindow} from './evidencePlayback';
 import {codedIds} from './recordingEvidence';
 import {clamp,timeWindow,trimRange} from './timelineTools';
@@ -36,25 +37,21 @@ export function brushRange(view:ClipWindow,from:number,to:number){
 
 // Pack by original time, not by pixel width. Adjacent intervals can share a
 // lane. For equal starts keep the longest bar above the shorter ones.
-export function overviewLanes<T extends {clip:{start:number;end?:number}}>(marks:readonly T[],view:ClipWindow){
-  const stops:{time:number;point:boolean}[]=[];
-  const bars=marks.filter(({clip:c})=>c.start<view.end&&(c.end===undefined?c.start>=view.start:c.end>view.start))
-    .sort(({clip:a},{clip:b})=>a.start-b.start||(b.end??b.start)-(a.end??a.start))
-    .map(mark=>{
-      const {start,end}=mark.clip;
-      const free=stops.findIndex(s=>s.time<start||s.time===start&&!s.point);
-      const lane=free<0?stops.length:free;
-      stops[lane]={time:end??start,point:end===undefined};
-      return {mark,lane,from:Math.max(start,view.start),to:Math.min(end??start,view.end)};
-    });
-  return {bars,count:stops.length};
+export function overviewLanes<T extends TimelineItem>(marks:readonly T[],view:ClipWindow){
+  const visible=marks.filter(({clip:c})=>c.start<view.end&&(c.end===undefined?c.start>=view.start:c.end>view.start))
+    .sort(({clip:a},{clip:b})=>a.start-b.start||(b.end??b.start)-(a.end??a.start));
+  const {positions,count}=stackTimeline(visible);
+  const bars=visible.map((mark,i)=>({
+    mark,lane:positions[i],from:Math.max(mark.clip.start,view.start),to:Math.min(mark.clip.end??mark.clip.start,view.end)
+  }));
+  return {bars,count};
 }
 
 // Only the elapsed part of a live mark can overlap a saved mark.
-export function codingLanes<T extends {clip:{start:number;end?:number}}>(
+export function codingLanes<T extends TimelineItem>(
   marks:readonly T[],view:ClipWindow,liveStart:number|undefined,time:number
 ){
-  const items:{clip:{start:number;end?:number};saved?:T}[]=marks.map(saved=>({clip:saved.clip,saved}));
+  const items:(TimelineItem&{saved?:T})[]=marks.map(saved=>({clip:saved.clip,choice:saved.choice,saved}));
   if(liveStart!==undefined&&time>liveStart)items.push({clip:{start:liveStart,end:time}});
   const {bars,count}=overviewLanes(items,view);
   return {count,bars:bars.map(({mark,...bar})=>({...bar,mark:mark.saved}))};
@@ -72,16 +69,10 @@ export function rangeStreams(codes:Code[],marks:Entry[],view:ClipWindow,width:nu
   for(const entry of marksInSelection(marks,view))group(entry.code).entries.push(entry);
   const minimum=spanOf(view)*12/Math.max(1,width);
   return [...streams].map(([key,stream])=>{
-    const ends:number[]=[];
-    const bars=stream.entries.map(entry=>{
-      const {clip}=entry;
-      const left=Math.max(view.start,clip.start)-(clip.end===undefined?minimum/2:0);
-      const next=ends.findIndex(t=>t<=left);
-      const lane=next===-1?ends.length:next;
-      ends[lane]=Math.max(left+minimum,clip.end??left);
-      return {...entry,lane};
-    });
-    return {key,codes:codeHierarchy(stream.codes).ordered,bars,height:Math.max(1,ends.length)};
+    const items=stream.entries.map(({clip,tag})=>({clip,choice:tag.relation?.kind==='choice'?tag.relation:undefined}));
+    const {positions,count}=stackTimeline(items,minimum);
+    const bars=stream.entries.map((entry,i)=>({...entry,lane:positions[i]}));
+    return {key,codes:codeHierarchy(stream.codes).ordered,bars,height:Math.max(1,count)};
   });
 }
 

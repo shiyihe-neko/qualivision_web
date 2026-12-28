@@ -2,8 +2,6 @@
 .studio .qa .se-analysis{margin:0}
 .studio .qa select{max-width:100%;min-width:0;padding:5px 8px;font-size:13px}
 .qa .qa-filters summary{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--teal);font-size:13px;font-weight:550;overflow-wrap:anywhere}
-.qa .qa-filters>summary:after{content:'⌄';margin-left:4px}
-.qa .qa-filters[open]>summary:after{content:'⌃'}
 .qa .qa-filters[open]{background:white;border:1px solid var(--line);border-radius:10px;padding:14px 18px}
 .qa .qa-filters .qv-contextbar{margin:14px 0}
 .qa .qa-filters .qv-contextbar svg{display:none}
