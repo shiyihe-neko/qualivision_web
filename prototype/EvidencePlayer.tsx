@@ -82,7 +82,7 @@ function Preview({clip,observation,recording:r,draft,setDraft,settings,setSettin
     const v=video.current;
     if(!v)return;
     if(v.currentTime-r.offset<start||v.currentTime-r.offset>=end-.001)seek(start);
-    void v.play().catch(e=>{if(e.name!=='AbortError'&&e.name!=='NotAllowedError')setError('Playback failed. Check this recording in Manage files.')});
+    void v.play().catch(e=>{if(e.name!=='AbortError'&&e.name!=='NotAllowedError')setError('Playback failed. Check this recording in Participants.')});
   }
   function finish(){
     if(loop){seek(start);play()}
@@ -114,7 +114,7 @@ function Preview({clip,observation,recording:r,draft,setDraft,settings,setSettin
     setDraft(next);
     seek(next[edge]);
   };
-  const failure=error||(!loading&&!source?'Recording unavailable. Restore the file in Manage files.':
+  const failure=error||(!loading&&!source?'Recording unavailable. In Participants, choose ⋯ → Re-upload file.':
     !range?'This recording does not cover the selected time. Try another recording.':'');
   return <>
     <div className="ev-screen">
@@ -131,7 +131,7 @@ function Preview({clip,observation,recording:r,draft,setDraft,settings,setSettin
         }}
         onClick={()=>playing?video.current?.pause():play()}
         onPlay={()=>{setPlaying(true)}} onPause={()=>setPlaying(false)}
-        onEnded={finish} onError={()=>setError('Cannot play this file. Check the recording in Manage files.')}/>}
+        onEnded={finish} onError={()=>setError('Cannot play this file. Check the recording in Participants.')}/>}
       {failure?<span role="alert">{failure}</span>:!ready?<span>Loading clip…</span>:r.kind==='audio'&&<span><FileAudio size={32}/> Audio recording</span>}
     </div>
     {ready&&<>

@@ -38,8 +38,6 @@
 .static-case pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:660px){.ba-fields{grid-template-columns:1fr}.studio .qv-modal.ba{padding:16px}.ba-tabs{gap:12px}.ba-tabs button{font-size:12px}.studio .qv-participant-hero{flex-wrap:wrap}.ba .ba-foot{gap:10px}.ba-scroll{max-height:40vh}.ba td,.ba th{padding:6px}.studio .ba-nav{max-width:100%}.ba .ba-nav select{max-width:100%}}
 
-.trial-matrix{margin:8px 0 20px;width:100%}.trial-matrix .ba-scroll{background:white;margin-top:12px;max-height:64vh}
-.studio .trial-matrix .qv-text-button{white-space:normal;text-align:left;overflow-wrap:anywhere}
 .studio .qv-participant-filters{flex-wrap:wrap}
 
 .studio .ba-wide{max-width:calc(100vw - 28px)}
@@ -54,7 +52,7 @@
 .studio .ba .qv-field :is(input,select){min-width:0;max-width:100%;width:100%;height:36px;font-size:13px;padding-block:5px}
 .studio .ba select{max-width:100%;text-overflow:ellipsis}
 .ba .ba-scroll td:first-child{width:53%}
-.ba .ba-scroll:has(th:nth-child(4)) td:first-child,.trial-matrix .ba-scroll td:first-child{width:auto}
+.ba .ba-scroll:has(th:nth-child(4)) td:first-child{width:auto}
 .ba .ba-preview{margin-top:18px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .ba .ba-preview :is(td,th):has(input){min-width:32px;width:36px}
 .ba .ba-preview td:nth-child(3){width:33%}

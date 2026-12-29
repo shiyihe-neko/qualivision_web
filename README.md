@@ -13,7 +13,7 @@ npm run dev -- --host 127.0.0.1
 
 Open the printed address, normally `http://127.0.0.1:5173/`.
 
-- [v0.7.72](http://127.0.0.1:5173/) starts with a project name. Add one participant or import folders, then create codes as needed. Tasks, conditions, and repeat visits can coexist. No template, CSV, or preset codebook is required.
+- [v0.7.73](http://127.0.0.1:5173/) starts with a project name. Add one participant or import folders, then create codes as needed. Tasks, conditions, and repeat visits can coexist. No template, CSV, or preset codebook is required.
 - [v0.5.1](http://127.0.0.1:5173/v0.5.1/) retains the three project templates and the original project library. The archived implementation is under `v0.5.1/prototype/`. Both apps are built and served together. Older Color Study and assignment demo links open the archive.
 - The two versions use different local project libraries and AI settings. The same origin still provides the original media by file ID. To work with an old project in v0.6, use **Export JSON** in v0.5.1 and **Restore project backup** in v0.6. Changes stay in that version. A v0.6 backup with an empty codebook or no template cannot be opened in v0.5.1.
 - `/legacy`: the original workspace. Its saved data uses a separate storage key.
@@ -28,7 +28,7 @@ Open the printed address, normally `http://127.0.0.1:5173/`.
 
 ## Workspace
 
-**Participants → Files** and **Workspace** share a participant, condition, task and attempt. Missing levels are hidden and single choices appear as labels. **Add file** uses the current selection. **Import files** opens batch assignment.
+**Participants** opens all tasks for one participant. Shared files appear once. Choose a task to see its shared and individual files or open that task in Workspace. **Add file** asks for a destination when several tasks are visible. **Import files** opens batch assignment.
 
 Use **File options** in either view to rename, replace or delete a file. The file list retains original filenames. Check the impact preview before replacing or deleting. **Unlink outcome** keeps the file in the project. **Delete file** removes it from the project and leaves the source on disk.
 
@@ -79,10 +79,14 @@ Use **File options** in either view to rename, replace or delete a file. The fil
 - In **Annotations**, check **Complete** under each codebook when you finish coding the task. Pending clips stay in the review queue. Analysis includes a completed stream even if others are unfinished. **All streams** requires all active streams. Preview includes pending video tasks with matching marks. **Complete only** excludes unfinished tasks. A completed task with no matches counts as zero.
 - When a code definition changes, open **Review** in **Evidence** for the current task or **Codebook** for all tasks. Play the affected clips and apply the change or keep the previous coding. Replacing a code on one clip affects only that clip. Use **Review similar clips** to select other clips with the original code and update them together. The project JSON records the code versions at review time.
 - **×** hides a recording. **Show all recordings** restores hidden views. The **⋯** menu can rename, move, replace or remove a recording. Move transfers source-specific clips, time notes and attached materials. Shared clips and notes stay with their other recordings. Removing a recording keeps task outcomes. Removing the last one leaves a static task.
-- **Participants → Manage files** lets you search one person’s files and replace one item. Review the affected records first. **Restore original** reconnects an unchanged recording without clearing coding. Verify the content yourself, as only the name and available duration are checked. **Undo** is available for the most recent file operation until the next project edit or reload.
-- **Replace** shows a confirmation before clearing dependent records. Replacing the only recording also clears its task submission. With multiple cameras, shared clips and time notes retain their remaining sources. Participant submissions and general notes survive recording changes. Replacing a script clears its annotations. Adding a transcript creates another source. Originals on disk remain intact.
+- **Participants → ⋯ → Re-upload file** handles missing and revised files. For matching filenames and recording durations, confirm the content is unchanged to keep coding. Choose **This is a revised file** for a new version with the same name and length. **Undo** is available for the most recent file operation until the next project edit or reload.
+- **Replace file** shows a confirmation before clearing dependent records. Replacing the only recording also clears its task submission. With multiple cameras, shared clips and time notes retain their remaining sources. Participant submissions and general notes survive recording changes. Replacing a script clears its annotations. Adding a transcript creates another source. Originals on disk remain intact.
 
 ## Participant folders and assignment
+
+**Participants** groups people and task files by condition. A person or session can appear in multiple conditions. Totals and selections count each person or session once. Shared files appear once under **All tasks**. Expand a participant name in **Project tables** to inspect source information. Filtering by condition carries across the three project tables. Collapsing a section only changes the view. CSV exports include all matching records, with one row per recording in Sessions and one row for each empty session.
+
+**Coding progress** on the Participants page counts tasks with a time range that match the participant search and tags. A task is complete when all active primary codebooks are marked **Complete** in Workspace. Select one codebook to track it separately. Collapsed conditions retain their totals. Each task shows its codebook status beside **Open workspace**. The Tasks CSV retains completion fields.
 
 **Participants → Project tables → Tasks** shows one task per row. **Order** records the position in the participant’s sequence. An empty order stays unknown. **Attempt** appears only when the same person repeats the same task under the same condition. QualiVision numbers these automatically and keeps the original task IDs. Different tools, multiple camera views and multiple outcomes do not count as repetitions.
 
@@ -102,7 +106,7 @@ The matching bar above the file table opens **Preview matches**. Review the prop
 2. Enter **Freestyle, Contrast, Theme** as the tasks. In D01, assign each take1–3 MP4 to Recording and each matching SRT to Transcript. Choose Order 1, 2, or 3 by take number for both. Set each task-named TXT to HEX palette and the corresponding task by name. Set interview.txt to **Participant** and **Interview**. Check **Outcome** to include it in comparisons.
 3. Select **All participants → Preview matches** and review the proposed assignments. Click **Apply**. An assignment to Order 1 follows the first task each participant completed.
 4. **Task & order → Paste orders from a spreadsheet** accepts the contents of orders.tsv. Paste one line per ID without a header, using commas or tabs. After the ID, include the condition when one person has multiple conditions, then each task once in actual order. Unique initials also work. Unknown order stays empty. Position is local to the participant and condition in this batch.
-5. **Review → Import batch** adds 40 people, 120 task records and 40 participant-level interviews. **Participants → Task matrix** switches between task and execution order, exports a CSV, and accepts a missing recording, SRT/VTT or outcome. Use Replace in Workspace to change an existing recording and clear its dependent records. A new batch appends tasks and never replaces earlier ones.
+5. **Review → Import batch** adds 40 people, 120 task records and 40 participant-level interviews. **Participants → Project tables → Tasks** switches between task and execution order, exports a CSV, and accepts a missing recording, SRT/VTT or outcome. Use Re-upload file in Workspace to review a recording change. A new batch appends tasks and never replaces earlier ones.
 
 ### Other layouts and limits
 

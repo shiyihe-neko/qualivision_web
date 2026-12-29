@@ -92,7 +92,7 @@ function ReferenceWorkspace({study,setStudy,participantId,seek,setObservationId,
       {m&&<button className="qv-text-button" onClick={()=>fileManager.open({m,action:'menu'})}>File options</button>}
       {m&&<InterviewOutcomeToggle study={study} setStudy={setStudy} id={m.id}/>}{m?.kind!=='text'&&<WorkspaceCodes {...{study,setStudy,notify}}/>}
     </div>
-    <div className="qv-research-layout"><section className="qv-panel se-dock">{m?.kind==='text'?<TextReader key={m.id} {...{study,setStudy,notify}} focus={target?.materialId===m.id&&target.annotationId?{id:target.annotationId}:undefined} material={m} time={0} seek={()=>{}} stop={()=>{}}/>:m&&<MaterialViewer key={m.id} material={m} study={study} setStudy={setStudy} sessionId="" observationStart={0} observationEnd={0} time={0} seek={()=>{}} onPlay={()=>{}} onRelink={file=>fileManager.open({m,action:'restore',file})} side="left"/>}</section><aside><WorkspaceNotes study={study} setStudy={setStudy} o={{participantId}}/></aside></div>
+    <div className="qv-research-layout"><section className="qv-panel se-dock">{m?.kind==='text'?<TextReader key={m.id} {...{study,setStudy,notify}} focus={target?.materialId===m.id&&target.annotationId?{id:target.annotationId}:undefined} material={m} time={0} seek={()=>{}} stop={()=>{}}/>:m&&<MaterialViewer key={m.id} material={m} study={study} setStudy={setStudy} sessionId="" observationStart={0} observationEnd={0} time={0} seek={()=>{}} onPlay={()=>{}} onRelink={file=>fileManager.open({m,action:'replace',file})} side="left"/>}</section><aside><WorkspaceNotes study={study} setStudy={setStudy} o={{participantId}}/></aside></div>
   </>;
 }
 function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, configureAI, observation, session, filterTags, setFilterTags, playback, setPlayback }: Props & { playback:Playback; setPlayback:React.Dispatch<React.SetStateAction<Playback>>; observation: Observation; session: Session }) {
@@ -181,7 +181,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
     setTime(next);setPartId(p.id);
     const r=session.recordings.find(r=>r.id===p.id)!;
     const player=players.current[p.id];
-    if(!player?.src){if(resume)notify('Recording unavailable. Restore the original in Manage files.');return}
+    if(!player?.src){if(resume)notify('Recording unavailable. Choose Re-upload file in the recording menu.');return}
     player.currentTime=next+r.offset;
     if(resume){
       applyPlayback(player,playback,true);
@@ -330,7 +330,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
       await master.play();
       if(!playingRef.current)return;
       activeRecordings.slice(1).forEach(r => { const v = players.current[r.id]; if (v && t + r.offset >= 0 && t + r.offset < v.duration) { v.currentTime = t + r.offset; void v.play().catch(() => undefined); } });
-    } catch { stop(); notify('Could not play this recording. Check its format or relink the original file.'); }
+    } catch { stop(); notify('Could not play this recording. Check its format or re-upload the original file.'); }
   };
   const changeBoard = (ids: string[]) => {
     stop();clearSelection();setClipEnd(undefined);setPending(null);setBoardIds(ids);
@@ -381,7 +381,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
   const relink=(recording:{id:string},file:File)=>{
     stop();
     const m=materials.find(m=>m.id===recording.id);
-    if(m)fileManager.open({m,action:'restore',file});
+    if(m)fileManager.open({m,action:'replace',file});
   };
   // Only allow undo while the last coding edit is still the current project state.
 
@@ -798,5 +798,5 @@ function TaskRecording({ recording, time, observation, master, playback, audible
     ref.current.currentTime = Math.max(0, Math.min(mediaTime, ref.current.duration || 0));
   }, onTimeUpdate: master ? () => { if (ref.current) sync(ref.current.currentTime - recording.offset); } : undefined, onEnded: master ? stop : undefined };
   return <div className="qv-task-recording"><div className={`qv-task-media ${recording.kind === 'audio' ? 'audio' : ''}`}>{source ? recording.kind === 'audio' ? <><FileAudio size={42}/><span>Audio-only task recording</span><div className="qv-waveform" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <i key={i} style={{ height: 8 + (i * 17 % 35) }}/>)}</div><audio {...props} ref={media => { ref.current = media; assignRef(media); }}/></> : <video {...props} playsInline ref={media => { ref.current = media; assignRef(media); }}/> : <div className="qv-video-empty"><Video size={30}/><span>{loading?'Loading recording…':error?'Could not check browser storage':recording.fileKey?'Recording missing in this browser':'No recording attached'}</span>
-    {!loading&&!error&&recording.fileKey&&<small>Open ⋯ and choose Restore original.</small>}</div>}{unavailable && <div className="qv-unavailable-frame">No recording at this task time</div>}<span className="qv-video-stamp">{clock(Math.max(0, mediaTime))}</span></div></div>;
+    {!loading&&!error&&recording.fileKey&&<small>Open ⋯ and choose Re-upload file.</small>}</div>}{unavailable && <div className="qv-unavailable-frame">No recording at this task time</div>}<span className="qv-video-stamp">{clock(Math.max(0, mediaTime))}</span></div></div>;
 }

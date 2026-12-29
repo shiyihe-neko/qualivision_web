@@ -1,12 +1,7 @@
-.fm-files{display:flex;flex-direction:column}
-.fm-list{overflow:auto;min-height:0}
-.fm-row,.fm-menu button,.fm-dialog footer,.fm-undo{display:flex;align-items:center;gap:12px}
-.fm-row{padding:11px 4px;border-top:1px solid var(--line);font-size:14px}
-.fm-row>div{flex:1;min-width:0}
-.fm-row>div,.fm-context{display:grid;gap:4px;overflow-wrap:anywhere}
-.fm-row svg{color:var(--muted);flex-shrink:0}
-.fm-row strong,.fm-context strong{font-weight:560}
-.fm-row small,.fm-context small{font-size:12px;color:var(--muted)}
+.fm-menu button,.fm-dialog footer,.fm-undo{display:flex;align-items:center;gap:12px}
+.fm-context{display:grid;gap:4px;overflow-wrap:anywhere}
+.fm-context strong{font-weight:560}
+.fm-context small{font-size:12px;color:var(--muted)}
 .fm-context{padding:12px;background:#f4f7f7;border-radius:7px;margin-bottom:18px}
 .fm-menu button{padding:12px;width:100%;border-radius:6px;text-align:left}
 .fm-menu button:hover{background:#f1f5f5}
@@ -14,8 +9,8 @@
 .fm-dialog fieldset{padding:0;margin:0;min-width:0;border:0}
 .fm-dialog p{font-size:14px;line-height:1.55;margin:10px 0;overflow-wrap:anywhere}
 .fm-dialog footer{justify-content:flex-end;margin-top:20px}
-.studio .fm-delete{color:white;background:#ad3327;border-color:#ad3327}
-.studio .fm-delete:hover:not(:disabled){background:#94271e;color:white}
+.qv-app.studio .qv-button.fm-delete{color:white;background:#ad3327;border-color:#ad3327}
+.qv-app.studio .qv-button.fm-delete:hover:not(:disabled){background:#94271e;color:white}
 .fm-undo{background:#e8f6f2;border:1px solid #b7dcd1;border-radius:8px;font-size:13px;padding:7px 12px;margin-top:10px}
 .fm-undo span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .qv-content>.fm-undo{position:fixed;bottom:18px;right:18px;max-width:calc(100vw - 36px);z-index:90;box-shadow:0 6px 20px #18273016}
@@ -26,7 +21,7 @@
 .studio .qv-board-tile>footer .qv-text-button{font-size:12px}
 .studio .qv-transport .part-number{white-space:nowrap;color:var(--teal);font-size:12px}
 .studio .qv-transport input[type=range]{min-width:45px}
-@media(max-width:600px){.studio .qv-transport{flex-wrap:wrap}.fm-row{gap:6px}}
+@media(max-width:600px){.studio .qv-transport{flex-wrap:wrap}}
 
 .fm-totals{padding:6px 18px 12px}
 .fm-destination{color:var(--teal);margin-top:5px}

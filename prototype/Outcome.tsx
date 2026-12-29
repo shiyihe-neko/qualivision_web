@@ -30,7 +30,7 @@ export function SingleResult({study,value,chart=false,large=false}:{study:Study;
   const colors = value?.colors ?? [];
   const dataFile=/\.(json|csv|tsv)$/i.test(m?originalFilename(m):'');
   return <div className={'result'+(large?' full':'')}>
-    {m && (m.kind === 'text' ? <div className={'result-text'+(dataFile?' result-data':'')}>{m.text}</div> : !src ? <span title={m.label}>Relink {compactFileName(m.label)}</span> :
+    {m && (m.kind === 'text' ? <div className={'result-text'+(dataFile?' result-data':'')}>{m.text}</div> : !src ? <span title={m.label}>Re-upload {compactFileName(m.label)}</span> :
       m.kind === 'image' ? <img alt={m.label} src={src}/> : large ? <object data={src} type="application/pdf"><a href={src} download={m.label}>Open PDF</a></object> : <span title={m.label}>{compactFileName(m.label)} · PDF</span>)}
     {!!colors.length && <div className={chart?'swatches bars':'swatches'} role="img" aria-label={colors.join(', ')}>
       {colors.map((color,i)=><div key={i} style={{backgroundColor:color,height:chart? [55,92,40,68,82,48][i%6]+'%':'100%'}} title={color}/>)}

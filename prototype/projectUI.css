@@ -1,5 +1,5 @@
 /* Common controls and panel surfaces use the Workspace palette. */
-.qv-app.studio .qv-panel,.qv-app.studio :is(.trial-matrix,.pt-panel,.qa-card,.submission:not(.selected)){
+.qv-app.studio .qv-panel,.qv-app.studio :is(.pt-panel,.qa-card,.submission:not(.selected)){
   background:white;border:1px solid var(--line);border-radius:15px;
   box-shadow:0 1px 2px #15182806,0 3px 10px #15182804
 }
@@ -39,7 +39,7 @@
 .studio .pf-bulk{justify-content:space-between;padding:4px 12px 10px}
 .studio .pf-rows{max-height:calc(100dvh - 340px);min-height:0;overflow:auto;overscroll-behavior:contain}
 .studio .pf-person,.studio .pf-row{display:grid;align-items:center;gap:10px;padding:8px 14px}
-.studio .pf-person{grid-template-columns:auto minmax(0,1fr) auto;padding-block:3px}
+.studio .pf-person{grid-template-columns:auto minmax(0,1fr) auto auto;padding-block:3px}
 .studio .pf-person>button[aria-pressed]{border:0;background:none;text-align:left;padding:7px 0;min-width:0;color:inherit}
 .studio .pf-columns input[type=checkbox]{margin:0;width:14px;height:14px}
 .studio .pf-person:hover,.studio .pf-row:hover{background:var(--surface)}
@@ -49,11 +49,9 @@
 .studio .pf-columns strong{font-size:13px;line-height:1.4;font-weight:500;overflow-wrap:anywhere}
 .studio .pf-detail .qv-contextbar{padding:14px 14px 4px;margin:0}
 .studio .pf-detail .pf-bar strong{font-weight:600;font-size:14px}
-.studio .pf-row{grid-template-columns:20px minmax(0,1fr) minmax(84px,16%) minmax(80px,20%) 28px 28px;min-height:52px}
+.studio .pf-row{grid-template-columns:20px minmax(0,1fr) minmax(110px,26%) 28px 28px;min-height:44px}
 .studio .pf-row+ .pf-row{border-top:1px solid var(--separator)}
 .studio .pf-row>svg{color:var(--muted)}
-.studio .pf .trial-matrix{overflow:hidden}
-.studio .pf .trial-matrix .ba-bar{padding:10px 14px;margin:0}
 @media(max-height:550px){.studio .pf-rows{max-height:280px}}
 @media(max-width:860px){
  .studio .pf-columns{grid-template-columns:minmax(0,1fr)}
@@ -67,4 +65,50 @@
  .studio .pf-row>button:first-of-type{grid-column:3}
  .studio .pf-row>button:last-child{grid-column:4}
  .studio .pf .switcher button{padding-inline:7px}
+}
+.studio .pf-detail .pf-remove{color:var(--muted);margin-left:4px}
+.studio .pf-detail .pf-remove:hover{color:#ad3327;background:#fff2ef}
+.studio .rc-dialog.pf-removal{width:min(464px,94vw)}
+.studio .pf-removal .rc-list{padding:16px 18px;color:var(--muted);overflow-wrap:anywhere}
+.pf-removal .rc-list strong{font-size:16px;color:var(--ink)}
+.pf-removal .rc-list small{display:block;margin-top:2px;font-size:12px}
+.pf-removal .rc-list p{margin:10px 0 0}
+.pf-removal .rc-list ul{display:flex;flex-wrap:wrap;gap:6px 16px;margin:12px 0;padding:10px 12px;list-style:none;background:var(--control);border-radius:8px;color:var(--ink)}
+.pf-removal footer{border-top:1px solid var(--line);justify-content:flex-end}
+.studio .pf-detail .pf-bar.qv-contextbar{padding:10px 14px;gap:10px;min-height:54px}
+.studio .pf-detail .pf-bar .pf-search{max-width:190px;min-width:0}
+.studio .pf-detail .pf-bar .pf-search input{padding:4px 0;background:none;border:none;box-shadow:none;min-width:0}
+.studio .pf-task{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:8px 14px;background:var(--surface);border-block:1px solid var(--separator)}
+.studio .pf-task:first-child{border-top:0}
+.studio .pf-task strong{font-weight:600}
+.studio .pf-task .pf-related{font-size:12px;color:var(--muted)}
+
+/* Keep coding progress visible when the file and participant lists are collapsed. */
+.studio .pf-coding,.studio .pf-progress,.studio .pf-book-status,.studio .pf-book-status>span{display:inline-flex;align-items:center;gap:8px}
+.studio .pf-coding{flex-wrap:wrap;gap:10px;min-height:33px}
+.studio .pf-coding>strong{font-size:14px;font-weight:600}
+.studio .pf-coding select{max-width:180px;min-height:32px;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:white;color:var(--ink);font-size:13px}
+.studio .pf-progress{white-space:nowrap;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex-shrink:0}
+.studio .pf-progress-overview{font-size:13px;color:var(--ink);gap:10px}
+.studio .pf-progress .pf-track{display:block;height:5px;width:54px;overflow:hidden;border-radius:5px;background:#d8dfe8}
+.studio .pf-progress .pf-track>span{display:block;height:100%;background:var(--teal);border-radius:inherit}
+.studio .pf-progress-overview .pf-track{width:clamp(84px,11vw,170px);height:7px}
+.studio .pf-progress-detail .pf-track{width:90px}
+.studio .pf-condition .qv-condition-header{flex-wrap:wrap;row-gap:4px}
+.studio .pf-condition .qv-condition-header .pf-progress{margin-left:auto}
+.studio .pf-condition .qv-condition-header .pf-ratio{color:var(--ink);font-weight:500}
+.studio .pf-person .qv-icon-button{grid-column:4}
+.studio .pf-person .pf-track{width:38px;height:4px}
+.studio .pf-book-status{flex-wrap:wrap;gap:4px 12px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.studio .pf-book-status>span{gap:5px;min-width:0}
+.studio .pf-book-status svg{flex-shrink:0}
+.studio .pf-book-status>span[data-complete=true]{color:#127455}
+@media(max-width:1100px){
+  .studio .pf-progress-person .pf-track,.studio .pf-progress-condition .pf-track{display:none}
+  .studio .pf-coding{gap:6px}
+  .studio .pf-progress-overview .pf-track{width:72px}
+}
+.studio .pf-people .qv-condition-header>strong{flex:0 1 auto;min-width:0}
+@media(min-width:1101px) and (max-width:1330px){
+  .studio .pf-progress-condition .pf-track{width:32px}
 }

@@ -261,3 +261,22 @@ export function replaceFile(study:Study,m:Material,key:string,fileName:string,du
   }
   return checked(next,'Replace '+m.label+' with '+fileName+'?\nClear '+(m.annotations?.length??0)+' file annotations and reset notes and clip links on '+(count||Number(!!supplemental))+' linked outcomes.\nKeep the file assignment, video coding and other files.');
 }
+
+// Matching metadata is only a hint. The user confirms the original before committing.
+// A revised file, including one with identical metadata, needs the full impact preview.
+export function reviewUpload(study:Study,m:Material,key:string,name:string,duration:number,text?:string,revised=false){
+  const media=m.kind==='audio'||m.kind==='video';
+  const sameDuration=!media||duration>0&&(!m.duration||Math.abs(m.duration-duration)<=0.1);
+  const sameText=m.kind!=='text'||(text!==undefined&&text===m.text);
+  const explicit=study.materials?.find(x=>x.id===m.id&&x.participantId===m.participantId);
+  if(!revised&&name===originalFilename(m)&&sameDuration&&sameText&&(explicit||m.role==='primary')){
+    const next=structuredClone(study);
+    const recording=m.role==='primary'&&next.sessions.find(s=>s.id===m.sessionId&&s.participantId===m.participantId)?.recordings.find(r=>r.id===m.id);
+    if(m.role==='primary'&&!recording)throw Error('This recording is no longer available.');
+    if(recording)Object.assign(recording,{fileKey:key,src:''});
+    if(explicit)Object.assign(next.materials!.find(x=>x.id===m.id)!,{fileKey:key,src:''});
+    const match=media?'The filename and duration match.':m.kind==='text'?'The filename and text match.':'The filename matches.';
+    return {original:true,change:checked(next,match+' Confirm this is the unchanged original to keep all coding, notes and links.')};
+  }
+  return {original:false,change:replaceFile(study,m,key,name,duration,text)};
+}

@@ -26,7 +26,7 @@ export function adapterUrl(endpoint: string) {
 export async function recordingFile(recording: Recording, signal: AbortSignal): Promise<Blob> {
   const stored = recording.fileKey ? await readFile(recording.fileKey) : undefined;
   if (stored) return stored;
-  if (!recording.src) throw new Error('Relink the original recording before transcription.');
+  if (!recording.src) throw new Error('Re-upload the original recording before transcription.');
   const result = await fetch(recording.src, { signal });
   if (!result.ok) throw new Error('Could not read the original recording.');
   return result.blob();

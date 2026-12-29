@@ -51,7 +51,7 @@ export default function MaterialViewer(props: Props) {
   return <div className={'qv-material-viewer '+(material.kind==='text'?'text':'')}>
     <div className="qv-viewer-tabs"><button aria-pressed={tab==='content'} onClick={()=>setTab('content')}>Content</button>
       <button aria-pressed={tab==='notes'} onClick={()=>setTab('notes')}><MessageSquare size={12}/>Codes & notes · {annotations.length}</button>
-      {material.kind==='text'&&<label className="qv-file-link ws-replace">Replace<input hidden type="file" aria-label={'Replace text '+material.label} accept=".txt,.srt,.vtt,.md,.json,.csv" onChange={e=>{const file=e.target.files?.[0];if(file)void replace(file);e.target.value=''}}/></label>}</div>
+      {material.kind==='text'&&<label className="qv-file-link ws-replace">Re-upload file<input hidden type="file" aria-label={'Re-upload text '+material.label} accept=".txt,.srt,.vtt,.md,.json,.csv" onChange={e=>{const file=e.target.files?.[0];if(file)void replace(file);e.target.value=''}}/></label>}</div>
     {tab==='content'?<>
       {material.kind==='text'?<TextMaterial {...props} selectQuote={selectQuote}/>:<ReferenceMaterial material={material} onPlay={props.onPlay} onRelink={props.onRelink}/>}
       {selection?composer:<button className="qv-annotate-link" onClick={()=>setTab('notes')}><MessageSquare size={12}/>{material.kind==='text'?'Select text to code · Add note':'Add note'}</button>}

@@ -1,8 +1,10 @@
 import {repeatedTasks,repeatField,taskNumber} from './taskRepetitions';
 import Help from './Help';
 import ProjectTable from './ProjectTable';
-import {FileCheck,projectRows,groupName,conditionName} from './projectTables';
-import {storedFileKeys,mediaDuration,storeFiles} from './fileStore';
+import {FileCheck,groupName,conditionName} from './projectTables';
+import {useFiles} from './fileContext';
+import {participantMaterials} from './materials';
+import {storedFileKeys} from './fileStore';
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowDownToLine, CheckCircle2, FileSpreadsheet, FileUp, Link2, Plus, Table2, Trash2, Users, Video, X } from 'lucide-react';
 import { confirmAction } from './dialogs';
@@ -13,8 +15,9 @@ export function DataTable({ rows, max = 100 }: { rows: Row[]; max?: number }) {
   const columns = [...new Set(rows.flatMap(Object.keys))];
   return <div className="qv-table-scroll"><table className="qv-table"><thead><tr>{columns.map(k => <th key={k}>{k}</th>)}</tr></thead><tbody>{rows.slice(0, max).map((r, i) => <tr key={i}>{columns.map(k => <td key={k}>{r[k] === null || r[k] === undefined ? <span className="qv-missing">Missing</span> : String(r[k])}</td>)}</tr>)}</tbody></table>{!rows.length && <div className="qv-empty">No records yet.</div>}{rows.length > max && <p className="qv-inline-note">{max} of {rows.length} rows<Help label="Table preview">Exports include all records.</Help></p>}</div>;
 }
-interface Props { openTrial:(id:string)=>void; study: Study; setStudy: React.Dispatch<React.SetStateAction<Study>>; notify: (s: string) => void }
-export default function Resources({ study, setStudy, notify,openTrial }: Props) {
+interface Props { filterTags?:string[];setFilterTags?:(tags:string[])=>void;openTrial:(id:string)=>void; study: Study; setStudy: React.Dispatch<React.SetStateAction<Study>>; notify: (s: string) => void }
+export default function Resources({ study, setStudy, notify,openTrial,filterTags,setFilterTags }: Props) {
+  const [condition,setCondition]=useState('');
   const [active, setActive] = useState(study.participants.length?'observations':'participants');
   const [pending, setPending] = useState<{ name: string; rows: Row[] } | null>(null);
   const [grain, setGrain] = useState<Dataset['grain']>('observation');
@@ -38,23 +41,15 @@ export default function Resources({ study, setStudy, notify,openTrial }: Props) 
   },[active,study.sessions]);
   const upload = useRef<HTMLInputElement>(null);
   const resources = [
-    { id: 'participants', label: "Participants", count: study.participants.length, icon: Users, grain: "Each row shows one participant, their conditions and their tasks." },
-    { id: 'observations', label: "Tasks", count: study.observations.length, icon: Table2, grain: "Each row is one person doing one task. Expand a participant ID for files and IDs. Open takes you to that task in Workspace." },
-    { id: 'media', label: "Sessions", count: study.sessions.length, icon: Video, grain: "Each session is a time period that can contain multiple tasks or recordings. Export includes one row per recording and keeps sessions without recordings." },
+    { id: 'participants', label: "Participants", count: study.participants.length, icon: Users, grain: "Participants appear in each applicable condition. The total counts each person once." },
+    { id: 'observations', label: "Tasks", count: study.observations.length, icon: Table2, grain: "Each row is one person doing one task. Expand a participant name for files and IDs. Open takes you to that task in Workspace." },
+    { id: 'media', label: "Sessions", count: study.sessions.length, icon: Video, grain: "Sessions may span conditions. The total counts each session once. CSV includes one row per recording and keeps empty sessions." },
     ...study.datasets.map(d => ({ id: d.id, label: d.name, count: d.rows.length, icon: FileSpreadsheet, grain: d.grain === 'participant' ? "One row per participant" : "One row per task" })),
   ];
   const selected = resources.find(r => r.id === active) ?? resources[0];
   const dataset = study.datasets.find(d => d.id === selected.id);
-  const currentRows=projectRows(study,selected.id,keys);
   const repeats=repeatedTasks(study.observations);
-  const taskCount=new Set(study.observations.map(o=>o.task)).size;
-  const participantCount=new Set(study.observations.map(o=>o.participantId)).size;
-  const recordingCount=study.sessions.reduce((n,s)=>n+s.recordings.length,0);
-  const count=(n:number,noun:string)=>n+' '+noun+(n===1?'':'s');
-  const summary=selected.id==='observations'?count(participantCount,'participant')+' · '+count(taskCount,'distinct task'):
-    selected.id==='media'?count(study.sessions.length,'session')+' · '+count(recordingCount,'recording'):
-    selected.id==='participants'?count(study.participants.length,'participant'):
-    dataset?.grain==='participant'?'Linked to participants':'Linked to tasks';
+  const currentRows=dataset?.rows??[];
   const preparedRows = pending?.rows.map(r => grain === 'participant' && scope !== 'all' && key === '__context' ? { ...r, participant_id: scope } : r) ?? [];
   const joinKey = key === '__context' ? 'participant_id' : key;
   const validation = validateDataset(study, preparedRows, grain, joinKey);
@@ -113,44 +108,39 @@ export default function Resources({ study, setStudy, notify,openTrial }: Props) 
     if(!isStudy(next)){notify('Check the participant details.');return}
     setStudy(next);setPerson(null);
   };
-  const restore=async(r:Recording,file:File)=>{
-    try{
-      const duration=await mediaDuration(file);
-      if(!duration||file.name!==(r.path?.split('/').pop()||r.label)||(r.duration&&Math.abs(r.duration-duration)>0.1)){
-        notify('Select the original recording with the same filename and length.');return;
-      }
-      if(!await confirmAction('Is this the original file for '+(r.path||r.label)+'? This will keep all coding and notes.'))return;
-      const fileKey=uid('file');
-      await storeFiles([{key:fileKey,file}]);
-      setStudy(s=>({...s,sessions:s.sessions.map(session=>({...session,recordings:session.recordings.map(x=>x.id===r.id?{...x,fileKey}:x)})),
-        materials:s.materials?.map(m=>m.id===r.id?{...m,fileKey}:m)}));
-      notify('Original recording connected.');
-    }catch{notify('Could not save the recording in this browser.')}
+  const manager=useFiles();
+  const reupload=(r:Recording,file:File)=>{
+    const session=study.sessions.find(s=>s.recordings.includes(r));
+    const m=session&&participantMaterials(study,session.participantId).find(x=>x.id===r.id);
+    if(m)manager.open({m,action:'replace',file});
+    else notify('This recording is no longer available.');
   };
-  return <section className="pt-area">
-    <div className="pt-panel">
-      <div className="pt-tabs">{resources.map(r=><button key={r.id} aria-pressed={selected.id===r.id} onClick={()=>setActive(r.id)}>
-        <r.icon size={16}/>{r.label}<span>{r.count}</span></button>)}</div>
-      <div className="pt-toolbar">
-        <span className="pt-note">{summary}
-          <Help label={selected.label}>{selected.grain}{dataset?' · Linked by '+dataset.key:''}</Help></span>
-        <div className="ba-nav">
-          {selected.id==='participants'&&<button className="qv-button" onClick={()=>{setEditingPerson(false);setPerson({id:'',name:'',group:''})}}><Plus size={14}/>Participant</button>}
-          {selected.id==='media'&&<button className="qv-button" disabled={!study.participants.length} onClick={()=>setNewSession({id:uid('session'),participantId:study.participants[0].id,label:'',duration:0,recordings:[]})}><Plus size={14}/>Session</button>}
+  const actions=<>
+          {selected.id==='participants'&&<button className="qv-button" onClick={()=>{setEditingPerson(false);setPerson({id:'',name:'',group:''})}}><Plus size={14}/>Add participant</button>}
+          {selected.id==='media'&&<button className="qv-button" disabled={!study.participants.length} onClick={()=>setNewSession({id:uid('session'),participantId:study.participants[0].id,label:'',duration:0,recordings:[]})}><Plus size={14}/>Add session</button>}
           {selected.id==='observations'&&<button className="qv-button" onClick={addObservation}><Plus size={14}/>Add task</button>}
           {!!study.participants.length&&<button className="qv-button" onClick={()=>upload.current?.click()}><FileUp size={15}/>Import CSV</button>}
           <input hidden type="file" ref={upload} accept=".csv,text/csv" onChange={e=>{const f=e.target.files?.[0];if(f)void read(f);e.target.value=''}}/>
-          <button className="qv-button" disabled={!currentRows.length||(selected.id==='media'&&!keys)} onClick={()=>download(selected.id+'.csv',toCsv(currentRows),'text/csv')}><ArrowDownToLine size={15}/>Export CSV</button>
+  </>;
+  return <section className="pt-area">
+    <div className="pt-panel">
+      <div className="pt-tabs">{resources.map(r=><button key={r.id} title={r.grain} aria-pressed={selected.id===r.id} onClick={()=>setActive(r.id)}>
+        <r.icon size={16}/>{r.label}<span>{r.count}</span></button>)}</div>
+      {dataset&&<div className="pt-toolbar">
+        <span className="pt-note">{selected.grain} · Linked by {dataset.key}</span>
+        <div className="ba-nav">
+          {actions}
+          <button className="qv-button" disabled={!currentRows.length} onClick={()=>download(selected.id+'.csv',toCsv(currentRows),'text/csv')}><ArrowDownToLine size={15}/>Export CSV</button>
           {dataset&&<button className="qv-icon-button" aria-label="Remove dataset" onClick={async()=>{
             if(await confirmAction('Remove this external dataset? The original CSV file will not change.')){
               setStudy(p=>({...p,datasets:p.datasets.filter(d=>d.id!==dataset.id)}));setActive('observations');
             }
           }}><Trash2 size={15}/></button>}
         </div>
-      </div>
-      {dataset?<DataTable rows={currentRows} max={currentRows.length}/>:<ProjectTable key={selected.id} study={study} view={selected.id} keys={keys}
+      </div>}
+      {dataset?<DataTable rows={currentRows} max={currentRows.length}/>:<ProjectTable {...{condition,setCondition,actions,setStudy,notify,filterTags,setFilterTags}} key={selected.id} study={study} view={selected.id} keys={keys}
         openTrial={openTrial} editTrial={o=>{setNewObs({...o,task:taskLabel(study,o.task),condition:conditionName(o.condition)});setEditingObservation(true)}}
-        editPerson={p=>{setEditingPerson(true);setPerson({...p,name:p.name===p.id?'':p.name,group:groupName(p.group)})}} editSession={s=>setNewSession({...s})} restore={restore}/>}
+        editPerson={p=>{setEditingPerson(true);setPerson({...p,name:p.name===p.id?'':p.name,group:groupName(p.group)})}} editSession={s=>setNewSession({...s})} reupload={reupload}/>}
     </div>
     {!!study.participants.length&&<details className="project-id-lists"><summary>Export IDs for spreadsheets</summary><button className="qv-button" onClick={() => download('participant-ids.csv', toCsv(study.participants.map(p => ({ participant_id: p.id }))), 'text/csv')}><ArrowDownToLine size={14}/>Participant IDs</button><button className="qv-button" disabled={!study.observations.length} onClick={() => download('observation-ids.csv', toCsv(study.observations.map(o => ({ observation_id: o.id, participant_id:o.participantId,task:o.task,condition:conditionName(o.condition),...repeatField(repeats,o.id),execution_order:o.order??null }))), 'text/csv')}><ArrowDownToLine size={14}/>Task IDs</button></details>}
     {pending && <div className="qv-modal-backdrop"><section className="qv-modal qv-modal-wide" role="dialog" aria-modal="true" aria-label="Import CSV"><button className="qv-modal-close" aria-label="Close" onClick={() => setPending(null)}><X size={20}/></button><h2>Import CSV</h2><label className="qv-field">Dataset name<input value={pending.name} onChange={e => setPending({ ...pending, name: e.target.value })}/></label><div className="qv-form-row"><label className="qv-field"><span>Each row represents<Help label="Row type">Choose Participant for one row per person or Task for each task they completed.</Help></span><select value={grain} onChange={e => { setGrain(e.target.value as Dataset['grain']); setKey(''); }}><option value="participant">One participant</option><option value="observation">One task</option></select></label><label className="qv-field">Data scope<select value={scope} onChange={e => { setScope(e.target.value); if (key === '__context') setKey(''); }}><option value="all">Entire project</option>{study.participants.map(p => <option key={p.id} value={p.id}>Only  {p.id} · {p.name}</option>)}</select></label></div><label className="qv-field"><span>Link to {grain === 'participant' ? 'participant_id' : 'observation_id'}<Help label="Link column">Select the CSV column containing matching project IDs.</Help></span><select value={key} onChange={e => setKey(e.target.value)}><option value="">Select a join column</option>{Object.keys(pending.rows[0]).map(k => <option key={k} value={k}>{k}</option>)}{grain === 'participant' && scope !== 'all' && pending.rows.length === 1 && <option value="__context">No ID column · Bind to the selected participant</option>}</select></label>

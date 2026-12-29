@@ -27,10 +27,6 @@
 .pt-detail dt{font-size:12px;color:#647781;margin-bottom:3px}
 .pt-detail dd{margin:0;user-select:all}
 .pt-empty{color:#81939e}
-.pt-pending,.pt-done{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#586d7a}
-.pt-pending:before,.pt-done:before{content:'';height:6px;width:6px;border-radius:50%;background:#9eb0b7}
-.pt-done,.pt-file{color:var(--teal)}
-.pt-done:before{background:var(--teal)}
 .pt-file{min-height:21px;color:#3f625c;flex-wrap:wrap}
 .pt-missing{color:#92430b}
 .pt-panel .qv-table-scroll{max-height:58vh}
@@ -49,3 +45,25 @@
   .pt-toolbar .qv-button{padding-inline:8px}
   .studio .qv-participant-filters .switcher{max-width:100%}
 }
+
+.studio .qv-condition-header{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:7px 14px;text-align:left;background:var(--surface);color:var(--ink);border:0;border-bottom:1px solid var(--separator);font-size:13px}
+.studio .qv-condition-header strong{font-weight:600;overflow-wrap:anywhere;white-space:normal}
+.studio .qv-condition-header span{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.studio .qv-condition-header svg{color:var(--muted);flex-shrink:0}
+.studio .qv-condition-header:hover{background:var(--soft);color:var(--teal)}
+.studio .qv-condition-header:focus-visible{outline-offset:-2px}
+.studio .pf-detail .qv-condition-header{border-left:3px solid var(--teal);background:var(--soft)}
+.studio .pf-detail .pf-task{background:white;border-top:0;padding-left:36px}
+.studio .pf-detail .pf-task strong{color:var(--ink)}
+.studio .pf-condition>.qv-condition-header{position:sticky;top:0;z-index:1}
+.studio .pt-scroll th[scope=rowgroup]{position:static;padding:0;max-width:none}
+.studio .pt-scroll th[scope=rowgroup] button{background:var(--soft);border-left:3px solid var(--teal)}
+.studio .pt-scroll th[scope=rowgroup] button:hover{color:var(--teal)}
+.studio .pt-scroll thead th{background:white}
+.pt-controls{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.studio .pt-tools input{width:clamp(130px,15vw,220px)}
+.studio .pt-tools select{max-width:min(200px,100%)}
+.pt-detail details{padding:4px 24px}
+.pt-detail details summary{cursor:pointer;color:var(--teal);font-size:12px}
+.pt-detail details dl{padding-inline:0}
+@media(max-width:760px){.pt-controls{margin-left:0}.pt-controls .qv-button{padding-inline:7px}}

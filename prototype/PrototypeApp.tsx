@@ -12,7 +12,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, ChartNoAxesCombined, Check, CircleHelp, Database, Film, GitBranch, Plus, Settings2, X } from 'lucide-react';
 import {ProjectForm,ProjectStart,projectFromFile} from './ProjectForm';
 import { migrateSampleToEnglish } from './sampleMigration';
-import { download, isStudy, Page, Study } from './model';
+import { download, isStudy, Page, participantLabel, Study } from './model';
 import {RecodeProvider} from './ClipRecode';
 import {WorkspaceJump} from './ClipActions';
 import Workspace,{type WorkspaceSeek} from './Workspace';
@@ -79,8 +79,11 @@ function ProjectApp({initial}:{initial:Initial}){
   const study = library.projects.find(p => p.id === library.active)!;
   const [importing, setImporting] = useState<boolean|'single'|'demo'>(false);
   const [undo,setUndo]=useState<{before:Study;next:Study}>();
+  const [removal,setRemoval]=useState<{before:Study;next:Study;name:string;context:string;tags:string[]}>();
+  useEffect(()=>{if(removal&&removal.next!==study)setRemoval(undefined)},[study,removal]);
   const dismissImport=()=>setImporting(false);
   const [page, setPage] = useState<Page>(study.participants.length?'workspace':'data');
+  const [trackedBook,setTrackedBook]=useState('');
   const [filterTags, setFilterTags] = useState<string[]>([]);
   const [observationId, setObservationId] = useState(()=>lastTask(study)?.id ?? '');
   const [seek, setSeek] = useState<WorkspaceSeek>({ time: 0, tick: 0 });
@@ -96,7 +99,7 @@ function ProjectApp({initial}:{initial:Initial}){
   useEffect(()=>{if(page==='compare')setComparedStudy(study.id);else document.querySelectorAll<HTMLMediaElement>('.case-media video').forEach(v=>v.pause()); window.scrollTo(0,0);},[page,study.id]);
   useEffect(() => {
     const task=lastTask(study);
-    setFocusId('');setFilterTags([]);setObservationId(task?.id??'');
+    setFocusId('');setFilterTags([]);setTrackedBook('');setObservationId(task?.id??'');
     setSeek({time:task?.start??0,tick:Date.now()});
   },[study.id]);
   // A clip request is consumed on mount. Subsequent navigation must not reopen it.
@@ -139,6 +142,11 @@ function ProjectApp({initial}:{initial:Initial}){
     const person=study.observations.find(o=>o.id===id)?.participantId;
     if(filterTags.some(tag=>!study.participants.find(p=>p.id===person)?.tags?.includes(tag))) setFilterTags([]);
     setObservationId(id); setSeek({ observationId:id, time: time ?? study.observations.find(o => o.id === id)!.start, tick: Date.now(), recordingIds }); setPage('workspace'); };
+  const resetParticipant=(context:string,tags:string[])=>{
+    setObservationId(context);setFilterTags(tags);setFocusId('');setComparedStudy('');
+    setSeek({time:0,tick:Date.now()});setUndo(undefined);
+    try{sessionStorage.removeItem(storagePrefix+'qv-current-task:'+study.id)}catch{}
+  };
   const importBackup = async (file: File) => {
     try {
       const value=await projectFromFile(file);
@@ -154,7 +162,7 @@ function ProjectApp({initial}:{initial:Initial}){
   return <ResearchProvider study={study} key={study.id}><div className="qv-app studio">
     <header className="app-header">
       <StudioBrand/>
-      <small className="version-label">v0.7.72</small>
+      <small className="version-label">v0.7.73</small>
       <div className="study-select"><select aria-label="Current study" value={study.id} onChange={async e=>{
         const active=e.target.value;
         if(!await canLeave())return;
@@ -193,7 +201,20 @@ function ProjectApp({initial}:{initial:Initial}){
         }} seek={seek} notify={notify} onImport={() => setImporting(true)}/>}
         {page === 'codes' && <Codebook study={study} setStudy={setStudy} openEvidence={openEvidence} notify={notify}/>}
         {page==='data'&&undo?.next===study&&<div className="ba-undo">Latest import · {taskCount(study.observations.length-undo.before.observations.length)}<button className="qv-text-button" onClick={()=>{setStudy(undo.before);setUndo(undefined);setObservationId(undo.before.observations[0]?.id??'');setFocusId('');notify('Batch undone.')}}>Undo batch</button></div>}
-        {page === 'data' && <ParticipantLibrary observationId={observationId} selectContext={setObservationId} single={()=>setImporting('single')} openTrial={id=>openEvidence(id)} filterTags={filterTags} setFilterTags={setFilterTags} study={study} setStudy={setStudy} notify={notify} onImport={() => setImporting(true)} openParticipant={openParticipant}/>}
+        {removal?.next===study&&<div className="fm-undo" role="status">
+          <span>Deleted {removal.name}</span>
+          <button className="qv-text-button" disabled={hasDraft} onClick={()=>{
+            setStudy(s=>s===removal.next?removal.before:s);resetParticipant(removal.context,removal.tags);setRemoval(undefined);
+          }}>Undo</button>
+          <button className="qv-icon-button" aria-label="Dismiss undo" onClick={()=>setRemoval(undefined)}><X size={14}/></button>
+        </div>}
+        {page === 'data' && <ParticipantLibrary book={trackedBook} setBook={setTrackedBook}
+          blocked={saveError|| (hasDraft?'Save or cancel drafts first.':undefined)}
+          removed={(next,id,context,tags)=>{
+            const original=study.observations.find(o=>o.id===observationId&&o.participantId===id)??study.observations.find(o=>o.participantId===id);
+            setRemoval({before:study,next,name:participantLabel(study,id),context:original?.id??'materials:'+id,tags:filterTags});
+            setStudy(s=>s===study?next:s);resetParticipant(context,tags);
+          }} observationId={observationId} selectContext={setObservationId} single={()=>setImporting('single')} openTrial={id=>openEvidence(id)} filterTags={filterTags} setFilterTags={setFilterTags} study={study} setStudy={setStudy} notify={notify} onImport={() => setImporting(true)} openParticipant={openParticipant}/>}
         {page === 'analysis' && <Analysis key={study.id} inspect={id=>{setFocusId(id);setPage('compare')}} filterTags={filterTags} setFilterTags={setFilterTags} study={study} setStudy={setStudy} openEvidence={openEvidence} notify={notify}/>}
         {page === 'ai' && <AISettings notify={notify}/>}
         {page === 'guide' && <Guide navigate={setPage} demo={()=>setImporting('demo')}/>}

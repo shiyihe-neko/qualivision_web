@@ -4777,3 +4777,189 @@ test('batch hierarchy edits check the final tree and reject cyclic edits atomica
   assert.equal(swapped.revisions.length,2);
   assert.ok(isStudy(swapped));
 });
+
+import {participantRemoval} from '../prototype/participantRemoval';
+test('participant deletion uses stable IDs, removes dependent rows and keeps a complete undo snapshot',()=>{
+  const s=createSample('tasks');
+  s.participants[1].name=s.participants[0].name;
+  s.workspaceNotes=s.participants.map(p=>({id:'note-'+p.id,participantId:p.id,text:'Test note'}));
+  const before=structuredClone(s);
+  const {next,impact}=participantRemoval(s,'P01');
+  assert.deepEqual(s,before);
+  assert.deepEqual(next.participants,before.participants.slice(1));
+  assert.deepEqual(next.workspaceNotes,s.workspaceNotes.slice(1));
+  assert.equal(next.sessions.length,4);
+  assert.equal(next.transcripts.length,20);
+  assert.equal(next.evidence.length,23);
+  assert.equal(next.assignments.length,23);
+  assert.equal(observationRows(next,filters,'all','performance').length,5);
+  assert.equal(impact.find(([,k])=>k==='table row')?.[0],4);
+  assert.deepEqual(next.codes,before.codes);
+  assert.deepEqual(next.revisions,before.revisions);
+  assert.ok(isStudy(JSON.parse(JSON.stringify(next))));
+  assert.throws(()=>participantRemoval(next,'P01'),/no longer/);
+});
+test('participant deletion removes affected snapshots, preserves prose and never widens saved filters',()=>{
+  const s=createSample('tasks');
+  const base={title:'Saved',created:'2026-01-01',note:'',rows:[],scope:''};
+  s.analysisResults=[
+    {...base,id:'mixed',origins:{participants:['P01','P02'],tasks:[],clips:[]}},
+    {...base,id:'linked',rows:[{observation_id:'O01'}]},
+    {...base,id:'other',origins:{participants:['P02'],tasks:[],clips:[]}},
+    {...base,id:'legacy'}
+  ];
+  s.report={title:'',question:'',findings:[{id:'f',title:'',interpretation:'Keep prose',items:s.analysisResults.map(({id})=>({id}))}]};
+  const view={name:'Saved',group:'',metric:'',participant:'P01',task:'',condition:'',weighting:'',codeId:'',datasetId:'',spec:'',query:''};
+  s.views=[{...view,id:'single'},{...view,id:'mixed',participantIds:['P01','P02']},{...view,id:'all',participant:''}];
+  assert.ok(isStudy(s));
+  const {next,checkResults}=participantRemoval(s,'P01');
+  assert.deepEqual(next.analysisResults?.map(r=>r.id),['other','legacy']);
+  assert.equal(checkResults,1);
+  assert.deepEqual(next.report?.findings[0].items,[{id:'other'},{id:'legacy'}]);
+  assert.equal(next.report?.findings[0].interpretation,'Keep prose');
+  assert.deepEqual(next.views,[{...view,id:'mixed',participant:'P02',participantIds:['P02']},s.views[2]]);
+});
+test('participant deletion clears only the matching media, coding history, variants and pending imports',()=>{
+  const s=colorStudy(),o=s.observations[0],id=o.participantId,other=s.participants[1].id;
+  const sources=[id,other].map(participant=>({id:'file-'+participant,participant,condition:'A',taskFolder:'',relative:'',path:'notes.txt',
+    label:'Notes',kind:'text' as const,duration:0,purpose:'reference' as const,target:''}));
+  s.assignmentDraft={sources,tasks:['Task'],label:'Batch',condition:'A',sequences:Object.fromEntries(sources.map(f=>[JSON.stringify([f.participant,'A']),['Task']])),
+    names:{participants:{[id]:'Alias'},files:{[sources[0].id]:'Notes'}}};
+  s.streamPairs=[{id:'pair',stream:'Behavior',labels:['a','b'],tasks:[{observationId:o.id,reviewed:false,at:'2026-01-01',fill:false,marks:[[],[]]}]}];
+  s.codingPlans=[{id:'plan',name:'Plan',book:'Behavior',edits:[{id:'edit',observationId:o.id,marks:[]}]}];
+  s.clipEvents=[{id:'event',task:o.id,items:[],action:'test',at:'2026-01-01'}];
+  s.legacyKeptMarks=[{assignmentId:s.assignments[0].id,groupId:'group',rank:0}];
+  assert.ok(isStudy(s));
+  const {next}=participantRemoval(s,id);
+  assert.deepEqual(next.materials,s.materials!.filter(m=>m.participantId!==id));
+  assert.deepEqual(next.assignmentDraft?.sources,[sources[1]]);
+  assert.deepEqual(next.assignmentDraft?.sequences,{[JSON.stringify([other,'A'])]:['Task']});
+  assert.deepEqual(next.assignmentDraft?.names,{participants:{},files:{}});
+  assert.deepEqual(next.streamPairs?.[0].tasks,[]);
+  assert.deepEqual(next.codingPlans?.[0].edits,[]);
+  assert.deepEqual(next.clipEvents,[]);
+  assert.deepEqual(next.legacyKeptMarks,[]);
+  assert.equal(participantRemoval(next,other).next.assignmentDraft,undefined);
+});
+test('removing the last participant leaves a valid empty project with its codebook',()=>{
+  for(const sample of [createSample('tasks'),createSample('sessions'),colorStudy()]){
+    let s=sample;
+    for(const p of sample.participants)s=participantRemoval(s,p.id).next;
+    assert.ok(isStudy(JSON.parse(JSON.stringify(s))));
+    assert.deepEqual(s.codes,sample.codes);
+    for(const rows of [s.participants,s.observations,s.sessions,s.evidence,s.assignments,s.transcripts,s.materials??[],...s.datasets.map(d=>d.rows)])assert.equal(rows.length,0);
+  }
+});
+
+import {participantTasks} from '../prototype/participantTasks';
+import {reviewUpload} from '../prototype/fileChanges';
+test('All tasks lists every file once and a selected task includes its shared sources',()=>{
+  const s=upgradeMaterials(createSample('tasks'));
+  s.taskAliases={'Route planning':'Route'};
+  const {files,sections,overview}=participantTasks(s,'P01');
+  assert.equal(sections.length,3);
+  assert.ok(sections[0].label.includes('Route')&&!sections[0].label.includes('planning'));
+  assert.notEqual(sections[0].label,sections[1].label);
+  assert.deepEqual(overview.flatMap(g=>g.files.map(m=>m.id)).sort(),files.map(m=>m.id).sort());
+  const shared=overview.find(g=>g.label==='Shared files')!;
+  assert.ok(shared.files.some(m=>m.id==='P01-interview-text'));
+  assert.ok(sections.every(g=>g.files.some(m=>m.id==='P01-interview-text')));
+  assert.ok(files.every(m=>m.participantId==='P01'));
+  s.observations.push({...s.observations[0],id:'again',trial:2});
+  assert.ok(participantTasks(s,'P01').sections.at(-1)?.label.includes('Attempt 2'));
+});
+test('one upload flow offers preservation for original recordings and separately previews revised copies',()=>{
+  const s=colorStudy(),o=s.observations[0],r=s.sessions[0].recordings[0];
+  r.path='folder/source.mp4';r.label='My display name';r.fileKey='missing';r.src='';
+  const m=participantMaterials(s,o.participantId).find(x=>x.id===r.id)!;
+  const match=reviewUpload(s,m,'reconnected','source.mp4',r.duration!);
+  assert.equal(match.original,true);
+  assert.equal(match.change.next.sessions[0].recordings[0].label,r.label);
+  assert.equal(match.change.next.sessions[0].recordings[0].fileKey,'reconnected');
+  assert.deepEqual(match.change.next.evidence,s.evidence);
+  assert.deepEqual(match.change.next.assignments,s.assignments);
+  assert.equal(r.fileKey,'missing');
+  for(const [name,duration,revised] of [['source.mp4',r.duration!,true],['source.mp4',r.duration!+1,false],['different.mp4',r.duration!,false]] as const){
+    const result=reviewUpload(s,m,'new',name,duration,undefined,revised);
+    assert.equal(result.original,false);
+    assert.ok(result.change.next.evidence.length<s.evidence.length);
+    assert.match(result.change.summary,/clears/);
+  }
+});
+test('task CSV retains the filtered order, task IDs and file details',()=>{
+  const s=upgradeMaterials(createSample('tasks'));
+  const selected=[s.observations[4],s.observations[0]];
+  const rows=projectRows(s,'observations',undefined,selected);
+  assert.deepEqual(rows.map(r=>r.observation_id),selected.map(o=>o.id));
+  assert.equal(rows[0].group,'Novice');
+  assert.match(String(rows[0].recording),/Screen recording/);
+  assert.ok(rows[0].transcript);
+  assert.ok('outcome' in rows[0]&&'coding_reviewed' in rows[0]);
+});
+
+import {conditionGroups,peopleByCondition} from '../prototype/conditionGroups';
+import {filteredProjectRows} from '../prototype/projectTables';
+test('condition sections use display order, unique membership and only the tasks in each condition',()=>{
+  const study=createSample('tasks');
+  study.participants[0].name='p10';
+  study.participants[1].name='p2';
+  study.participants[2].name='p1';
+  study.participants.push({id:'empty',name:'p3',group:'Control'});
+  const before=structuredClone(study);
+  const groups=peopleByCondition(study);
+  assert.equal(groups.length,3);
+  for(const group of groups.slice(0,2)){
+    assert.deepEqual(group.items.map(e=>e.item.name),['p1','p2','p10']);
+    for(const entry of group.items)assert.ok(entry.tasks.every(o=>o.condition===group.label&&o.participantId===entry.item.id));
+  }
+  assert.equal(groups[2].label,'No condition');
+  assert.equal(groups[2].items[0].item.id,'empty');
+  assert.deepEqual(groups.flatMap(g=>g.items.flatMap(e=>e.tasks.map(o=>o.id))).sort(),study.observations.map(o=>o.id).sort());
+  const selected=new Set(groups.flatMap(g=>g.items.map(e=>e.item.id)));
+  assert.deepEqual(filteredProjectRows(study,'participants',undefined,selected).map(r=>r.participant_id),['P03','P02','P01','empty']);
+  assert.deepEqual(study,before);
+});
+test('condition groups distinguish axes and preserve sessions without tasks and unassigned tasks',()=>{
+  const s=createSample('tasks');
+  const a={...s.observations[0],condition:'A',conditionLabel:'Tool'};
+  const b={...a,id:'b',conditionLabel:'Layout'};
+  const c={...a,id:'c',condition:'Unspecified'};
+  const groups=conditionGroups(['shared','empty'],id=>id==='shared'?[a,b,c]:[],[a,b,c]);
+  assert.deepEqual(groups.map(g=>g.label),['Layout · A','Tool · A','No condition']);
+  assert.deepEqual(groups[2].items.map(e=>e.item),['shared','empty']);
+  const sessions=conditionGroups(s.sessions,x=>s.observations.filter(o=>o.sessionId===x.id),s.observations);
+  const selected=new Set(sessions.flatMap(g=>g.items.map(e=>e.item.id)));
+  assert.equal(selected.size,s.sessions.length);
+  assert.equal(filteredProjectRows(s,'media',undefined,selected).length,projectRows(s,'media',undefined).length);
+  const ids=[s.observations[3].id,s.observations[0].id];
+  assert.deepEqual(filteredProjectRows(s,'observations',undefined,new Set(ids)).map(r=>r.observation_id),ids);
+});
+
+import {codingProgress} from '../prototype/codingProgress';
+test('participant progress tracks Workspace completion, per book and per condition, independently of file counts',()=>{
+  let s=colorStudy();
+  const [first,second]=s.observations;
+  s=markStream(s,first.id,'Behavior',false);
+  const coding=codingProgress(s);
+  assert.deepEqual(coding.summary([first,second]),{complete:1,total:2});
+  assert.deepEqual(codingProgress(s,'Behavior').summary([first,second]),{complete:1,total:2});
+  assert.deepEqual(codingProgress(s,'Response').summary([first,second]),{complete:2,total:2});
+  assert.deepEqual(codingProgress(s,'Unknown').summary([first,second]),coding.summary([first,second]));
+  const groups=peopleByCondition(s);
+  const all=groups.flatMap(g=>g.items.flatMap(e=>e.tasks));
+  assert.deepEqual(coding.summary(all),{total:s.observations.length,complete:s.observations.length-1});
+  const tasks=groups.find(g=>g.label===first.condition)!.items.flatMap(e=>e.tasks);
+  assert.deepEqual(coding.summary(tasks),{total:tasks.length,complete:tasks.length-1});
+  s=markStream(s,first.id,'Behavior',true);
+  assert.deepEqual(codingProgress(s).summary(tasks),{total:tasks.length,complete:tasks.length});
+});
+test('coding progress excludes untimed tasks and reopens only affected codebooks on revision',()=>{
+  const s=colorStudy(),o=s.observations[0];
+  const next=reviseStreams(s,{...s,codes:s.codes.map(c=>c.id==='Explore'?{...c,version:2}:c)});
+  assert.deepEqual(codingProgress(next).summary([o]),{total:1,complete:0});
+  assert.deepEqual(codingProgress(next,'Response').summary([o]),{total:1,complete:1});
+  const untimed={...o,id:'empty',end:o.start};
+  const withEmpty={...s,observations:[o,untimed]};
+  assert.deepEqual(codingProgress(withEmpty).summary(withEmpty.observations),{total:1,complete:1});
+  assert.deepEqual(codingProgress({...s,codes:[]}).summary([o]),{total:0,complete:0});
+});
