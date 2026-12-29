@@ -70,6 +70,13 @@ export function isTaskScript(m:Material){
   return m.kind==='text'&&(!!m.recordingId||!!m.transcriptSessionId||m.materialRole==='transcript'&&m.scope==='task');
 }
 export type Passage={id:string;text:string;offset:number;start?:number;end?:number;cueId?:string;manual?:boolean};
+// Timestamps are already in task seconds, including the recording offset.
+// Seeking backwards must also resolve gaps and overlapping passages.
+export function passageAtTime(lines:Passage[],time:number){
+  return lines.reduce<Passage|undefined>((active,line)=>
+    line.start!==undefined&&line.end!==undefined&&line.start<=time&&time<line.end&&
+    (!active||line.start>=active.start!)?line:active,undefined);
+}
 export function readerPassages(study:Study,m:Material):Passage[]{
   const cues=materialCues(study,m);
   if(cues.length)return cues.map(c=>({...c,cueId:c.id,offset:0}));

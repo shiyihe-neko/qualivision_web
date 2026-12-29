@@ -40,6 +40,26 @@ export function similarColors(codes:Code[],draft:Code){
   return peers(codes,draft).filter(c=>distance(color,lab(c.color))<threshold);
 }
 const palette=['#7659cd','#128478','#d87816','#2971bb','#c74277','#68932e','#a23d30','#477d90','#795437','#a34fb7','#218da5','#51597e','#e15759','#358453','#5646ae','#955474','#3a6595','#bb8214','#217055','#a44318'];
+// Some imports assign one color to a whole codebook. Reserve original colors
+// before choosing chart-only alternatives so a later unique color stays intact.
+export function chartCodes(codes:Code[]){
+  const reserved=new Map<string,Set<string>>(),seen=new Set<string>();
+  for(const c of codes){
+    const book=bookOf(c);
+    if(!reserved.has(book))reserved.set(book,new Set());
+    reserved.get(book)!.add(c.color.toLowerCase());
+  }
+  return codes.map(c=>{
+    if(c.deletedAt||c.textOnly||c.archived)return c;
+    const book=bookOf(c),key=JSON.stringify([book,c.color.toLowerCase()]);
+    if(!seen.has(key)){seen.add(key);return c}
+    const taken=reserved.get(book)!;
+    const color=palette.find(hex=>!taken.has(hex));
+    if(!color)return c;
+    taken.add(color);
+    return {...c,color};
+  });
+}
 export function colorChoices(codes:Code[],draft:Code){
   const used=peers(codes,draft).map(c=>lab(c.color));
   const choices=palette.map(hex=>({hex,color:lab(hex)}));

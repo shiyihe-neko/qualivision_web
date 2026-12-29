@@ -5,7 +5,7 @@
 .studio .rel-line{padding:4px 0}
 .studio .rel-row+.rel-line{margin-top:6px}
 .studio .rel-line:empty{display:none}
-.studio .rel-line small,.studio .rel-row small,.studio .rel-form span,.studio .rel-analysis summary span{font-size:12px;color:var(--muted);font-weight:400}
+.studio .rel-line small,.studio .rel-row small,.studio .rel-form span,.studio .rel-analysis summary span:not(.qv-help){font-size:12px;color:var(--muted);font-weight:400}
 .studio .rel-chip{display:inline-flex;gap:6px;font-weight:550;overflow-wrap:anywhere}
 .studio .rel-chip i{display:inline-block;flex:none;width:10px;height:10px;border-radius:3px}
 .studio .rel-row .rel-chip{min-width:min(155px,100%)}
@@ -22,7 +22,7 @@
 .studio .rel-analysis select{margin-left:auto}
 .studio .rel-box .qv-button,.studio .rel-box .qv-text-button{font-size:12.5px;min-height:26px;padding:5px 8px}
 .studio .rel-analysis summary,.studio .rel-edit summary,.studio .rel-section summary{cursor:pointer;font-weight:550;color:var(--teal)}
-.studio .rel-analysis summary span{padding-left:8px}
+.studio .rel-analysis summary span:not(.qv-help){padding-left:8px}
 .studio .rel-analysis[open] summary,.studio .rel-edit[open] summary,.studio .rel-section[open] summary{margin-bottom:10px}
 .studio .rel-analysis[open]{max-height:330px;overflow:auto}
 .studio .rel-track+.rel-track{margin-top:5px}

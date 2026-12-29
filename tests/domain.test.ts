@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createSample} from '../prototype/samples';
 import {type Study,newStudy,isStudy,parseCsv,toCsv,validateDataset} from '../prototype/model';
-import {observationRows,summarize,unionDuration} from '../prototype/analysisData';
+import {observationRows,participantMeasures,summarize,unionDuration} from '../prototype/analysisData';
 const filters={participant:'',task:'',condition:''};
 test('both samples preserve valid evidence and unequal observation counts',()=>{
  for(const template of ['tasks','sessions'] as const){const study=createSample(template);assert.ok(isStudy(study));assert.ok(isStudy(JSON.parse(JSON.stringify(study))));}
@@ -201,8 +201,69 @@ test('recording transcripts use source timestamps, keep camera offsets, and rema
 });
 
 import {colorStudy} from '../prototype/colorStudy';
-import {parsePalette, paletteMetrics, toggleLink, removeEvidence} from '../prototype/outcomes';
+import {parsePalette, paletteMetrics, toggleLink, removeEvidence, measures, taskDuration, taskIdsByClipCode, matchingOutcomeClips, clipCodeRunCounts} from '../prototype/outcomes';
+test('outcome duration uses the whole task range and stays separate from optional card metrics',()=>{
+ const s=createSample('tasks');
+ s.datasets=[];
+ const o={...s.observations[0],outcome:undefined,start:10,end:177.43};
+ assert.deepEqual(measures(s,o),{});
+ assert.deepEqual(taskDuration(o),{label:'2m 47s',description:'Task duration · 167.43 s'});
+ assert.equal(taskDuration({start:0,end:3599.9})?.label,'1h');
+ assert.equal(taskDuration({start:0,end:0.4})?.label,'<1s');
+ assert.equal(taskDuration({start:4,end:4}),undefined);
+ assert.equal(taskDuration({start:5,end:4}),undefined);
+});
+test('clip code matches exact task runs once, including clips without outcome links',()=>{
+ const s=createSample('tasks');
+ const [a,b]=s.observations;
+ a.outcome=undefined;
+ s.evidence=[{id:'a1',observationId:a.id,start:0,memo:''},{id:'a2',observationId:a.id,start:1,end:3,memo:''},{id:'b',observationId:b.id,start:0,memo:''}];
+ s.assignments=s.evidence.map(e=>({...s.assignments[0],id:e.id,evidenceId:e.id,codeId:e.id==='b'?'reflect':'help'}));
+ const result=taskIdsByClipCode(s);
+ assert.deepEqual([...result.get('help')!],[a.id]);
+ assert.deepEqual([...result.get('reflect')!],[b.id]);
+ assert.equal(result.has('strategy'),false);
+});
 
+test('clip code union, same run and same clip keep exact evidence and never combine repeated runs',()=>{
+ const s=createSample('tasks');
+ const [a,b,c,d]=s.observations;
+ s.observations=[a,{...a,id:b.id},c,d];
+ const clips=[['a1',a.id],['a2',a.id],['a3',a.id],['b1',b.id],['c1',c.id],['d1',d.id]];
+ s.evidence=clips.map(([id,observationId])=>({id,observationId,start:0,end:3,memo:''}));
+ s.assignments=[['a1','explore'],['a2','evaluate'],['a3','other'],['b1','evaluate'],['c1','explore'],['c1','evaluate'],['c1','evaluate'],['d1','explore']]
+   .map(([evidenceId,codeId],i)=>({...s.assignments[0],id:String(i),evidenceId,codeId}));
+ const ids=['explore','evaluate'];
+ assert.equal(matchingOutcomeClips(s,[],'any'),undefined);
+ const any=matchingOutcomeClips(s,ids,'any')!,all=matchingOutcomeClips(s,ids,'all')!,same=matchingOutcomeClips(s,ids,'same')!;
+ assert.deepEqual([...any.keys()],[a.id,b.id,c.id,d.id]);
+ assert.deepEqual([...all.keys()],[a.id,c.id]);
+ assert.deepEqual([...all.get(a.id)!],['a1','a2']);
+ assert.deepEqual([...same],[[c.id,new Set(['c1'])]]);
+ assert.equal(clipCodeRunCounts(s,[a,b,c],'any',any).get('evaluate'),3);
+ assert.equal(clipCodeRunCounts(s,[a,b,c],'all',all).get('evaluate'),2);
+ assert.equal(clipCodeRunCounts(s,[a,b,c],'same',same).get('evaluate'),1);
+ assert.equal(clipCodeRunCounts(s,[a,b],'same',same).size,0);
+ assert.equal(matchingOutcomeClips(s,['absent','explore'],'same')!.size,0);
+});
+test('conflicting participants, conditions, tags and codes suggest only effective resets',()=>{
+ const study=createSample('tasks');
+ study.observations=study.observations.map(o=>({...o,condition:'Group '+o.participantId}));
+ const scope={participantIds:['P01','P02'],conditionNames:['Group P03'],taskNames:[]};
+ const conflict=filterFeedback(study,scope,[]);
+ assert.equal(conflict.empty,true);
+ assert.deepEqual(conflict.recover.sort(),['conditions','participants']);
+ assert.deepEqual(conflict.excluded,['P01','P02']);
+ const partial=filterFeedback(study,{...scope,conditionNames:['Group P02']},[]);
+ assert.equal(partial.empty,false);
+ assert.deepEqual(partial.excluded,['P01']);
+ assert.deepEqual(partial.recover,[]);
+ const people={...scope,conditionNames:[]};
+ assert.deepEqual(filterFeedback(study,people,[],new Map()).recover,['codes']);
+ assert.deepEqual(filterFeedback(study,people,['unknown']).recover,['tags']);
+ assert.deepEqual(filterFeedback(study,scope,['unknown']).recover,[]);
+ assert.deepEqual(filterFeedback(study,{...people,taskNames:['missing']},[]).recover,['tasks']);
+});
 test('a saved submission cannot reference a different trial or a deleted clip',()=>{
   const study=colorStudy(), o=study.observations[0], other=study.observations[1];
   assert.ok(isStudy(JSON.parse(JSON.stringify(study))));
@@ -723,7 +784,11 @@ test('session CSV retains sessions with no recording as well as multiple camera 
   assert.deepEqual(rows.map(r=>r.file_status),['Saved in this browser','Missing in this browser','No recording']);
 });
 
-import {repeatedTasks,taskNumber,repeatLabel} from '../prototype/taskRepetitions';
+import {repeatedTasks,taskNumber,repeatLabel,taskCount,taskMatchLabel} from '../prototype/taskRepetitions';
+test('analysis pickers distinguish no matches from a numeric task total',()=>{
+  assert.deepEqual([0,1,6].map(taskMatchLabel),['No matches','1 task','6 tasks']);
+  assert.equal(taskCount(0),'0 tasks');
+});
 test('only repeated tasks for the same person and condition show a number, independently of Order',()=>{
   const s=newStudy('No repeats');
   const base={participantId:'P01',sessionId:'s',task:'Theme',condition:'A',trial:1,start:0,end:15,reviewed:false};
@@ -1509,7 +1574,7 @@ test('a named version can swap one inherited choice without altering the origina
  assert.ok(isStudy(JSON.parse(JSON.stringify(next))));
 });
 
-import {addReading,entries,expandLegacy,groupClips,nearby,recordRemovals,restoreCoding,relations,resolveReadings,retime,synthesize,unlink} from '../prototype/clipRelations';
+import {addReading,codingAlternatives,entries,expandLegacy,groupClips,nearby,recordRemovals,restoreCoding,relations,resolveReadings,retime,synthesize,unlink} from '../prototype/clipRelations';
 function threeReadings(){
  const s=createSample('tasks'),a=s.assignments[0];
  const b=addReading(s,a,s.codes.find(c=>c.id==='reflect')!,7,17,48);
@@ -1751,7 +1816,21 @@ test('legacy definition trials can become clip parents without losing their prov
  assert.ok(isStudy(promoted));
 });
 
-import {applyPlayback,initialPlayback,playbackRates,volumeAt} from '../prototype/playback';
+import {applyPlayback,initialPlayback,playbackRates,seekRecording,volumeAt} from '../prototype/playback';
+test('scrubbing skips busy preview seeks but commits the final recording offset at the chosen speed',()=>{
+ const media={muted:false,volume:1,currentTime:4,duration:35,seeking:true,defaultPlaybackRate:1,playbackRate:1};
+ applyPlayback(media,{...initialPlayback,rate:2},true);
+ seekRecording(media,20,3,true);
+ assert.equal(media.currentTime,4);
+ seekRecording(media,9,3,false);
+ assert.equal(media.currentTime,12);
+ assert.equal(media.playbackRate,2);
+ media.seeking=false;
+ seekRecording(media,2,-3,true);
+ assert.equal(media.currentTime,0);
+ seekRecording(media,34,3,false);
+ assert.equal(media.currentTime,35);
+});
 test('volume zero remembers the listening level and moving the slider restores sound',()=>{
  const quiet=volumeAt(initialPlayback,37);
  const muted=volumeAt(quiet,0);
@@ -2307,8 +2386,16 @@ test('one alternative changes the same mark in frequency and reporting without r
  assert.equal(relations(s).get(group)![0].tag.id,choices[0].tag.id);
 });
 
-import {cell,distribution,divisor,focusBranches,hierarchy,sections,comparisonOptions,analysisOptions,selectedRuns,runCounts,runContext} from '../prototype/comparison';
+import {cell,distribution,divisor,focusBranches,frequencyLayout,hierarchy,sections,comparisonOptions,analysisOptions,selectedRuns,runCounts,runContext} from '../prototype/comparison';
 import {pooledAgreement} from '../prototype/analysisPatterns';
+test('frequency defaults to a matrix for dense comparisons and keeps box plots',()=>{
+  assert.equal(frequencyLayout(1,12,'Heatmap'),'Bars');
+  assert.equal(frequencyLayout(2,3,'Bars'),'Bars');
+  assert.equal(frequencyLayout(4,3,'Bars'),'Heatmap');
+  assert.equal(frequencyLayout(5,1,'Bars'),'Heatmap');
+  assert.equal(frequencyLayout(5,4,'Box plot'),'Box plot');
+});
+
 test('analysis supports multiple participants on one task and multiple tasks for one participant',()=>{
   const s=createSample('tasks');
   const all=observationRows(s,{participant:'',task:'',condition:'',preview:true},'all','');
@@ -2326,6 +2413,53 @@ test('analysis supports multiple participants on one task and multiple tasks for
   assert.equal(comparisonOptions(one,'Tool').participant,undefined);
   assert.equal(runContext(selectedRuns(one,[],names)).label,'P01 · Information search');
   assert.equal(selectedRuns(one,['P02'],[]).length,0);
+});
+import {tasksInScope,filterFeedback} from '../prototype/analysisData';
+test('outcomes and video analysis share multi-select, condition and tag filters across repeat runs',()=>{
+  const study=createSample('tasks');
+  const participantIds=['P01','P02'],taskNames=['Route planning','Information search'];
+  const first=study.observations.find(o=>o.participantId==='P01'&&o.task==='Route planning')!;
+  const condition=first.condition;
+  study.participants=study.participants.map(p=>({...p,tags:p.id==='P01'?['a','b']:['a']}));
+  study.observations.push({...first,id:'repeated-static',start:0,end:0});
+  const scope={participantIds,taskNames,condition};
+  const tags=['a','b'];
+  const rows=observationRows(study,{participant:'',task:'',condition,tags,preview:true},'all','');
+  const cards=tasksInScope(study,scope,tags);
+  assert.deepEqual(cards.map(o=>o.id),selectedRuns(rows,participantIds,taskNames).map(r=>r.observation_id));
+  assert.ok(cards.some(o=>o.id===first.id)&&cards.some(o=>o.id==='repeated-static'));
+  assert.ok(cards.every(o=>o.participantId==='P01'&&o.condition===condition&&taskNames.includes(o.task)));
+  assert.deepEqual(tasksInScope(study,{participantIds:[],taskNames:[],condition:''},[]),study.observations);
+  assert.equal(tasksInScope(study,{...scope,condition:'absent'},[]).length,0);
+});
+test('two conditions narrow charts, outcome cards and evidence to the same task runs',()=>{
+  const study=createSample('tasks');
+  study.observations=study.observations.map(o=>({...o,condition:'Group '+o.participantId}));
+  const conditionNames=['Group P01','Group P03'],taskNames=['Information search'];
+  const scope={participantIds:[],taskNames,conditionNames};
+  const rows=observationRows(study,filters,'all','');
+  const chart=selectedRuns(rows,[],taskNames,conditionNames);
+  const cards=tasksInScope(study,scope,[]);
+  const evidence=collectEvidence(study,scope).filter(r=>r.clip);
+  assert.deepEqual(new Set(chart.map(r=>r.condition)),new Set(conditionNames));
+  assert.ok(chart.every(r=>r.task===taskNames[0]));
+  assert.deepEqual(cards.map(o=>o.id),chart.map(r=>r.observation_id));
+  assert.deepEqual(new Set(evidence.map(r=>r.task?.id)),new Set(cards.map(o=>o.id)));
+  assert.deepEqual([...runCounts(rows,'condition',[],taskNames,conditionNames).keys()].sort(),['Group P01','Group P02','Group P03']);
+  assert.deepEqual([...runCounts(rows,'participant',[],taskNames,conditionNames).keys()].sort(),['P01','P03']);
+  assert.equal(runCounts(rows,'task',['P02'],taskNames,conditionNames).size,0);
+  assert.equal(tasksInScope(study,{...scope,participantIds:['P02']},[]).length,0);
+  assert.equal(collectEvidence(study,{...scope,conditionNames:[]}).length,collectEvidence(study,{taskNames}).length);
+});
+test('saved views restore multiple conditions and accept older single-condition filters',()=>{
+  const study=upgradeMaterials(createSample('tasks'));
+  const view={id:'v',name:'Groups',group:'condition',metric:'event_count',participant:'',task:'',condition:'A',weighting:'observation',codeId:'all',datasetId:'',spec:'{}',query:''};
+  study.views=[view,{...view,id:'v2',conditionNames:['A','B']}];
+  const restored=JSON.parse(JSON.stringify(study));
+  assert.ok(isStudy(restored));
+  assert.deepEqual(restored.views.map(selectedConditions),[['A'],['A','B']]);
+  assert.deepEqual(selectedConditions({...view,conditionNames:[]}),[]);
+  assert.equal(isStudy({...study,views:[{...view,conditionNames:['A',42]}]}),false);
 });
 test('picker counts reflect the opposite axis and include unselected alternatives',()=>{
   const rows=[{participant:'P1',task:'T1'},{participant:'P2',task:'T1'},{participant:'P1',task:'T2'},{participant:'P1',task:'T2'}];
@@ -2517,6 +2651,7 @@ test('Pearson correlation pairs measures within runs and aggregates within parti
 });
 test('chart templates use scoped groups, separate repeated runs and chart numeric query results',()=>{
   const rows=[{participant:'P1',task:'A'},{participant:'P2',task:'A'},{participant:'P1',task:'B'}];
+  assert.equal(chartRows(rows,'overall')[0].analysis_group,'All tasks');
   assert.deepEqual(chartRows(rows,'task').map(r=>[r.analysis_group,r.run_index]),[['A',1],['A',2],['B',1]]);
   assert.equal(strata(rows,'participant').size,2);
   const result=[{participant:'P1',mean_marks:1.5,runs:2}];
@@ -3627,7 +3762,7 @@ test('one file list keeps dual-role documents available just once',()=>{
   assert.deepEqual(readerFiles(dockSources([],o),new Set()),[]);
 });
 
-import {readerPassages,editPassage,hasTranscriptTimes,setPassageTime} from '../prototype/materialContent';
+import {readerPassages,passageAtTime,editPassage,hasTranscriptTimes,setPassageTime} from '../prototype/materialContent';
 test('task scripts follow whole-second and fractional line timestamps without timing untimed sources',()=>{
   const s=createSample('tasks'),o=s.observations[0];
   const text='Session notes\r\n[00:03] A\r\n00:06.5 B\r\n(00:00:09) C\r\n00:12–00:15 D\r\n[00:18]\r\nE';
@@ -3640,6 +3775,8 @@ test('task scripts follow whole-second and fractional line timestamps without ti
     ['Session notes',undefined,undefined],['A',3,6.5],['B',6.5,9],['C',9,12],['D',12,15],['E',18,s.sessions.find(t=>t.id===o.sessionId)!.duration]
   ]);
   for(const line of lines)assert.equal(text.slice(line.offset,line.offset+line.text.length),line.text);
+  // The same task clock drives forward play, a backwards seek and a gap.
+  assert.deepEqual([3,6.5,12,15,18,4].map(t=>passageAtTime(lines,t)?.text),['A','B','D',undefined,'E','A']);
   assert.equal(hasTranscriptTimes('Invalid [00:01]\n00:70 invalid\nRegular script.'),false);
   const interview=sourceMaterial(s,o,{scope:'participant',materialRole:'interview',asOutcome:false},{id:'interview',label:'lines.txt',kind:'text',text});
   assert.equal(followsTaskClock(interview,o.sessionId),false);
@@ -3789,7 +3926,7 @@ test('JSON stays available for coding without a video pin, including after a dis
 });
 
 import {sourceLinks,defaultSourceLink} from '../prototype/sourceLinks';
-import {conditionTask} from '../prototype/taskContext';
+import {conditionTask,selectedConditions} from '../prototype/taskContext';
 test('source links avoid inventing group levels from filenames, placeholders or other participants',()=>{
   const s=createSample('tasks'),session=s.sessions[0],o=s.observations[0];
   const hasGroup=()=>sourceLinks(s,session,o).options.some(link=>link.scope==='condition');
@@ -4962,4 +5099,564 @@ test('coding progress excludes untimed tasks and reopens only affected codebooks
   const withEmpty={...s,observations:[o,untimed]};
   assert.deepEqual(codingProgress(withEmpty).summary(withEmpty.observations),{total:1,complete:1});
   assert.deepEqual(codingProgress({...s,codes:[]}).summary([o]),{total:0,complete:0});
+});
+
+import {builderSelection,comparisonCases,measureSelection} from '../prototype/chartSelection';
+import {summaryLabels} from '../prototype/analysisData';
+test('a chart match preserves ordered pairs and separates repeated runs with identical labels',()=>{
+  const s=createSample('tasks'),[a,b]=entries(s);
+  const task=s.observations.find(o=>o.id===a.clip.observationId)!;
+  s.observations.push({...task,id:'another-run'});
+  const pair=[a,{...b,clip:{...b.clip,observationId:task.id}}];
+  const cases=comparisonCases(s,{title:'Transition',items:[pair,[{...a,clip:{...a.clip,observationId:'another-run'}}]]});
+  assert.deepEqual(cases.map(c=>c.task.id),[task.id,'another-run']);
+  assert.deepEqual(cases[0].items,[pair]);
+});
+test('custom chart selection respects facets, zero values, task IDs and multi-tag groups',()=>{
+  const rows=[{observation_id:'a',analysis_group:'A',code:'Explore',mark_count:0},
+    {observation_id:'b',analysis_group:'A',code:'Explore',mark_count:2},
+    {observation_id:'c',analysis_group:'B',code:'Explore',mark_count:1},
+    {observation_id:'d',analysis_group:'A',code:'Evaluate',mark_count:4}];
+  assert.deepEqual(builderSelection(preset('bar'),true,{analysis_group:'A',code:'Explore'},rows),rows.slice(0,2));
+  assert.deepEqual(builderSelection(preset('bar'),true,{code:'Explore'},rows),[]);
+  assert.deepEqual(builderSelection({...preset('dot'),color:''},false,{observation_id:'c'},rows),[rows[2]]);
+  assert.deepEqual(summaryLabels({participant_tags:'North, South'},'tag'),['North','South']);
+});
+test('measure selection matches codes and interval types while retaining runs with zero clips',()=>{
+  const s=createSample('tasks'),a=entries(s)[0];
+  const first=a.clip.observationId,other=s.observations.find(o=>o.id!==first)!.id;
+  const rows=[{observation_id:first,code_id:a.code.id},{observation_id:other,code_id:'missing'}];
+  const metric=a.clip.end===undefined?'event_count':'duration_seconds';
+  const selection=measureSelection(s,rows,[metric],'Selected');
+  assert.ok(selection.items.length);
+  assert.ok(selection.items.flat().every(m=>m.code.id===a.code.id&&m.clip.observationId===first&&(m.clip.end===undefined)===(a.clip.end===undefined)));
+  const cases=comparisonCases(s,selection);
+  assert.equal(cases[1].task.id,other);
+  assert.equal(cases[1].items.length,0);
+  assert.equal(measureSelection(s,rows,['external_score'],'Score').contextOnly,true);
+});
+
+import {matrixRows,outcomePreviews} from '../prototype/outcomeLayout';
+test('comparison matrix keeps repeat attempts, conditions and missing tasks distinct',()=>{
+ const study=createSample('tasks'),base=study.observations[0];
+ const first={...base,condition:'A',task:'Design'};
+ const tasks=[first,{...first,id:'repeat',trial:2},{...first,id:'second',condition:'B'},
+   {...first,id:'different',participantId:study.participants[1].id,task:'Review'}];
+ const {columns,sections}=matrixRows(study,tasks);
+ assert.deepEqual(columns,['Design','Review']);
+ assert.deepEqual(sections.map(s=>[s.name,s.count]),[['A',3],['B',1]]);
+ const row=sections[0].rows.find(([,r])=>r.person===first.participantId)![1];
+ assert.deepEqual(row.cells.get('Design')?.map(t=>t.id),[first.id,'repeat']);
+ assert.equal(row.cells.has('Review'),false);
+ const flat=matrixRows(study,tasks,()=>'');
+ assert.equal(flat.sections[0].rows.length,3);
+});
+test('comparison previews put images before raw data, preserve files and isolate shared results',()=>{
+ const study=createSample('tasks'),base=study.observations[0];
+ const data:Material={id:'data',participantId:base.participantId,kind:'text',label:'result.json',path:'result.json',role:'reference',src:'',text:'{}'};
+ study.materials=[data,{...data,kind:'image',id:'image',label:'result.png',path:'result.png'}];
+ const outcome={materialId:'data',note:'',colors:[],evidenceIds:[]};
+ const task={...base,outcome,cameraOutcomes:{},additionalSubmissions:[{id:'second',value:{...outcome,materialId:'image'}}]};
+ study.participants.find(p=>p.id===base.participantId)!.sharedOutcome={colors:['#ffaacc'],note:'',evidenceIds:[]};
+ const previews=outcomePreviews(study,task,true);
+ assert.deepEqual(previews.map(p=>[p.kind,p.value?.materialId]),[['Image','image'],['Data','data']]);
+ assert.equal(outcomePreviews(study,task).some(p=>p.scope==='participant'),true);
+ assert.equal(task.outcome.materialId,'data');
+});
+
+import {durationProfile} from '../prototype/analysisPatterns';
+import {jsonPreview,metricScales} from '../prototype/outcomeLayout';
+import {relativeLuminance} from '../prototype/outcomes';
+test('all outcome files stay together, including multiple files of the same type',()=>{
+ const study=createSample('tasks'),base=study.observations[0];
+ const value={colors:['#abcdef'],evidenceIds:[],note:''};
+ const items=outcomePreviews(study,{...base,outcome:value,cameraOutcomes:{},additionalSubmissions:[
+   {id:'another',value},{id:'comment',value:{...value,colors:[],note:'Review'}}]},true);
+ assert.deepEqual(items.map(r=>r.id),['trial','submission:another','submission:comment']);
+ const other={...study.observations[1],outcome:{colors:[],note:'Text alone',evidenceIds:[]},cameraOutcomes:{},additionalSubmissions:[]};
+ assert.deepEqual(outcomePreviews(study,other,true).map(r=>r.value?.note),['Text alone']);
+ assert.deepEqual(outcomePreviews(study,{...other,outcome:undefined},true),[]);
+});
+test('file summaries handle structured data and preserve raw fallback for unusual JSON',()=>{
+ assert.deepEqual(jsonPreview('{"count":0,"colors":["a","b"],"extra":null}'),[
+   {name:'count',label:'0'},{name:'colors',label:'2 items'},{name:'extra',label:'null'}]);
+ assert.equal(jsonPreview('not json'),undefined);
+ assert.equal(jsonPreview('[]'),undefined);
+});
+test('duration distribution preserves counts and uses original durations for statistics',()=>{
+ const data=[0,0.001,0.002,3,4,70];
+ const profile=durationProfile(data)!;
+ assert.equal(profile.points.reduce((n,p)=>n+p.count,0),data.length);
+ assert.equal(profile.mean,describe(data)!.mean);
+ assert.equal(profile.sd,describe(data)!.sd);
+ assert.equal(profile.points[0].position,0);
+ assert.equal(profile.points.at(-1)?.position,100);
+ assert.equal(durationProfile([2,2,2])!.points.length,1);
+ assert.equal(durationProfile([2])!.sd,null);
+ assert.equal(durationProfile([]),null);
+});
+test('task measurement scales include zero and handle signed values independently',()=>{
+ const scales=metricScales([{x:-3,y:8},{x:1,y:2},{x:0,z:0}]);
+ assert.deepEqual(scales.get('x'),{min:-3,max:1});
+ assert.deepEqual(scales.get('y'),{min:0,max:8});
+ assert.deepEqual(scales.get('z'),{min:0,max:0});
+ assert.equal(relativeLuminance('#000000'),0);
+ assert.equal(relativeLuminance('#FFFFFF'),1);
+});
+
+import {linkMeasures,matchOutcome} from '../prototype/linkedAnalysis';
+const behaviorPair={code:'explore',from:'explore',to:'evaluate'};
+function linkedMark(task:string,start:number,code:string){
+  const m=entries(createSample('tasks'))[0],id=task+'-'+start+'-'+code;
+  return {...m,clip:{...m.clip,id,observationId:task,start,end:start+1},code:{...m.code,id:code,book:'Behavior'}};
+}
+const linkedRowsFixture=['t1','t2','t3','t4','t5'].map((observation_id,i)=>({
+  observation_id,participant:['001','001','002','003','004'][i],coding_included:i!==4,observed_seconds:i===0?30:90
+}));
+test('linked scores keep participant IDs and one point per person, retaining coded zeros and excluding missing or unstarted tasks',()=>{
+  const rows=matchOutcome(linkedRowsFixture,{key:'participant_id',grain:'participant',id:'d',name:'Scores',importedAt:'',
+    rows:parseCsv('participant_id,score\n002,0\n004,100\n001,75\n003,')},'score');
+  const a=linkedMark('t1',0,'explore'),b=linkedMark('t1',4,'evaluate');
+  const r=linkMeasures(rows,[a,a,b],behaviorPair,'linked_value');
+  assert.equal(r.missing,1);
+  assert.deepEqual(r.points.map(p=>[p.id,p.tasks,p.outcome,p.frequency,p.transition]),[['001',['t1','t2'],75,.5,.5],['002',['t3'],0,0,0]]);
+  assert.equal(r.frequency.estimate,undefined);
+  assert.equal(r.points[0].pairs[0].at(-1)?.code.id,'evaluate');
+});
+test('linked task outcomes use identical matched tasks for all measures and omit unrelated or incomplete pairs',()=>{
+  const rows=matchOutcome(linkedRowsFixture,{key:'key',grain:'observation',id:'d',name:'Scores',importedAt:'',
+    rows:[{key:'t2',points:30},{key:'t3',points:'missing'},{key:'t1',points:10}]},'points');
+  const marks=[linkedMark('t1',0,'explore'),linkedMark('t1',1,'other'),linkedMark('t1',4,'evaluate'),linkedMark('t1',5,'explore'),linkedMark('t2',1,'evaluate')];
+  const p=linkMeasures(rows,marks,behaviorPair,'linked_value',true).points[0];
+  assert.deepEqual([p.outcome,p.frequency,p.transition],[20,1,0]);
+  const subset=linkMeasures(rows.slice(1),marks,behaviorPair,'linked_value');
+  assert.deepEqual(subset.points.map(p=>[p.outcome,p.frequency,p.transition]),[[30,0,0]]);
+});
+test('linked plots respect tied starts, per-minute exposure and constant measures',()=>{
+  const marks=[linkedMark('t1',0,'explore'),linkedMark('t1',3,'evaluate'),linkedMark('t1',3,'other')];
+  const r=linkMeasures(linkedRowsFixture.filter(r=>r.observation_id!=='t2'),marks,behaviorPair,'observed_seconds',true);
+  assert.equal(r.points[0].frequency,2);
+  assert.equal(r.points[0].transition,0);
+  assert.equal(r.transition.estimate,undefined);
+  assert.equal(r.joint.estimate,undefined);
+  assert.equal(r.frequency.estimate?.r,-1);
+});
+test('a code scope cannot join nonadjacent starts in the transition chart',()=>{
+  const marks=['explore','other','evaluate','explore'].map((c,i)=>linkedMark('t1',i,c));
+  const t=transitions(marks,new Set(['explore','evaluate']));
+  assert.equal(t.total,1);
+  assert.equal(t.matrix.get('evaluate')?.get('explore'),1);
+  assert.equal(t.matrix.get('explore')?.get('evaluate'),undefined);
+});
+
+import {codedSpans,timelineStack,timelineScale} from '../prototype/compareTimes';
+import {completeOutcomeRows} from '../prototype/outcomeLayout';
+test('coded time preserves source positions and concurrent evidence while removing gaps and point marks',()=>{
+  const range=(start:number,end?:number,code='explore')=>{
+    const mark=linkedMark('t1',start,code);
+    return {...mark,clip:{...mark.clip,end}};
+  };
+  const marks=[range(0,4),range(3,5,'evaluate'),range(4,5),range(7),range(9,15),range(11,13)];
+  const {spans,total}=codedSpans(marks,{start:1,end:10});
+  assert.deepEqual(spans.map(s=>[s.start,s.end,s.marks.length]),[[1,3,1],[3,4,2],[4,5,2],[9,10,1]]);
+  assert.equal(total,5);
+  assert.equal(spans[0].marks[0].clip.start,0);
+  assert.equal(spans.reduce((n,s)=>n+(s.end-s.start)/total,0),1);
+  assert.deepEqual(codedSpans([range(1),range(1,1)],{start:0,end:10}),{spans:[],total:0});
+});
+test('full outcome rows require distinct selected tasks under one participant and condition',()=>{
+  const t=createSample('tasks').observations[0];
+  const row=(id:string,participantId:string,condition:string,task:string)=>({...t,id,participantId,condition,task});
+  const rows=[row('1','A','red','X'),row('2','A','red','X'),row('3','A','blue','Y'),row('4','B','red','X'),row('5','B','red','Y')];
+  assert.deepEqual(completeOutcomeRows(rows,['X','Y']).map(t=>t.id),['4','5']);
+  assert.deepEqual(completeOutcomeRows(rows,['X','Y','Z']),[]);
+  assert.deepEqual(completeOutcomeRows(rows,['X','Y'],o=>o.id),[]);
+});
+import {chartCodes} from '../prototype/codeGroups';
+test('chart colors separate duplicates without changing original or reserved code colors',()=>{
+  const codes=createSample('tasks').codes.slice(0,4).map((c,i)=>({...c,book:i===3?'Other':'Behavior',color:i===2?'#7659cd':'#2963AB'}));
+  const chart=chartCodes(codes);
+  assert.equal(chart[0],codes[0]);
+  assert.equal(chart[2],codes[2]);
+  assert.equal(chart[3],codes[3]);
+  assert.equal(new Set(chart.slice(0,3).map(c=>c.color)).size,3);
+  assert.equal(codes[1].color,'#2963AB');
+});
+test('matching all selected tasks includes cvd without an outcome and excludes contrast as a substitute',()=>{
+  const t=createSample('tasks').observations[0];
+  const tasks=['cvd','freestyle','theme'];
+  const rows=[...tasks,'contrast','freestyle','theme','theme'].map((task,i)=>({
+    ...t,id:String(i),task,participantId:i<3?'A':'B',condition:'red',outcome:undefined,additionalSubmissions:[],order:i+1
+  }));
+  const scoped=rows.filter(o=>tasks.includes(o.task));
+  assert.equal(scoped.length,6);
+  assert.deepEqual(completeOutcomeRows(scoped,tasks).map(o=>o.task),tasks);
+  assert.deepEqual(completeOutcomeRows(scoped,tasks).map(o=>o.participantId),['A','A','A']);
+  assert.deepEqual(completeOutcomeRows(scoped.slice(1),tasks),[]);
+});
+test('full stacked time keeps leading, interior and trailing gaps without double-counting overlap',()=>{
+  const mark=(start:number,end:number,code:string)=>{
+    const m=linkedMark('t1',start,code);
+    return {...m,clip:{...m.clip,end}};
+  };
+  const task={start:5,end:25};
+  const marks=[mark(8,13,'explore'),mark(10,15,'evaluate'),mark(20,23,'explore')];
+  const full=codedSpans(marks,task,true),coded=codedSpans(marks,task,false);
+  assert.equal(full.total,20);
+  assert.equal(coded.total,10);
+  assert.deepEqual(full.spans.filter(s=>!s.marks.length).map(s=>[s.start,s.end]),[[5,8],[15,20],[23,25]]);
+  assert.deepEqual(full.spans.filter(s=>s.marks.length),coded.spans);
+  assert.deepEqual(codedSpans([],task,true),{total:20,spans:[{start:5,end:25,marks:[]}]});
+  assert.equal(codedSpans([mark(5,25,'explore')],task,true).spans.length,1);
+});
+
+test('stacked code time removes gaps, retains simultaneous codes and normalizes each task independently',()=>{
+  const range=(code:string,start:number,end:number)=>{
+    const mark=linkedMark('t1',start,code);
+    return {...mark,clip:{...mark.clip,end}};
+  };
+  const codes=[{id:'testy'},{id:'check'}];
+  const stack=(marks:ReturnType<typeof range>[])=>timelineStack(marks,{start:0,end:316.715},codes,true,false);
+  const a=range('check',7.417,42.311),b=range('testy',7.417,42.311);
+  const row=stack([a,b]);
+  assert.deepEqual(row.segments.map(s=>[s.codes[0].id,+s.duration.toFixed(3),s.fraction]),[['testy',34.894,.5],['check',34.894,.5]]);
+  assert.equal(+row.total.toFixed(3),69.788);
+  const second=stack([range('testy',-1,3),range('testy',2,4),range('check',7,8),range('testy',9,9)]);
+  assert.equal(second.total,5);
+  assert.deepEqual(second.segments.map(s=>[s.fraction,s.marks.length]),[[.8,2],[.2,1]]);
+  assert.deepEqual(stack([]),{total:0,segments:[]});
+});
+
+test('time order preserves repeats and original times, code totals consolidate them, and gaps are optional in both',()=>{
+  const codes=[{id:'A'},{id:'B'}],task={start:0,end:20};
+  const marks=[linkedMark('t1',9,'A'),linkedMark('t1',2,'B'),linkedMark('t1',4,'A'),linkedMark('t1',9,'B')];
+  const row=(byCode:boolean,gaps:boolean)=>timelineStack(marks,task,codes,byCode,gaps);
+  const ordered=row(false,false);
+  assert.deepEqual(ordered.segments.map(s=>[s.start,s.codes.map(c=>c.id)]),[[2,['B']],[4,['A']],[9,['A','B']]]);
+  assert.equal(ordered.total,3);
+  assert.equal(row(false,true).total,20);
+  assert.deepEqual(row(true,false).segments.map(s=>[s.codes[0].id,s.duration,s.marks.length]),[['A',2,2],['B',2,2]]);
+  const full=row(true,true);
+  assert.equal(full.total,21);
+  assert.equal(full.segments.at(-1)?.duration,17);
+  assert.equal(full.segments.at(-1)?.start,0);
+  assert.deepEqual(row(false,false).segments[0].marks,[marks[1]]);
+});
+test('seconds share the longest displayed task across groups and proportions normalize each row',()=>{
+  const rows=[{total:8},{total:20},{total:10}];
+  const seconds=timelineScale(rows,false),ratio=timelineScale(rows,true);
+  assert.deepEqual(seconds.ticks.map(t=>t.value),[0,5,10,15,20]);
+  assert.deepEqual(rows.map(r=>seconds.width(4,r.total)),[20,20,20]);
+  assert.deepEqual(rows.map(r=>ratio.width(r.total,r.total)),[100,100,100]);
+  assert.equal(timelineScale(rows.slice(2),false).width(4,10),40);
+});
+
+test('coding alternatives are only offered for relevant groups with at least two available choices',()=>{
+  const s=threeReadings(),[id,members]=[...relations(s)][0];
+  const tasks=new Set([members[0].clip.observationId]);
+  const scope=new Set([members[0].code.id]);
+  const groups=codingAlternatives(s,tasks,'',scope);
+  assert.equal(groups.get(id)?.length,3);
+  assert.equal(codingAlternatives(s,new Set(),'',scope).size,0);
+  assert.equal(codingAlternatives(s,tasks,'Other book',scope).size,0);
+  assert.equal(codingAlternatives(s,tasks,'',new Set(['unrelated'])).size,0);
+  assert.equal(codingAlternatives(resolveReadings(s),tasks,'',scope).size,0);
+  const inactive={...s,codes:s.codes.map(c=>c.id===members[1].code.id?{...c,archived:true}:c.id===members[2].code.id?{...c,deletedAt:'2026-12-28'}:c)};
+  assert.equal(codingAlternatives(inactive,tasks,'',scope).size,0);
+});
+
+import {projectWithMeasures,readMeasures} from '../prototype/projectMeasures';
+const setupCSV=(text:string)=>readMeasures(new File([text],'scores.csv',{type:'text/csv'}));
+test('setup imports a numeric roster without manufacturing tasks or losing IDs and zeros',async()=>{
+ const table=await setupCSV('pid,score,time\n001,0,41\n002,6,');
+ const {study,measures}=projectWithMeasures(table,'pid');
+ assert.deepEqual(measures,['score','time']);
+ assert.deepEqual(study.participants.map(p=>p.id),['001','002']);
+ assert.equal(study.observations.length,0);
+ assert.equal(study.datasets[0].rows[0].score,0);
+ assert.equal(study.datasets[0].rows[1].time,null);
+ const rows=participantMeasures(study,study.datasets[0],[]);
+ assert.deepEqual(rows.map(r=>[r.participant,r.external_score,r.external_time]),[['001',0,41],['002',6,null]]);
+ assert.ok(rows.every(r=>!('observation_id' in r)));
+ assert.ok(isStudy(study));
+});
+test('setup task scores stay on the same task when media arrives, later attempts are separate',async()=>{
+ const {study}=projectWithMeasures(await setupCSV('participant_id,condition,task,score\nA,Blue,Freestyle,8'),'participant_id');
+ const id=study.observations[0].id;
+ const b=mixedBatch();b.sequences=parseSequences('A,F,C,T\nB,T,C,F',b);
+ const withMedia=commitBatch(study,b);
+ assert.equal(withMedia.observations.length,6);
+ assert.equal(withMedia.sessions.length,6);
+ assert.equal(withMedia.observations.find(o=>o.id===id)?.end,6);
+ assert.equal(withMedia.datasets[0].rows[0].observation_id,id);
+ assert.equal(study.observations[0].end,0);
+ assert.equal(commitBatch(withMedia,{...b,sources:b.sources.map(f=>({...f,id:f.id+'-again'}))}).observations.length,12);
+});
+test('setup rejects ambiguous joins and nonnumeric tables',async()=>{
+ for(const text of ['participant_id,score\nA,5\nA,6','participant_id,task,time\nA,T,1\nA,T,2','participant_id,score\nA,missing','participant_id,score\n,5']){
+   const data=await setupCSV(text);
+   assert.throws(()=>projectWithMeasures(data,'participant_id'));
+ }
+});
+
+import {arrangeCoding,codingRows,selectedSides,timelineSections,type Arrangement} from '../prototype/streamArrangement';
+test('participant choices retain filtered-out groups and allow a third interpretation',()=>{
+ const s=threeReadings(),[id,ms]=[...relations(s)][0];
+ const tasks=new Set([ms[0].clip.observationId]);
+ const people=codingRows(s,tasks,'Main',new Set([ms[0].code.id]));
+ assert.equal(people.length,1);
+ const draft:Arrangement={order:[],readings:[['hidden','unrelated']],swappedTasks:[]};
+ const next=arrangeCoding(people,draft,new Map([[id,2]]));
+ assert.deepEqual(next.readings,[...draft.readings,[id,ms[2].tag.id]]);
+ assert.equal(selectedSides(people,next).get(id),2);
+ assert.deepEqual(arrangeCoding(people,next,new Map([[id,0]])),draft);
+ assert.deepEqual(arrangeCoding(people,next,new Map([[id,9]])),next);
+ assert.equal(codingRows(s,new Set(),'Main',new Set([ms[0].code.id])).length,0);
+});
+test('select one reviewed track per task without modifying either stored stream or adding missing coder marks',()=>{
+ const s=createSample('tasks');
+ const tasks=s.observations.slice(0,3).map((o,i)=>{
+   const marks=taskMarks(s,o.id,'Main');
+   return {observationId:o.id,at:'now',reviewed:i!==2,fill:false,marks:[marks,marks.slice(1)] as [typeof marks,typeof marks]};
+ });
+ assert.ok(tasks.every(t=>t.marks[0].length>0));
+ const pair:import('../prototype/model').StreamPair={id:'tracks',stream:'Main',kind:'coders',labels:['A','B'],tasks};
+ const track=versionOptions({...s,streamPairs:[pair]}).find(v=>v.key==='tracks:0')!;
+ const people=codingRows(s,new Set(s.observations.map(t=>t.id)),'Main',new Set(),track);
+ assert.equal(people.flatMap(p=>p.items).length,2);
+ const draft:Arrangement={order:[],readings:[],swappedTasks:[]};
+ const next=arrangeCoding(people,draft,new Map([[tasks[1].observationId,1]]),track);
+ const mixed=versionStudy(s,pair,0,new Set(next.swappedTasks));
+ assert.deepEqual(mixed.assignments,[...tasks[0].marks[0],...tasks[1].marks[1],...tasks[2].marks[0]].map(m=>m.tag));
+ assert.equal(selectedSides(people,next,track).get(tasks[1].observationId),1);
+ assert.equal(taskMarks(mixed,s.observations[3].id,'Main').length,0);
+ assert.deepEqual(versionStudy(s,pair,0).assignments,tasks.flatMap(t=>t.marks[0].map(m=>m.tag)));
+});
+test('manual timeline order is stable within participants and within comparison groups',()=>{
+ const study=createSample('tasks');
+ const rows=[{participant:'P01',task:'a'},{participant:'P02',task:'a'},{participant:'P01',task:'b'},{participant:'P02',task:'b'}];
+ const order=['P02','P01'];
+ assert.deepEqual(timelineSections(rows,'overall',study,order)[0].rows,[rows[1],rows[3],rows[0],rows[2]]);
+ assert.deepEqual(timelineSections(rows,'participant',study,order).map(g=>g.key),order);
+ assert.ok(timelineSections(rows,'task',study,order).every(g=>g.rows[0].participant==='P02'));
+});
+
+test('tasks outside a saved pair count each current clip choice once',()=>{
+ const study=threeReadings(),[,members]=[...relations(study)][0];
+ const other=study.observations.find(o=>o.id!==members[0].clip.observationId)!;
+ const pair:import('../prototype/model').StreamPair={id:'pair',stream:'Main',labels:['A','B'],tasks:[
+   {observationId:other.id,at:'now',reviewed:true,fill:false,marks:[[],[]]}
+ ]};
+ const result=versionStudy(study,pair,0);
+ assert.deepEqual(result.assignments.filter(a=>members.some(m=>m.tag.id===a.id)),[members[0].tag]);
+});
+
+import {pairedStreams,pairedMetrics,comparisonRecords} from '../prototype/pairedStreams';
+test('compare clip readings as two streams of the same task, keeping independent marks and the chosen third reading',()=>{
+ const s=threeReadings(),[id,ms]=[...relations(s)][0],original=structuredClone(s);
+ const rows=s.observations.map(t=>({observation_id:t.id})),scope=new Set(s.codes.map(c=>c.id));
+ const people=codingRows(s,new Set(rows.map(r=>r.observation_id)),'Main',scope);
+ const pair=pairedStreams(s,people,rows,'Main',scope,[[id,ms[2].tag.id]]);
+ assert.equal(pair.rows.length,1);
+ const [a,b]=pair.pairs.get(ms[0].clip.observationId)!.lanes;
+ assert.deepEqual(a.marks.filter(m=>m.tag.relation?.id===id).map(m=>m.tag.id),[ms[0].tag.id]);
+ assert.deepEqual(b.marks.filter(m=>m.tag.relation?.id===id).map(m=>m.tag.id),[ms[2].tag.id]);
+ assert.ok(a.marks.length>1);
+ assert.deepEqual(a.marks.filter(m=>!m.tag.relation),b.marks.filter(m=>!m.tag.relation));
+ assert.deepEqual(pairedMetrics([...pair.pairs.values()],pair.codes,'Overview')[0].values,[a.marks.length,b.marks.length]);
+ assert.deepEqual(s,original);
+});
+test('one selected code retains alternative marks and point events when the primary has a different code',()=>{
+ const s=threeReadings(),[,ms]=[...relations(s)][0],id=ms[0].clip.observationId;
+ const scope=new Set([ms[1].tag.codeId]);
+ const people=codingRows(s,new Set([id]),'Main',scope);
+ const pair=pairedStreams(s,people,[{observation_id:id}],'Main',scope,[]);
+ const [a,b]=pair.pairs.get(id)!.lanes;
+ assert.equal(b.marks.length,a.marks.length+1);
+ const third=pairedStreams(s,people,[{observation_id:id}],'Main',new Set([ms[2].tag.codeId]),[[ms[0].tag.relation!.id,ms[2].tag.id]]);
+ const items=[...third.pairs.values()];
+ assert.equal(items[0].lanes[1].marks.length,items[0].lanes[0].marks.length+1);
+ assert.equal(items[0].lanes[1].seconds,items[0].lanes[0].seconds);
+ assert.equal(pairedStreams(s,people,[],'Main',scope,[]).pairs.size,0);
+});
+test('saved paired timelines keep reviewed zeros, ignore unmatched tasks and never transition between tasks or streams',()=>{
+ const s=createSample('tasks'),obs=s.observations;
+ const example=taskMarks(s,obs[0].id,'Main')[0];
+ const mark=(codeId:string,start:number,end:number,task=obs[0])=>{
+   const id=task.id+codeId+start;
+   return {tag:{...example.tag,codeId,id,evidenceId:id},clip:{...example.clip,id,observationId:task.id,start:task.start+start,end:task.start+end}};
+ };
+ const first=[mark('explore',1,7),mark('explore',3,8),mark('reflect',6,10)];
+ const second=[mark('reflect',2,6,obs[1])];
+ const pair:import('../prototype/model').StreamPair={id:'two',labels:['Alex','Bea'],stream:'Main',kind:'coders',tasks:[
+   {observationId:obs[0].id,reviewed:true,at:'now',fill:false,marks:[first,[]]},
+   {observationId:obs[1].id,reviewed:true,at:'now',fill:false,marks:[second,second]},
+   {observationId:obs[2].id,reviewed:false,at:'now',fill:false,marks:[[],[]]}
+ ]};
+ const track=versionOptions({...s,streamPairs:[pair]}).find(t=>t.key==='two:0')!;
+ const scope=new Set(['explore','reflect']),people=codingRows(s,new Set(obs.map(o=>o.id)),'Main',scope,track);
+ const data=pairedStreams(s,people,obs.map(o=>({observation_id:o.id})),'Main',scope,[],track);
+ const tasks=[...data.pairs.values()];
+ assert.equal(data.rows.length,2);
+ assert.deepEqual(tasks[0].lanes.map(l=>l.seconds),[9,0]);
+ assert.deepEqual(pairedMetrics(tasks,data.codes,'Duration').map(m=>m.values),[[7,0],[8,4]]);
+ assert.deepEqual(pairedMetrics(tasks,data.codes,'Transitions').map(m=>m.values),[[1,0],[1,0]]);
+ assert.deepEqual(pairedMetrics(tasks,data.codes,'Probability').map(m=>m.values),[[50,null],[50,null]]);
+ assert.deepEqual(pairedMetrics(tasks,data.codes,'Overview').map(m=>m.values).slice(0,2),[[4,1],[13,4]]);
+ assert.deepEqual(pairedMetrics([tasks[0]],data.codes,'Share').map(m=>m.values[1]),[null,null]);
+ assert.deepEqual(pairedMetrics([tasks[0]],data.codes,'Count').map(m=>m.values),[[2,0],[1,0]]);
+ const records=comparisonRecords(s,data,['Duration','Share']);
+ assert.equal(records.length,8);
+ assert.equal(records[0].first_stream,'Alex');
+ assert.equal(records[0].second_stream,'Bea');
+ assert.equal(records[0].difference,-7);
+ assert.equal(records[2].difference,null);
+ assert.equal(records[2].difference_unit,'pp');
+});
+
+import {cooccurrences,phases,featureTable,profiles,hierarchyTree,cutTree,groupAverages} from '../prototype/exploration';
+function explorationFixture(){
+ const s=createSample('tasks');
+ const [a,b]=s.observations;
+ a.start=10;a.end=20;b.start=20;b.end=40;
+ const seed=entries(s)[0];
+ const codes=['a','b','c'].map(id=>({...seed.code,id,label:id,book:'Main',kind:'interval' as const}));
+ function mark(id:string,i:number,start:number,end?:number,task=a){
+   return {clip:{...seed.clip,id,start,end,observationId:task.id},code:codes[i],tag:{...seed.tag,id:'tag'+id,evidenceId:id,codeId:codes[i].id}};
+ }
+ const marks=[mark('1',0,10,14),mark('2',0,12,16),mark('3',1,16,18),mark('4',2,15,16),mark('5',0,30,40,b)];
+ const study={...s,observations:[a,b],codes,evidence:marks.map(m=>m.clip),assignments:marks.map(m=>m.tag)};
+ const rows=[a,b].map(t=>({participant:t.participantId,observation_id:t.id}));
+ return {study,codes,marks,mark,rows};
+}
+test('co-occurrence respects task boundaries, point instants, gaps, repeated coding and distinct source clips',()=>{
+ const {marks,codes,mark}=explorationFixture();
+ const list=[...marks,marks[0],mark('6',1,12),mark('7',1,19)];
+ const pairs=cooccurrences(list,codes,codes,'Overlap',5);
+ assert.equal(pairs('a','a').size,0);
+ assert.equal(pairs('a','b').size,1);
+ assert.deepEqual([...pairs('a','b').values()][0].map(m=>m.clip.id),['1','2','6']);
+ assert.equal(pairs('b','c').size,0);
+ assert.equal(cooccurrences(marks,codes,codes,'Within',0)('b','c').size,1);
+ assert.equal(cooccurrences(list,[codes[0]],[codes[1]],'Same task',0)('a','b').size,1);
+ assert.equal(cooccurrences([mark('x',0,10),mark('y',1,11)],codes,codes,'Within',.99)('a','b').size,0);
+});
+test('normalized phases use the whole task, split intervals at boundaries and average zeros',()=>{
+ const {study,marks,codes,rows}=explorationFixture();
+ const coverage=phases(study,rows,[...marks,marks[0]],codes,2,true);
+ assert.deepEqual(coverage.get('a')!.map(x=>x.value),[50,60]);
+ assert.deepEqual(coverage.get('b')!.map(x=>x.value),[0,20]);
+ const starts=phases(study,rows,marks,codes,2,false);
+ assert.deepEqual(starts.get('a')!.map(x=>x.value),[1,.5]);
+ assert.deepEqual(starts.get('c')!.map(x=>x.items.length),[0,1]);
+});
+test('profiles distinguish count, union seconds, presence per task, and transitions before code filtering',()=>{
+ const {study,rows,codes}=explorationFixture();
+ const value=(metric:'Duration'|'Count'|'Presence')=>{
+   const {fields,records}=featureTable(study,rows,codes,metric);
+   return records.map(r=>r[fields[0].id]);
+ };
+ assert.deepEqual(value('Count'),[2,1]);
+ assert.deepEqual(value('Duration'),[6,10]);
+ assert.deepEqual(value('Presence'),[1,1]);
+ const transitions=featureTable(study,rows,codes.slice(0,2),'Transitions',study);
+ assert.deepEqual(transitions.fields.map(f=>f.label),['a → a']);
+ const {fields,records}=featureTable(study,rows,codes,'Presence');
+ const transposed=profiles(study,records,fields,true,true);
+ assert.deepEqual(transposed.samples.map(s=>s.values),[[1,1],[1,0],[1,0]]);
+ assert.equal(transposed.samples[1].rows.length,1);
+});
+test('participant profiles and joint means use matched rows, keep zeros and weight each person equally',()=>{
+ const {study}=explorationFixture();
+ const rows=[{participant:'p',x:0,y:5},{participant:'p',x:4,y:7},{participant:'q',x:10,y:0},{participant:'r',x:3,y:null}];
+ const {samples,missing}=profiles(study,rows,['x','y'].map(id=>({id,label:id,codes:[]})),false);
+ assert.equal(missing,1);
+ assert.deepEqual(samples.map(p=>p.values),[[2,6],[10,0]]);
+ assert.deepEqual(groupAverages(samples,'x'),{n:2,value:6});
+ assert.deepEqual(groupAverages(samples,'z'),{n:0,value:null});
+ assert.equal(correlation(rows,'x','y').n,2);
+});
+test('hierarchy is invariant to units, separates nearest profiles, preserves leaf order and handles sparse samples',()=>{
+ for(const scale of [1,1000]){
+  const tree=hierarchyTree([[0,1],[10,scale+1],[1,1],[11,scale+1]])!;
+  assert.deepEqual(cutTree(tree.root,2).map(g=>g.leaves),[[0,2],[1,3]]);
+  assert.deepEqual(cutTree(tree.root,3).flatMap(g=>g.leaves),tree.root.leaves);
+  assert.equal(cutTree(tree.root,100).length,4);
+  assert.ok(tree.root.height>tree.root.children![0].height);
+ }
+ assert.equal(hierarchyTree([[1],[1]]),null);
+ assert.equal(hierarchyTree([[0]]),null);
+ assert.equal(hierarchyTree([]),null);
+});
+test('mixed measures keep joins by task, with separately selectable counts, durations and directed edges',()=>{
+ const {study,rows,codes}=explorationFixture();
+ const {fields,records}=featureTable(study,rows.map((r,i)=>({...r,external_score:i?null:0})),codes,'Combined');
+ const values=(label:string)=>records.map(r=>r[fields.find(f=>f.label===label)!.id]);
+ assert.deepEqual(values('a (count)'),[2,1]);
+ assert.deepEqual(values('a (s)'),[6,10]);
+ assert.deepEqual(values('a → c'),[1,0]);
+ assert.deepEqual(records.map(r=>r.external_score),[0,null]);
+ assert.equal(new Set(fields.map(f=>f.id)).size,fields.length);
+});
+
+import {clusterRows,clusterMembers,clusterOptions,validClusterSets,outsideCluster,type ClusterSet} from '../prototype/clusterGroups';
+function groupingFixture(){
+ const study=createSample('tasks');
+ const [a,b,c]=study.participants.map(p=>p.id);
+ const set:ClusterSet={id:'cluster_example',name:'Strategies',created:'2026-12-29',variables:['Explore','score'],source:'Behavior · Count',
+   groups:[{name:'Early',ids:[b]},{name:'Late',ids:[a]}]};
+ study.clusterSets=[set];
+ return {study,set,a,b,c};
+}
+test('cluster sets round trip as disjoint participant IDs without replacing experimental groups',()=>{
+ const {study,set,a,b}=groupingFixture();
+ assert.ok(isStudy(JSON.parse(JSON.stringify(study))));
+ assert.match(clusterOptions(study)[0].hint,/Explore, score/);
+ const people=new Set(study.participants.map(p=>p.id));
+ for(const bad of [{...set,id:'group'},{...set,variables:[]},{...set,groups:[...set.groups,{name:'Other',ids:[a]}]},
+   {...set,groups:[{name:outsideCluster,ids:[a]}]},{...set,groups:[{name:'A',ids:[a]},{name:'a',ids:[b]}]},
+   {...set,groups:[{name:'Unknown',ids:['no_such_person']}]}]){
+    assert.equal(validClusterSets([bad],people),false);
+    assert.equal(isStudy({...study,clusterSets:[bad]}),false);
+ }
+ assert.equal(validClusterSets([set,{...set,id:'cluster_other'}],people),false);
+ const next=participantRemoval(study,a).next;
+ assert.deepEqual(next.clusterSets?.[0].groups,[set.groups[0]]);
+ assert.equal(clusterMembers(set).get(a),'Late');
+ assert.ok(isStudy(next));
+});
+test('timeline, statistics, code summary and outcomes retain the same filtered cluster members',()=>{
+ const {study,set,a,b,c}=groupingFixture();
+ const base=observationRows(study,filters,'all','');
+ const members=clusterMembers(set);
+ const rows=clusterRows(base,set);
+ assert.equal(clusterRows(base),base);
+ assert.ok(base.every(r=>!(set.id in r)));
+ assert.equal(rows.length,base.length);
+ for(const row of rows){
+   assert.equal(row.group,base.find(r=>r.observation_id===row.observation_id)?.group);
+   assert.equal(row[set.id],row.participant===a?'Late':row.participant===b?'Early':outsideCluster);
+ }
+ const selected=rows.filter(r=>r.participant!==c);
+ const matrix=matrixRows(study,study.observations.filter(t=>t.participantId!==c),o=>members.get(o.participantId)??outsideCluster);
+ const split=strata(selected,set.id);
+ for(const group of timelineSections(selected,set.id,study,[a,b])){
+   assert.deepEqual(group.rows,split.get(group.label));
+   assert.equal(group.rows.length,matrix.sections.find(s=>s.name===group.label)?.count);
+   assert.ok(group.rows.every(r=>summaryLabels(r,set.id)[0]===group.label));
+ }
+ assert.deepEqual([...split.keys()],['Early','Late']);
+ assert.equal(rows.at(-1)?.[set.id],outsideCluster);
+});
+test('choosing clustering variables excludes unselected codes and treats missing differently from zero',()=>{
+ const {study,codes,rows}=explorationFixture();
+ const input=rows.map((r,i)=>({...r,participant:'P'+i,external_score:i?null:0,unused:null}));
+ const {fields,records}=featureTable(study,input,[codes[0]],'Count');
+ const score={id:'external_score',label:'Score',codes:[]};
+ assert.deepEqual(fields.map(f=>f.label),['a']);
+ assert.deepEqual(profiles(study,records,fields,false).samples.map(s=>s.values),[[2],[1]]);
+ assert.deepEqual(profiles(study,records,[...fields,score],false).samples.map(s=>s.values),[[2,0]]);
+ const numeric=featureTable(study,input,[],'Transitions');
+ assert.equal(numeric.fields.length,0);
+ assert.deepEqual(profiles(study,numeric.records,[score],false).samples.map(s=>s.values),[[0]]);
 });

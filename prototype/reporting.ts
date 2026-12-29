@@ -1,3 +1,4 @@
+import {metricIncludesClip} from './analysisData';
 import {conditionTask} from './taskContext';
 import {uid,type Study,type Code,type Evidence,type ReviewMark,type EvidenceOrigins,type AnalysisResult,type ReportDraft,type ReportRef,type Row} from './model';
 import {bookOf} from './codeGroups';
@@ -39,10 +40,7 @@ export function rowOrigins(rows:Row[],clips:string[]=[]):EvidenceOrigins{
 // can have a valid participant sample without using any recording marks.
 export function measureOrigins(rows:Row[],video:Study,keys:string[]):EvidenceOrigins{
   const runs=new Set(rows.map(r=>r.observation_id));
-  const count=keys.includes('mark_count');
-  const events=count||keys.some(k=>k==='event_count'||k==='events_per_minute');
-  const intervals=count||keys.some(k=>k==='range_count'||k==='duration_seconds'||k==='duration_percent');
-  const clips=video.evidence.filter(e=>runs.has(e.observationId)&&(e.end===undefined?events:intervals));
+  const clips=video.evidence.filter(e=>runs.has(e.observationId)&&metricIncludesClip(keys,e.end===undefined));
   const chosen=new Set(clips.map(e=>e.id)),byId=new Map(clips.map(e=>[e.id,e])),codes=new Map(video.codes.map(c=>[c.id,c]));
   const marks=video.assignments.filter(a=>chosen.has(a.evidenceId)).map(a=>({clip:byId.get(a.evidenceId)!,code:codes.get(a.codeId)}));
   return {...rowOrigins(rows,clips.map(e=>e.id)),marks:markOrigins(video,marks).marks};

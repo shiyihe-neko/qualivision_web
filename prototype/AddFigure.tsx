@@ -21,7 +21,7 @@ export function AddFigure({origins,title,note,rows=[],restricted=true,disabled,t
         onclone:(_,copy)=>{
           copy.querySelectorAll<HTMLElement>('[data-review-heading]').forEach(el=>el.textContent=el.dataset.reviewHeading!);
           copy.querySelectorAll('td button.qv-text-button').forEach(n=>n.replaceWith(n.textContent??''));
-          copy.querySelectorAll('.qx-control,.qx-detail,.qx-method,.qa-options,.qv-icon-button,.qv-text-button,.time-compare-tools,.alt-fields,.book-pair-filter,select,input,.qr-add,.qa-stats button,.help-wrap').forEach(n=>n.remove());
+          copy.querySelectorAll('.qx-control,.qx-detail,.qx-method,.qa-options,.qv-icon-button,.qv-text-button,.time-compare-tools,.alt-fields,.book-pair-filter,select,input,.qr-add,.qa-stats button,.help-wrap,.qv-help').forEach(n=>n.remove());
           copy.querySelectorAll<HTMLElement>('.qa-scroll,.qx-panels,.qx-card,.qx-aligned,.overlap-chart,.track-body,.qa-bars,.qx-legend').forEach(n=>{
             n.style.maxHeight='none';n.style.overflow='visible';
           });

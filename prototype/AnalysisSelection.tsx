@@ -1,78 +1,88 @@
-import {participantLabel,taskLabel} from './model';
-import React,{useEffect,useId,useRef,useState} from 'react';
-import {ChevronDown,ListChecks,Search,Users} from 'lucide-react';
+import {participantLabel,participantLabels,taskLabel} from './model';
+import React,{useMemo,useState} from 'react';
+import {Layers,ListChecks,Tags,Users} from 'lucide-react';
+import {conditionName} from './taskContext';
 import {runCounts} from './comparison';
+import {filterFeedback,type FilterAxis} from './analysisData';
 import type {Row,Study} from './model';
+import {AnalysisPicker} from './AnalysisPicker';
+import {allTags,matchesTags} from './materials';
 
-type Axis='participant'|'task';
+export function useAnalysisSelection(){
+  const [clusterId,setClusterId]=useState('');
+  const [participantIds,setParticipants]=useState<string[]>([]);
+  const [taskNames,setTasks]=useState<string[]>([]);
+  const [conditionNames,setConditions]=useState<string[]>([]);
+  const reset=()=>{setParticipants([]);setTasks([]);setConditions([])};
+  return {clusterId,setClusterId,participantIds,setParticipants,taskNames,setTasks,conditionNames,setConditions,reset};
+}
+export type AnalysisFilters=ReturnType<typeof useAnalysisSelection>;
 type Props={
-  study:Study; candidateRows?:Row[]; participantIds:string[]; taskNames:string[];
-  setParticipants:(ids:string[])=>void; setTasks:(names:string[])=>void;
-  conditionFilter?:React.ReactNode;children:React.ReactNode;
+  taskMatch?:{requireAll:boolean;change:(value:boolean)=>void;eligibleRows?:Row[]};
+  study:Study; candidateRows?:Row[]; filters:AnalysisFilters; children:React.ReactNode;
+  clipMatches?:Map<string,Set<string>>;clearCodes?:()=>void;hasSharedResults?:boolean;conflictMessage?:string;
+  filterTags:string[];setFilterTags:(tags:string[])=>void;
 };
 
-export function AnalysisSelection({study,candidateRows,participantIds,taskNames,setParticipants,setTasks,conditionFilter,children}:Props){
-  const [open,setOpen]=useState<Axis>();
-  const [search,setSearch]=useState('');
-  const root=useRef<HTMLDivElement>(null);
-  const panel=useId();
-  useEffect(()=>{
-    if(!open)return;
-    const outside=(e:Event)=>{if(!root.current?.contains(e.target as Node))setOpen(undefined)};
-    document.addEventListener('pointerdown',outside);
-    document.addEventListener('focusin',outside);
-    return ()=>{
-      document.removeEventListener('pointerdown',outside);
-      document.removeEventListener('focusin',outside);
-    };
-  },[open]);
-  const person=open==='participant';
-  const selected=person?participantIds:taskNames;
-  const change=person?setParticipants:setTasks;
-  const noun=person?'participants':'tasks';
-  const options=!open?[]:person?study.participants.map(p=>({id:p.id,label:participantLabel(study,p.id)}))
-    .sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true})):
-    [...new Set(study.observations.map(o=>o.task))].map(id=>({id,label:taskLabel(study,id)}));
-  const counts=open&&candidateRows?runCounts(candidateRows,open,participantIds,taskNames):undefined;
-  const matches=options.filter(x=>(x.label+' '+x.id).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
-  function finish(){
-    root.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
-    setOpen(undefined);
-  }
-  function picker(axis:Axis,values:string[]){
-    const people=axis==='participant',Icon=people?Users:ListChecks,label=people?'participants':'tasks';
-    const names=people?values.map(id=>participantLabel(study,id)):values.map(t=>taskLabel(study,t));
-    const text=values.length>2?values.length+' '+label:names.join(', ')||'All '+label;
-    return <button className="qa-picker" aria-label={'Filter '+label+' · '+text} aria-expanded={open===axis}
-      aria-controls={open===axis?panel:undefined} data-filtered={!!values.length} title={values.join(', ')||text}
-      onClick={()=>{setSearch('');setOpen(open===axis?undefined:axis)}}>
-      <Icon size={15}/><span>{text}</span><ChevronDown size={14}/>
-    </button>;
-  }
-  return <div className="qa-selection">
-    <div ref={root} className="qa-pickers" onKeyDown={e=>{if(open&&e.key==='Escape'){e.preventDefault();finish()}}}>
-      {picker('participant',participantIds)}
-      {conditionFilter}
-      {picker('task',taskNames)}
-      {open&&<div id={panel} key={open} role="group" aria-label={'Select '+noun} className="qa-pick-panel">
-        <div>
-          {options.length>6&&<label><Search size={14}/><input autoFocus type="search" aria-label={'Find '+noun}
-            placeholder={'Find '+noun} value={search} onChange={e=>setSearch(e.target.value)}/></label>}
-          <button className="qv-text-button" onClick={()=>{change([]);setSearch('')}} aria-pressed={!selected.length}>All {noun}</button>
-          <span>{selected.length?selected.length+' selected':'No restriction'}</span>
-          {counts&&<span>Counts show eligible task runs</span>}
-          <button className="qv-button" onClick={finish}>Done</button>
-        </div>
-        <div className="qa-pick-list">
-          {matches.map(({id,label})=><label key={id}>
-            <input type="checkbox" checked={selected.includes(id)} onChange={e=>change(e.target.checked?[...selected,id]:selected.filter(x=>x!==id))}/>
-            <span>{label}</span>
-            {counts&&<small data-empty={!counts.has(id)}>{counts.has(id)?counts.get(id)+(counts.get(id)===1?' run':' runs'):'No runs'}</small>}
-          </label>)}
-          {!matches.length&&<span>No matching {noun}.</span>}
-        </div>
+export function AnalysisSelection({study,taskMatch,candidateRows,filters,filterTags,setFilterTags,children,clipMatches,clearCodes,hasSharedResults,conflictMessage}:Props){
+  const {participantIds,taskNames,setParticipants,setTasks,conditionNames,setConditions}=filters;
+  const conditions=[...new Set([...study.observations.map(o=>o.condition),
+    ...(study.materials??[]).flatMap(m=>m.scopeCondition?[m.scopeCondition]:[])])];
+  const people=useMemo(()=>Array.from(participantLabels(study.participants),([id,label])=>({id,label}))
+    .sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true})),[study.participants]);
+  const tasks=useMemo(()=>[...new Set(study.observations.map(o=>o.task))].map(id=>({id,label:taskLabel(study,id)})),[study]);
+  const tags=[...new Set([...allTags(study),...filterTags])].sort();
+  const runs=useMemo(()=>{
+    if(candidateRows)return candidateRows;
+    const tagged=new Set(study.participants.filter(p=>matchesTags(p.tags,filterTags)).map(p=>p.id));
+    return study.observations.filter(o=>tagged.has(o.participantId)&&(!clipMatches||clipMatches.has(o.id)))
+      .map(o=>({participant:o.participantId,condition:o.condition,task:o.task}));
+  },[candidateRows,study,filterTags,clipMatches]);
+  const eligible=taskMatch?.eligibleRows??runs;
+  const match=taskNames.length>1?taskMatch:undefined;
+  const feedback=useMemo(()=>filterFeedback(study,filters,filterTags,clipMatches),
+    [study,participantIds,taskNames,conditionNames,filterTags,clipMatches]);
+  const reset:Record<FilterAxis,()=>void>={
+    participants:()=>setParticipants([]),conditions:()=>setConditions([]),tasks:()=>setTasks([]),
+    tags:()=>setFilterTags([]),codes:()=>clearCodes?.()
+  };
+  const active=[participantIds.length,taskNames.length,conditionNames.length,filterTags.length,clipMatches].filter(Boolean).length;
+  const conflict=feedback.empty&&!hasSharedResults&&active>0;
+  const excluded=feedback.excluded.map(id=>participantLabel(study,id));
+  const mismatch=participantIds.length&&conditionNames.length&&!study.observations.some(o=>participantIds.includes(o.participantId)&&conditionNames.includes(o.condition));
+  return <><div className="qa-selection">
+    <AnalysisPicker label="Filter participants" icon={Users} all="All participants" multiple
+      options={people} value={participantIds} change={setParticipants}
+      counts={!study.observations.length?undefined:()=>runCounts(eligible,'participant',participantIds,taskNames,conditionNames)}/>
+    {conditions.some(conditionName)&&<AnalysisPicker label="Filter conditions" icon={Layers} all="All conditions" multiple
+      options={conditions.filter(Boolean).map(id=>({id,label:conditionName(id)||'No condition'}))}
+      value={conditionNames} change={setConditions}
+      counts={()=>runCounts(eligible,'condition',participantIds,taskNames,conditionNames)}/>}
+    {tasks.length>0&&<AnalysisPicker label="Filter tasks" icon={ListChecks} all="All tasks" multiple
+      options={tasks} value={taskNames} change={setTasks}
+      summary={match?(match.requireAll?'All ':'Any of ')+taskNames.length+' tasks':undefined}
+      selectionHeader={match&&<div className="qa-match-mode qa-task-match" role="radiogroup" aria-label="Match selected tasks">
+        <label title="At least one selected task">
+          <input type="radio" name="task-match" checked={!match.requireAll} onChange={()=>match.change(false)}/>Any (OR)
+        </label>
+        <label title="Every selected task for the same participant and condition">
+          <input type="radio" name="task-match" checked={match.requireAll} onChange={()=>match.change(true)}/>All (AND)
+        </label>
       </div>}
-    </div>
+      counts={()=>runCounts(runs,'task',participantIds,taskNames,conditionNames)}/>}
+    {!!tags.length&&<AnalysisPicker label="Participant tags" icon={Tags} all="No tag filter" multiple
+      summary={filterTags.length?'Tags ('+filterTags.length+')':'Tags'}
+      note={'Match all tags · '+study.participants.filter(p=>matchesTags(p.tags,filterTags)).length+' participants'}
+      options={tags.map(id=>({id,label:id}))} value={filterTags} change={setFilterTags}/>}
     {children}
-  </div>;
+  </div>
+  {conflict?<div className="qa-filter-feedback" role="status">
+    <span>{conflictMessage??(mismatch?'No selected participants have tasks in the selected conditions.':'No matches for these filters.')}</span>
+    {feedback.recover.map(axis=><button key={axis} className="qv-text-button" onClick={reset[axis]}>
+      Clear {axis==='codes'?'clip codes':axis}
+    </button>)}
+  </div>:!hasSharedResults&&active>1&&excluded.length>0&&<div className="qa-filter-feedback" role="status">
+    <span title={excluded.join(', ')}>No matching tasks for {excluded.slice(0,3).join(', ')}{excluded.length>3?' and '+(excluded.length-3)+' more':''}.</span>
+  </div>}
+  </>;
 }

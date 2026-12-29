@@ -58,7 +58,7 @@ export function correlation(rows:Row[],x:string,y:string){
   }));
   const n=points.length,info={points,n,missing:rows.length-valid.length};
   if(x===y)return {...info,estimate:undefined,reason:'Choose two different measures.'};
-  if(n<3)return {...info,estimate:undefined,reason:'At least three participants need both measures on the same task run.'};
+  if(n<3)return {...info,estimate:undefined,reason:'At least three participants need both measures on the same task.'};
   const mx=mean(points.map(p=>p.x)),my=mean(points.map(p=>p.y));
   let xx=0,yy=0,xy=0;
   for(const p of points){xx+=(p.x-mx)**2;yy+=(p.y-my)**2;xy+=(p.x-mx)*(p.y-my)}

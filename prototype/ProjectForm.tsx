@@ -1,3 +1,5 @@
+import Help from './Help';
+import {projectWithMeasures,readMeasures} from './projectMeasures';
 import StudioBrand from './StudioBrand';
 import {upgradeCodebooks} from './codebookMigration';
 import {independentCodes} from './codeUsage';
@@ -5,7 +7,7 @@ import {pages} from './site';
 import {createSample} from './samples';
 import React, {useState} from 'react';
 import {ArrowRight, ArrowUpFromLine, X} from 'lucide-react';
-import {isStudy, Study, newStudy} from './model';
+import {isStudy, Study, newStudy, type Dataset} from './model';
 import {upgradeMaterials} from './materials';
 import {migrateSampleToEnglish} from './sampleMigration';
 
@@ -20,16 +22,55 @@ export async function projectFromFile(file:File){
 type Props={onCreate:(study:Study)=>void;onClose?:()=>void};
 export function ProjectForm({onCreate,onClose}:Props){
   const [name,setName]=useState('');
+  const input=React.useRef<HTMLInputElement>(null);
+  const [table,setTable]=useState<Dataset>();
+  const [key,setKey]=useState('');
+  const [error,setError]=useState('');
+  const [loading,setLoading]=useState(false);
+  async function upload(file:File){
+    setLoading(true);setError('');
+    try{
+      const data=await readMeasures(file);
+      setKey('participant_id' in data.rows[0]?'participant_id':'');
+      setTable(data);
+    }catch(e){setError(e instanceof Error?e.message:'Could not read CSV.')}
+    finally{setLoading(false)}
+  }
+  const preview=React.useMemo<{study?:Study;measures?:string[];error?:string}>(()=>{
+    if(!table||!key)return {};
+    try{return projectWithMeasures(table,key)}
+    catch(e){return {error:e instanceof Error?e.message:'Check the CSV file.'}}
+  },[table,key]);
+  const ready=!!name.trim()&&!loading&&(!table||!!preview?.study)&&!error;
   return <form className="project-form" onSubmit={event=>{
     event.preventDefault();
-    if(name.trim())onCreate(newStudy(name));
+    if(ready)onCreate(preview?.study?{...preview.study,title:name.trim()}:newStudy(name));
   }}>
     {onClose&&<button type="button" className="qv-modal-close" aria-label="Close" onClick={onClose}><X size={18}/></button>}
     <h2>New project</h2>
     <label className="qv-field">Project name
       <input autoFocus required autoComplete="off" value={name} onChange={e=>setName(e.target.value)}/>
     </label>
-    <button className="qv-button qv-primary" type="submit" disabled={!name.trim()}>Create project <ArrowRight size={16}/></button>
+    <div className="setup-measures">
+      <input hidden ref={input} type="file" accept=".csv,text/csv" aria-label="Project measures CSV" onChange={e=>{
+        const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);
+      }}/>
+      <div>
+        {table?<strong>{table.name}.csv</strong>:<button type="button" className="qv-text-button" disabled={loading} onClick={()=>input.current?.click()}>
+          <ArrowUpFromLine size={15}/>{loading?'Reading CSV…':'Add scores or times (CSV)'}
+        </button>}
+        <Help label="Project measures">Use one row per participant with participant_id and numeric columns such as score or time. For task scores, include task and, if applicable, condition and trial. Match these IDs and names when adding recordings. You can also upload later in Analysis → Data.</Help>
+        {(table||error)&&<button type="button" className="qv-icon-button" aria-label="Remove CSV" onClick={()=>{setTable(undefined);setError('')}}><X size={15}/></button>}
+      </div>
+      {table&& !('participant_id' in table.rows[0])&&<label>Participant ID column <select value={key} onChange={e=>setKey(e.target.value)}>
+        <option value="">Choose column</option>
+        {Object.keys(table.rows[0]).filter(k=>!['task','condition','Condition','trial','observation_id'].includes(k)).map(k=><option key={k}>{k}</option>)}
+      </select></label>}
+      {preview?.study&&<span role="status">{preview.study.participants.length} participant{preview.study.participants.length===1?'':'s'}
+        {preview.study.observations.length>0&&' · '+preview.study.observations.length+(preview.study.observations.length===1?' task':' tasks')} · {preview.measures?.join(', ')}</span>}
+      {(error||preview?.error)&&<span className="qv-error" role="alert">{error||preview?.error}</span>}
+    </div>
+    <button className="qv-button qv-primary" type="submit" disabled={!ready}>Create project <ArrowRight size={16}/></button>
   </form>;
 }
 
@@ -38,7 +79,7 @@ export function ProjectStart({onCreate,unavailable}:{onCreate:Props['onCreate'];
   return <div className="qv-app studio">
     <header className="app-header">
       <StudioBrand/>
-      <small className="version-label">v0.7.73</small><div className="spacer"/>
+      <small className="version-label">v0.7.74</small><div className="spacer"/>
       {!pages&&<a className="qv-text-button" href="/v0.5.1/">Open v0.5.1 ↗</a>}
     </header>
     <main className="project-start">

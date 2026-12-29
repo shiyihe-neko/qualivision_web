@@ -1,3 +1,4 @@
+import {withoutClusterParticipant} from './clusterGroups';
 import {blockKey} from './assignment';
 import {participantMaterials} from './materials';
 import {isStudy,type Study,type AnalysisResult} from './model';
@@ -75,7 +76,7 @@ export function participantRemoval(study:Study,id:string){
     assignmentDraft=remaining.length?{...assignmentDraft,sources:remaining,sequences,names}:undefined;
   }
   const next:Study={
-    ...study,participants:study.participants.filter(p=>p.id!==id),sessions:study.sessions.filter(s=>!sessions.has(s.id)),
+    ...study,clusterSets:withoutClusterParticipant(study.clusterSets,id),participants:study.participants.filter(p=>p.id!==id),sessions:study.sessions.filter(s=>!sessions.has(s.id)),
     observations:study.observations.filter(o=>!tasks.has(o.id)),evidence:study.evidence.filter(e=>!clips.has(e.id)),
     assignments:study.assignments.filter(a=>!clips.has(a.evidenceId)),materials,workspaceNotes:notes,
     transcripts:study.transcripts.filter(t=>!sessions.has(t.sessionId)),clipEvents:events,

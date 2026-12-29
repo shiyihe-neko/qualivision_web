@@ -91,7 +91,7 @@ export function prepareReview(study:Study,options:ReportOptions){
             indices.set(key,files.length);
             const session=sessions.get(run.sessionId)!;
             const fullLabel=[row.person,session.label,'Track '+(i+1),r.label,'Entire file'].filter(Boolean).join(' · ');
-            files.push({key,file,recording:r,start,end,fullLabel,label:[row.person,row.task,row.trial?'Run '+row.trial:'',row.code,row.range,'Track '+(i+1)+' · '+r.label].filter(Boolean).join(' · ')});
+            files.push({key,file,recording:r,start,end,fullLabel,label:[row.person,row.task,row.trial?'Attempt '+row.trial:'',row.code,row.range,'Track '+(i+1)+' · '+r.label].filter(Boolean).join(' · ')});
           }
           row.files.push(indices.get(key)!);
         }

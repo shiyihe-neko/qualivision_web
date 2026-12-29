@@ -4,15 +4,15 @@ import {defaultSpec} from './analysisData';
 export function chartRows(rows:Row[],by:string):Row[]{
   const counts=new Map<string,number>();
   return rows.map(row=>{
-    const analysis_group=by==='overall'?'All runs':String(row[by]||(by==='group'?'No group assigned':'Unspecified'));
+    const analysis_group=by==='overall'?'All tasks':String(row[by]||(by==='group'?'No group assigned':'Unspecified'));
     const run_index=(counts.get(analysis_group)??0)+1;
     counts.set(analysis_group,run_index);
     return {...row,analysis_group,run_index};
   });
 }
 export const sqlTemplates={
-  'By participant':'SELECT participant, AVG(mark_count) AS mean_marks, COUNT(mark_count) AS runs\nFROM observations\nWHERE mark_count IS NOT NULL\nGROUP BY participant',
-  'By task':'SELECT task, AVG(mark_count) AS mean_marks, COUNT(mark_count) AS runs\nFROM observations\nWHERE mark_count IS NOT NULL\nGROUP BY task',
+  'By participant':'SELECT participant, AVG(mark_count) AS mean_marks, COUNT(mark_count) AS tasks\nFROM observations\nWHERE mark_count IS NOT NULL\nGROUP BY participant',
+  'By task':'SELECT task, AVG(mark_count) AS mean_marks, COUNT(mark_count) AS tasks\nFROM observations\nWHERE mark_count IS NOT NULL\nGROUP BY task',
   'Coded intervals':"SELECT observation_id, start_s, end_s, end_s - start_s AS seconds\nFROM coding\nWHERE kind = 'interval'\nORDER BY seconds DESC",
 };
 export function queryFields(rows:Row[]){

@@ -4,7 +4,7 @@ import React,{useState,useRef,useEffect,useMemo} from 'react';
 import {createPortal} from 'react-dom';
 import {ClockPlus,Tag,PinOff,Trash2,X,Check,Link2} from 'lucide-react';
 import {type Evidence,type Material,type MaterialAnnotation as Annotation,type Study,type Observation,clock,uid} from './model';
-import {isTaskScript,setPassageTime,readerPassages,editPassage,patchMaterial,followsTaskClock,type Passage as Line} from './materialContent';
+import {isTaskScript,setPassageTime,readerPassages,passageAtTime,editPassage,patchMaterial,followsTaskClock,type Passage as Line} from './materialContent';
 import {Seconds,ExcerptClips} from './ExcerptClips';
 import {clipRange} from './clipEditing';
 import {materialScope,scopeCaption} from './scopes';
@@ -53,8 +53,7 @@ export default function TextReader({positions,hideFileName,followHost,readTime,o
   const hasManual=!!m.passageTimes?.length;
   const inTask=(l:Line)=>!!o&&l.end!>o.start&&l.start!<o.end;
   const lines=aligned?all.filter(l=>l.start===undefined||inTask(l)):all;
-  const current=aligned?lines.reduce<Line|undefined>((active,l)=>
-    l.start!<=time&&l.end!>time&&(!active||l.start!>=active.start!)?l:active,undefined):undefined;
+  const current=aligned?passageAtTime(lines,time):undefined;
   const lastFollow=useRef(positions?.get(m.id));
   React.useLayoutEffect(()=>{
     const host=list.current;

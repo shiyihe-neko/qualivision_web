@@ -1,3 +1,4 @@
+import {selectedConditions} from './taskContext';
 import {workspaceLength} from './workspaceCuts';
 import {linkedClips} from './workspaceData';
 import {bookOf,primaryCode,reviewKey} from './codeGroups';
@@ -25,6 +26,14 @@ export function unionDuration(intervals: [number, number][]) {
   for (const [start, end] of [...intervals].sort((a, b) => a[0] - b[0])) { total += Math.max(0, end - Math.max(start, until)); until = Math.max(until, end); }
   return total;
 }
+// Keep static and uncoded tasks in scope. Chart eligibility is applied separately.
+export function tasksInScope(study:Study,scope:{participantIds:string[];taskNames:string[];conditionNames?:string[];condition?:string},tags:string[]){
+  const {participantIds,taskNames}=scope;
+  const conditions=new Set(selectedConditions(scope));
+  const people=new Set(study.participants.filter(p=>(!participantIds.length||participantIds.includes(p.id))&&matchesTags(p.tags,tags)).map(p=>p.id));
+  const tasks=new Set(taskNames);
+  return study.observations.filter(o=>people.has(o.participantId)&&(!conditions.size||conditions.has(o.condition))&&(!tasks.size||tasks.has(o.task)));
+}
 export function observationRows(study: Study, filters: Filters, codeId: string, datasetId: string): Row[] {
   const ids = codeId === 'all' ? new Set(study.codes.filter(c => !c.archived && !c.textOnly && (filters.stream?!c.variantOf&&streamOf(c)===filters.stream:filters.book?!c.variantOf&&bookOf(c)===filters.book:primaryCode(study,c))).map(c => c.id)) : descendantIds(study, codeId);
   const combined=study.codes.find(c=>c.id===codeId)?.synthesizedFrom;
@@ -38,7 +47,11 @@ export function observationRows(study: Study, filters: Filters, codeId: string, 
     if(!clips.has(item.observationId))clips.set(item.observationId,[]);
     clips.get(item.observationId)!.push(item);
   }
-  return study.observations.filter(o => (!filters.participant || o.participantId === filters.participant) && (!filters.task || o.task === filters.task) && (!filters.condition || o.condition === filters.condition) && matchesTags(study.participants.find(p => p.id === o.participantId)?.tags, filters.tags ?? (filters.tag ? [filters.tag] : []))).map(o => {
+  return tasksInScope(study,{
+    participantIds:filters.participant?[filters.participant]:[],
+    taskNames:filters.task?[filters.task]:[],
+    condition:filters.condition
+  },filters.tags??(filters.tag?[filters.tag]:[])).map(o => {
     const status=progress(study,o);
     const kept=workspaceLength(o);
     const reviewed=o.end>o.start&&(required?required.length>0&&required.every(k=>streamStatus(study,o,k)==='complete'):selectedStream?streamStatus(study,o,selectedStream)==='complete':status.complete);
@@ -63,9 +76,17 @@ export function observationRows(study: Study, filters: Filters, codeId: string, 
       duration_seconds: included ? duration : null, duration_percent: included ? duration / (o.end - o.start) * 100 : null, ...fields };
   });
 }
+export function metricIncludesClip(metrics:string[],point:boolean){
+  return metrics.includes('mark_count')||metrics.some(k=>point?
+    k==='event_count'||k==='events_per_minute':k==='range_count'||k==='duration_seconds'||k==='duration_percent');
+}
+export function summaryLabels(row:Row,group:string){
+  return group==='tag'?String(row.participant_tags||'Untagged').split(', ').filter(Boolean):
+    [group==='overall'?'All observations':group==='group'&&!row.group?'No group assigned':String(row[group])];
+}
 export function summarize(rows: Row[], group: string, metric: string, weighting: string): Row[] {
   const groups = new Map<string, Row[]>();
-  rows.forEach(row => { const keys = group === 'tag' ? String(row.participant_tags || 'Untagged').split(', ').filter(Boolean) : [group === 'overall' ? 'All observations' : group==='group'&&!row.group?'No group assigned':String(row[group])]; keys.forEach(key => groups.set(key, [...(groups.get(key) ?? []), row])); });
+  rows.forEach(row=>summaryLabels(row,group).forEach(key=>groups.set(key,[...(groups.get(key)??[]),row])));
   return [...groups.entries()].map(([label, records]) => {
     const valid = records.filter(r => typeof r[metric] === 'number' && Number.isFinite(r[metric]));
     let value: number | null = null;
@@ -88,6 +109,15 @@ export function defaultSpec(metricLabel: string) {
     config: { font: 'system-ui', view: { stroke: null }, axis: { gridColor: '#efedf4', domainColor: '#ddd9e5', labelColor: '#777482', titleColor: '#777482' } },
   }, null, 2);
 }
+// A roster imported before recordings has real participant values, but no tasks.
+export function participantMeasures(study:Study,dataset:Dataset,tags:string[]):Row[]{
+  const lookup=new Map(dataset.rows.map(r=>[String(r[dataset.key]),r]));
+  return study.participants.filter(p=>matchesTags(p.tags,tags)).map(p=>({
+    participant:p.id,participant_name:p.name,participant_tags:(p.tags??[]).join(', '),group:groupName(p.group),
+    ...Object.fromEntries(Object.entries(lookup.get(p.id)??{}).filter(([k])=>k!==dataset.key).map(([k,v])=>['external_'+k,v]))
+  }));
+}
+
 export function externalMetrics(dataset?: Dataset): string[] {
   return [...new Set(dataset?.rows.flatMap(r => Object.keys(r).filter(k => k !== dataset.key && typeof r[k] === 'number')) ?? [])].map(k => `external_${k}`);
 }
@@ -102,4 +132,24 @@ export function compareClipTotals(primary:Row[],selected:Row[],affected:Set<stri
     points:rows.reduce((total,r)=>total+Number(r.event_count),0)
   });
   return {runs:right,count:right.length,primary:sum(right.map(r=>baseline.get(r.observation_id)!)),selected:sum(right)};
+}
+
+// Find filters whose removal alone would restore a result, without changing the selection.
+export type FilterAxis='participants'|'conditions'|'tasks'|'tags'|'codes';
+export function filterFeedback(study:Study,scope:{participantIds:string[];taskNames:string[];conditionNames:string[]},tags:string[],clips?:ReadonlyMap<string,Set<string>>){
+  const people=new Set(scope.participantIds),conditions=new Set(scope.conditionNames),tasks=new Set(scope.taskNames);
+  const tagged=new Set(study.participants.filter(p=>matchesTags(p.tags,tags)).map(p=>p.id));
+  const matched=new Set<string>(),recover=new Set<FilterAxis>();
+  for(const o of study.observations){
+    const misses:FilterAxis[]=[];
+    if(people.size&&!people.has(o.participantId))misses.push('participants');
+    if(conditions.size&&!conditions.has(o.condition))misses.push('conditions');
+    if(tasks.size&&!tasks.has(o.task))misses.push('tasks');
+    if(!tagged.has(o.participantId))misses.push('tags');
+    if(clips&&!clips.has(o.id))misses.push('codes');
+    if(!misses.length)matched.add(o.participantId);
+    if(misses.length===1)recover.add(misses[0]);
+  }
+  return {empty:!matched.size,recover:matched.size?[]:[...recover],
+    excluded:scope.participantIds.filter(id=>!matched.has(id))};
 }

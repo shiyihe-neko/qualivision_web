@@ -10,7 +10,7 @@
 .studio :is(button,select,input,textarea,a):focus-visible{outline:2px solid #239c8a;outline-offset:2px}
 .studio button {transition:color .12s,background .12s,border-color .12s}
 .studio .qv-content{padding:24px var(--pad) 60px;max-width:1760px}
-.app-header,.app-tabs,.study-select,.studio-brand,.compare-head,.compare-tools,.switcher,.submission header,.submission footer,.submission button:not(.result-button),.submission label,.case-column header,.clip-list,.clip-list button,.case-label,.clip-row,.clip-row time,.compare-tools label,.field-panel>div,.field-panel label {display:flex;align-items:center;gap:8px}
+.app-header,.app-tabs,.study-select,.studio-brand,.compare-head,.switcher,.submission header,.submission footer,.submission button:not(.result-button),.submission label,.case-column header,.clip-list,.clip-list button,.case-label,.clip-row,.clip-row time {display:flex;align-items:center;gap:8px}
 .app-header,.app-tabs{background:#fff;padding:0 var(--pad)}
 .app-header{min-height:62px;gap:12px}
 .studio-brand{font-size:19px;font-weight:700;letter-spacing:-.75px;margin-right:8px}
@@ -47,10 +47,6 @@
 .switcher button{padding:6px 12px;font-weight:510;font-size:13px;line-height:18px;color:#52616e;white-space:nowrap;border-radius:6px;min-height:30px}
 .switcher button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #122b3a20;color:var(--ink)}
 .switcher button:hover{color:var(--teal)}
-.compare-tools{padding:20px 0;gap:10px;flex-wrap:wrap}
-.compare-tools label{font-size:13px;color:var(--muted)}
-.compare-tools .switcher button{padding:6px 10px}
-.studio .compare-tools select{height:34px;max-width:200px}
 .submission-grid,.case-grid{display:grid;gap:20px;grid-template-columns:repeat(var(--cols),minmax(0,1fr));align-items:start}
 .submission-grid>section{min-width:0;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .submission-grid h2{font-size:15px;font-weight:620;display:flex;align-items:center;gap:3px;letter-spacing:-.25px;border-bottom:1px solid #d6dfe2;padding:2px 0 10px;margin:0;overflow-wrap:anywhere}
@@ -80,9 +76,11 @@
 .submission footer button,.case-label button{color:var(--teal);font-size:12px;font-weight:540;gap:5px}
 .submission footer button:first-child{color:var(--muted)}
 .submission footer button:hover{text-decoration:underline}
-.field-panel{padding:14px 18px;margin-bottom:16px}
-.field-panel>div{flex-wrap:wrap;gap:18px}
-.field-panel small{display:block;color:var(--muted);margin-top:10px}
+.outcome-duration{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);vertical-align:middle}
+.case-column .outcome-duration{margin-left:10px}
+.submission header label{min-width:0;overflow-wrap:anywhere}
+.submission header input,.submission header button,.outcome-duration{flex:none}
+.submission .result-button:last-of-type{margin-bottom:10px}
 .case-grid{margin:20px auto 0}
 .case-column{padding:17px;min-width:0}
 .case-column:only-child{max-width:900px;width:100%;margin:auto}
@@ -191,7 +189,6 @@
   .study-select{padding-left:8px}
   .app-tabs{gap:16px}
   .studio .qv-contextbar label{width:auto}
-  .compare-tools .spacer{display:none}
   .studio .qv-content>.qv-tag-intersection:not([open]){float:none;margin:0 0 10px}
 }
 @media(max-width:610px){
@@ -210,11 +207,6 @@
   .compare-head h1{font-size:20px}
   .compare-head .switcher{order:3;flex-basis:100%}
   .compare-head .switcher button{flex:1;padding:6px}
-  .compare-tools{gap:7px;padding:14px 0}
-  .compare-tools>label,.compare-tools>select{flex:1 0 43%;min-width:0}
-  .compare-tools>label{font-size:0;gap:0}
-  .compare-tools>label select{width:100%}
-  .studio .compare-tools select{max-width:100%;width:100%}
   .submission-grid,.case-grid{grid-template-columns:minmax(0,1fr)}
   .submission-grid>section{gap:10px}
   .studio .qv-transport{gap:6px;padding:9px}
@@ -280,3 +272,8 @@
   .project-import-actions{flex-direction:column;align-items:stretch}
   .project-import-actions button{justify-content:center}
 }
+.studio .setup-measures{display:grid;gap:8px;margin:-4px 0 20px;font-size:13px;overflow-wrap:anywhere;color:var(--muted)}
+.studio .setup-measures>div{display:flex;gap:6px;align-items:center}
+.studio .setup-measures strong{color:var(--ink);min-width:0}
+.studio .setup-measures .qv-icon-button{margin-left:auto;flex-shrink:0}
+.studio .setup-measures select{max-width:100%}

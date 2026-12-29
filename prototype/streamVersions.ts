@@ -1,4 +1,5 @@
 import {clipPairs} from './clipChoices';
+import {resolveReadings} from './clipRelations';
 import {type Study,type StreamPair,type VersionMark,type Evidence,type VersionTask,uid} from './model';
 import {codingTargets} from './materials';
 import {streamKey} from './codeGroups';
@@ -82,18 +83,19 @@ export function versionOptions(s:Study){
 
 // A projection for chart, table, query and clip inspection. The working study
 // is never replaced. Independent coder tracks never borrow working marks.
-export function versionStudy(s:Study,pair:StreamPair,side:number):Study{
+export function versionStudy(s:Study,pair:StreamPair,side:number,swapped:ReadonlySet<string>=new Set()):Study{
   const tasks=new Map(pair.tasks.map(t=>[t.observationId,t]));
   const codes=s.codes.filter(c=>!c.textOnly&&streamKey(c)===pair.stream);
   const primary=new Set(codes.filter(c=>pair.kind==='clips'?!c.archived:!c.variantOf).map(c=>c.id));
   const evidence=new Map<string,Evidence>();
   const originals=new Map(s.evidence.map(e=>[e.id,e]));
-  const assignments=s.assignments.filter(a=>{
+  // Tasks outside a saved pair retain one default reading per choice group.
+  const assignments=pair.kind==='coders'?[]:resolveReadings(s).assignments.filter(a=>{
     const e=originals.get(a.evidenceId)!;
-    if(pair.kind==='coders'||tasks.has(e.observationId)||!primary.has(a.codeId))return false;
+    if(tasks.has(e.observationId)||!primary.has(a.codeId))return false;
     evidence.set(e.id,e);return true;
   });
-  for(const task of tasks.values())for(const {clip,tag} of task.marks[side]){
+  for(const task of tasks.values())for(const {clip,tag} of task.marks[swapped.has(task.observationId)?1-side:side]){
     evidence.set(clip.id,clip);assignments.push(tag);
   }
   const used=new Set(assignments.map(a=>a.codeId));

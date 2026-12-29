@@ -13,7 +13,7 @@
 .qv-app.studio .switcher{display:inline-flex;max-width:100%;gap:2px;padding:3px;border:none;border-radius:10px;background:var(--control)}
 .qv-app.studio .switcher button{min-height:28px;border:0;background:transparent;border-radius:7px;color:var(--muted);font-size:13px;font-weight:500;padding:4px 12px}
 .qv-app.studio .switcher button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 4px #0002}
-.qv-app.studio :is(.pf,.qa,.compare-tools,.qv-modal,.qv-code-detail) select:not([multiple]):not(.qv-participant-context select){
+.qv-app.studio :is(.pf,.qa,.qv-modal,.qv-code-detail) select:not([multiple]):not(.qv-participant-context select){
   border-color:var(--line);border-radius:8px
 }
 .qv-app.studio :is(.pf,.qa,.qv-modal) th{background:var(--surface);color:var(--muted);font-weight:500;text-transform:none;letter-spacing:normal}

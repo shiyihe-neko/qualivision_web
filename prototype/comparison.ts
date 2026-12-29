@@ -1,3 +1,4 @@
+import {compareClusterNames} from './clusterGroups';
 import {participantLabel,taskLabel} from './model';
 import {conditionTask} from './taskContext';
 import type {Code, Row, Study} from './model';
@@ -5,25 +6,32 @@ import type {Entry} from './clipRelations';
 import {bookOf,primaryCode,streamKey} from './codeGroups';
 import {transitions} from './analysisPatterns';
 
-export const units={total:'Total',participant:'Per participant',task:'Per task run',minute:'Per minute'};
+export const units={total:'Total',participant:'Per participant',task:'Per task',minute:'Per minute'};
 export type Unit=keyof typeof units;
 export type Settings={
   unit:Unit; duration:boolean; splitTypes?:boolean; frequency:'Bars'|'Heatmap'|'Box plot';
-  share:'Pie'|'Sunburst'|'Stacked'; branch:string[]; directPie:boolean;
+  share:'Pie'|'Sunburst'|'Stacked'; branch:string[]; stackTotals:boolean;
   transition:'Count'|'Probability'|'Flow'|'Difference'; left:string;right:string;
 };
-export const initialSettings:Settings={unit:'total',duration:false,frequency:'Bars',share:'Sunburst',
-  branch:[],directPie:false,transition:'Count',left:'',right:''};
+export const initialSettings:Settings={unit:'total',duration:false,frequency:'Bars',share:'Pie',
+  branch:[],stackTotals:false,transition:'Count',left:'',right:''};
+// Only choose a default when the user changes grouping. Manual chart choices
+// stay in place while the other filters change.
+export function frequencyLayout(groups:number,codes:number,current:Settings['frequency']):Settings['frequency']{
+  if(current==='Box plot')return current;
+  return groups>=5||groups>=3&&codes>=3?'Heatmap':'Bars';
+}
 export type Section={key?:string;label:string;rows:Row[];marks:Entry[];people:number;minutes:number};
 // An empty selection means all. Multiple values on the same axis are alternatives.
-export function selectedRuns(rows:Row[],participantIds:string[],taskNames:string[]){
-  const people=new Set(participantIds),tasks=new Set(taskNames);
-  return rows.filter(r=>(!people.size||people.has(String(r.participant)))&&(!tasks.size||tasks.has(String(r.task))));
+export function selectedRuns(rows:Row[],participantIds:string[],taskNames:string[],conditionNames:string[]=[]){
+  const people=new Set(participantIds),tasks=new Set(taskNames),conditions=new Set(conditionNames);
+  return rows.filter(r=>(!people.size||people.has(String(r.participant)))&&(!tasks.size||tasks.has(String(r.task)))
+    &&(!conditions.size||conditions.has(String(r.condition))));
 }
-// Count the options users can switch to, keeping the other picker in effect.
-export function runCounts(rows:Row[],axis:'participant'|'task',ids:string[],names:string[]){
+// Count the options users can switch to, keeping the other pickers in effect.
+export function runCounts(rows:Row[],axis:'participant'|'task'|'condition',ids:string[],names:string[],conditions:string[]=[]){
   const counts=new Map<string,number>();
-  for(const row of selectedRuns(rows,axis==='participant'?[]:ids,axis==='task'?[]:names)){
+  for(const row of selectedRuns(rows,axis==='participant'?[]:ids,axis==='task'?[]:names,axis==='condition'?[]:conditions)){
     const key=String(row[axis]);
     counts.set(key,(counts.get(key)??0)+1);
   }
@@ -93,7 +101,7 @@ export function sections(rows:Row[],marks:Entry[],by:string,study?:Study){
       :study?groupDisplayName(study,by,g.label):g.label;
     return {...g,...(study?{key}:{}),label,people:new Set(g.rows.map(r=>r.participant)).size};
   })
-    .sort((a,b)=>a.label.localeCompare(b.label,'en',{numeric:true}));
+    .sort((a,b)=>by.startsWith('cluster_')?compareClusterNames(a.label,b.label):a.label.localeCompare(b.label,'en',{numeric:true}));
 }
 export function divisor(g:Section,unit:Unit){
   return unit==='participant'?g.people:unit==='task'?g.rows.length:unit==='minute'?g.minutes:1;
@@ -188,7 +196,7 @@ export function hierarchy(study:Study,marks:Entry[],scope:AnalysisScope,layout:'
     for(const c of chain)current=add(current,node('code',c.id,c.label,c.color),m,v);
     if(layout==='codebook'&&branches.has(code.id)){
       // Split direct labels from descendant totals, even if only one group has children in use.
-      add(current,node('direct','direct:'+code.id,'Direct marks',code.color),m,v);
+      add(current,node('direct','direct:'+code.id,code.label,code.color),m,v);
     }
   }
   function sort(n:Tree){

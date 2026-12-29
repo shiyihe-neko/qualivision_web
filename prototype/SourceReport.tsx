@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import {groupDisplayName} from './comparison';
 import {participantLabel,taskLabel} from './model';
-import {conditionTask} from './taskContext';
+import {conditionTask,selectedConditions} from './taskContext';
 import {evidenceResult} from './reporting';
 import type {AnalysisResult} from './model';
 import {groupName} from './projectTables';
@@ -24,7 +24,7 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
   const [selectedSource,setSource]=useState(''),[code,setCode]=useState('');
   const [notes,includeNotes]=useState(compact);
   const [recording,setRecording]=useState('');
-  const records=useMemo(()=>collectEvidence(study,filter),[study,filter.participantIds,filter.taskNames,filter.participant,filter.task,filter.condition,filter.tags,filter.observationId,filter.taskIds]);
+  const records=useMemo(()=>collectEvidence(study,filter),[study,filter.participantIds,filter.taskNames,filter.conditionNames,filter.participant,filter.task,filter.condition,filter.tags,filter.observationId,filter.taskIds]);
   const choices=useMemo(()=>{
     const active=new Set(records.map(r=>r.sessionId));
     return study.sessions.filter(s=>active.has(s.id)).flatMap(s=>s.recordings.map(r=>({
@@ -71,7 +71,8 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
       evidenceGroups.get(key)!.push(r);
     }
   }
-  const reportScope=[reading,filter.participantIds?.length?'Participants · '+filter.participantIds.map(id=>participantLabel(study,id)).join(', '):'',filter.taskNames?.length?'Tasks · '+filter.taskNames.map(task=>taskLabel(study,task)).join(', '):'',by!=='overall'&&'Compare by '+dimension].filter(Boolean).join(' · ');
+  const conditions=selectedConditions(filter);
+  const reportScope=[reading,conditions.length?'Conditions · '+conditions.join(', '):'',filter.participantIds?.length?'Participants · '+filter.participantIds.map(id=>participantLabel(study,id)).join(', '):'',filter.taskNames?.length?'Tasks · '+filter.taskNames.map(task=>taskLabel(study,task)).join(', '):'',by!=='overall'&&'Compare by '+dimension].filter(Boolean).join(' · ');
 
   const visible=new Set(rows.map(r=>r.id));
   const countLinks=all.reduce((sum,r)=>sum+(r.links?.filter(id=>visible.has(r.id)||visible.has(id)).length??0),0);

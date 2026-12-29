@@ -16,3 +16,12 @@ export function applyPlayback(media:MediaControls,settings:Playback,audible:bool
   if(media.defaultPlaybackRate!==settings.rate)media.defaultPlaybackRate=settings.rate;
   if(media.playbackRate!==settings.rate)media.playbackRate=settings.rate;
 }
+
+// While dragging, let the decoder finish the previous preview. The release
+// always commits the last requested frame, even when another seek is pending.
+export function seekRecording(media:Pick<HTMLMediaElement,'currentTime'|'duration'|'seeking'>,time:number,offset:number,preview:boolean){
+  if(preview&&media.seeking)return;
+  const end=Number.isFinite(media.duration)?media.duration:Infinity;
+  const target=Math.max(0,Math.min(time+offset,end));
+  if(media.currentTime!==target)media.currentTime=target;
+}

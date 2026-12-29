@@ -1,21 +1,26 @@
+import Help from './Help';
+import {readMeasures} from './projectMeasures';
+import {externalMetrics} from './analysisData';
 import React,{useState} from 'react';
 import {Download,Upload} from 'lucide-react';
-import {conditionTitle,download,parseCsv,toCsv,uid,validateDataset,type Study,type Dataset,type Row} from './model';
+import {conditionTitle,download,toCsv,validateDataset,type Study,type Dataset,type Row} from './model';
 import {DataTable} from './Resources';
 import {orderedAttempts} from './projectTables';
 import {repeatedTasks} from './taskRepetitions';
 
-export function AnalysisImport({study,link,templateTasks,templatePeople}:{study:Study;templateTasks:Set<string>;templatePeople:Set<string>;link:(d:Dataset)=>void}){
+export function AnalysisImport({study,link,analyze,templateTasks,templatePeople}:{analyze:(d:Dataset,key:string)=>void;study:Study;templateTasks:Set<string>;templatePeople:Set<string>;link:(d:Dataset)=>void}){
   const [grain,setGrain]=useState<Dataset['grain']>('observation');
   const [pending,setPending]=useState<Dataset>();
   const [error,setError]=useState('');
-  const key=grain==='participant'?'participant_id':'observation_id';
+  const [filtered,setFiltered]=useState(false);
+  const [dragging,setDragging]=useState(false);
+  const narrowed=grain==='participant'?templatePeople.size<study.participants.length:templateTasks.size<study.observations.length;
   const repeats=repeatedTasks(study.observations);
   const condition=conditionTitle(study);
   const header=['__proto__','constructor','prototype','participant_id','observation_id','task','trial','score','session'].includes(condition)?'Condition':condition;
   const hasCondition=study.observations.some(t=>t.condition!=='Unspecified');
   const sessions=new Map(study.sessions.map(s=>[s.id,s.label]));
-  const rows:Row[]=grain==='participant'?study.participants.filter(p=>templatePeople.has(p.id)).map(p=>({participant_id:p.id,score:null})):orderedAttempts(study).filter(o=>templateTasks.has(o.id)).map(o=>({
+  const rows:Row[]=grain==='participant'?study.participants.filter(p=>!filtered||templatePeople.has(p.id)).map(p=>({participant_id:p.id,score:null})):orderedAttempts(study).filter(o=>!filtered||templateTasks.has(o.id)).map(o=>({
     observation_id:o.id,participant_id:o.participantId,...(study.template==='sessions'?{session:sessions.get(o.sessionId)??o.sessionId}:{}),
     ...(hasCondition?{[header]:o.condition}:{}),task:o.task,
     ...(repeats.size?{trial:o.trial}:{}),score:null
@@ -24,31 +29,56 @@ export function AnalysisImport({study,link,templateTasks,templatePeople}:{study:
   async function read(file:File){
     setPending(undefined);setError('');
     try{
-      if(file.size>5*1024*1024)throw Error('Choose a CSV smaller than 5 MB.');
-      const values=parseCsv(await file.text());
-      if(values.length>10000)throw Error('Split the file into tables of up to 10,000 rows.');
-      const kind='observation_id' in values[0]?'observation':'participant_id' in values[0]?'participant':grain;
-      const id=kind==='observation'?'observation_id':'participant_id';
-      setGrain(kind);setPending({name:file.name.replace(/\.csv$/i,''),grain:kind,id:uid('dataset'),rows:values,key:id in values[0]?id:'',importedAt:new Date().toISOString()});
+      const table=await readMeasures(file,grain);
+      setGrain(table.grain);setPending(table);
     }catch(e){setError(e instanceof Error?e.message:'Could not read CSV.')}
   }
-  return <div className="qa-panel">
-    <div className="qa-line"><strong>Connect a spreadsheet</strong>
-      <select aria-label="Template rows" value={grain} onChange={e=>{const g=e.target.value as Dataset['grain'];setGrain(g);if(pending)setPending({...pending,grain:g,key:''})}}>
-        <option value="observation">One row per task attempt</option><option value="participant">One row per participant</option>
-      </select>
-      <button className="qv-button" disabled={!rows.length} onClick={()=>download('qualivision-'+grain+'-template.csv',toCsv(rows),'text/csv')}><Download size={14}/>Template · {rows.length} rows</button>
-      <label className="qv-button qa-upload"><Upload size={14}/>Import CSV<input type="file" accept=".csv,text/csv" onChange={e=>{const f=e.target.files?.[0];if(f)void read(f);e.target.value=''}}/></label>
-    </div>
-    <p>Keep {key} to match each row. Fill in score or add your own numeric columns. The template follows your filters. Imported IDs are checked against the whole project.</p>
-    {!pending?<DataTable rows={rows.slice(0,3).map(({observation_id,...rest})=>({...rest,score:"Add a value"}))}/>:<>
-      <div className="qa-line"><b>{pending.name}</b><label>Match {key} with <select value={pending.key} onChange={e=>setPending({...pending,key:e.target.value})}>
+  const grainPicker=<select aria-label="One row per" value={grain} onChange={e=>{
+    const g=e.target.value as Dataset['grain'];
+    setGrain(g);
+    const col=g==='observation'?'observation_id':'participant_id';
+    if(pending)setPending({...pending,grain:g,key:col in pending.rows[0]?col:''});
+  }}>
+    <option value="observation">One row per task</option><option value="participant">One row per participant</option>
+  </select>;
+  return <div className="qa-panel qa-import">
+    {!pending?<>
+      <div className="qa-drop" data-active={dragging} onDragOver={e=>{e.preventDefault();setDragging(true)}}
+        onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setDragging(false)}}
+        onDrop={e=>{
+          e.preventDefault();setDragging(false);
+          if(e.dataTransfer.files.length!==1){setError('Drop one CSV at a time.');return}
+          void read(e.dataTransfer.files[0]);
+        }}>
+        <strong>Upload quantitative data <Help label="CSV format">Include participant_id or observation_id and numeric columns such as score or time. You can also choose the ID column after upload. IDs are matched across the project. Up to 10,000 rows.</Help></strong>
+        <span>Add scores, times or other measures for each participant or task.</span>
+        <label className="qv-button qv-primary qa-upload"><Upload size={15}/>Choose CSV<input type="file" accept=".csv,text/csv" onChange={e=>{const f=e.target.files?.[0];if(f)void read(f);e.target.value=''}}/></label>
+        <small>or drop a CSV here · up to 5 MB</small>
+      </div>
+      {error&&<p role="alert" className="qv-error">{error}</p>}
+      <div className="qa-line qa-template">{grainPicker}
+        <button className="qv-text-button" disabled={!rows.length} onClick={()=>download('qualivision-'+grain+'-template.csv',toCsv(rows),'text/csv')}><Download size={14}/>Download template ({rows.length} rows)</button>
+        {narrowed&&<label><input type="checkbox" checked={filtered} onChange={e=>setFiltered(e.target.checked)}/> Use current filters</label>}
+      </div>
+    </>:<>
+      <div className="qa-line"><strong>{pending.name}.csv</strong>{grainPicker}<label>{grain==='participant'?'Participant':'Task'} ID <select value={pending.key} onChange={e=>setPending({...pending,key:e.target.value})}>
         <option value="">Select ID column</option>{Object.keys(pending.rows[0]).map(k=><option key={k}>{k}</option>)}</select></label>
         <button className="qv-text-button" onClick={()=>setPending(undefined)}>Cancel</button>
         <button className="qv-button qv-primary" disabled={!pending.key||!!check?.duplicates.length||!!check?.unmatched.length} onClick={()=>{link(pending);setPending(undefined)}}>Link data</button></div>
-      {pending.key&&check&&<p role="status">{check.matched} / {pending.rows.length} rows matched · {check.duplicates.length} duplicate IDs {check.duplicates.slice(0,3).join(', ')} · {check.unmatched.length} unknown IDs {check.unmatched.slice(0,3).join(', ')}</p>}
+      {pending.key&&check&&<div className="ql-meta" role="status">
+        <strong>{check.matched} / {pending.rows.length} rows matched</strong>
+        {!!check.duplicates.length&&<span>{check.duplicates.length} duplicate IDs · {check.duplicates.slice(0,3).join(', ')}</span>}
+        {!!check.unmatched.length&&<span>{check.unmatched.length} unknown IDs · {check.unmatched.slice(0,3).join(', ')}</span>}
+        <span>{externalMetrics(pending).length?externalMetrics(pending).map(k=>k.slice(9)).join(' · '):'No numeric measures found. Add a score or time column to compare with coding.'}</span>
+      </div>}
       <DataTable rows={pending.rows.slice(0,4)}/>
     </>}
-    {error&&<p role="alert">{error}</p>}
+    {!pending&&study.datasets.length>0&&<div className="ql-meta"><strong>Linked measures</strong><Help label="Linked measures">Select a numeric column to view its summary or compare it with code frequency and transitions. Counts show numeric values across the full CSV.</Help></div>}
+    {!pending&&study.datasets.map(d=>{
+      const keys=externalMetrics(d);
+      return <div key={d.id} className="ql-source"><strong>{d.name} · {d.rows.length} {d.grain==='participant'?'participants':'tasks'}</strong>
+        {!keys.length?'No numeric columns':keys.map(k=><button className="qv-button" key={k} onClick={()=>analyze(d,k)}>{k.slice(9)} · {d.rows.filter(r=>Number.isFinite(r[k.slice(9)])).length}/{d.rows.length} ↗</button>)}
+      </div>;
+    })}
   </div>;
 }

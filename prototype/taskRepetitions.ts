@@ -50,3 +50,4 @@ export function repeatField(numbers:Map<string,number>,id:string):Row{
 }
 
 export function taskCount(n:number){return n+(n===1?' task':' tasks')}
+export function taskMatchLabel(n:number){return n?taskCount(n):'No matches'}

@@ -1,0 +1,65 @@
+.qa .cs-trigger{font-size:12px;min-height:30px;padding:4px 8px;gap:7px;max-width:100%;color:var(--muted)}
+.qa .cs-trigger b{font-weight:550;color:var(--teal);max-width:185px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.qa .cs-modal{width:min(740px,calc(100vw - 32px));max-height:none;margin:auto;overflow:visible;position:fixed;inset:0;border:1px solid var(--line);border-radius:15px;padding:0;background:white;color:var(--ink);box-shadow:0 20px 64px #12224424;font-size:13px}
+.qa .cs-modal::backdrop{background:rgba(22,34,52,.31)}
+.cs-modal form{display:flex;flex-direction:column;max-height:min(80dvh,780px);min-height:0}
+.cs-modal :is(header,footer,.cs-person-head,.cs-tools,.cs-buttons,.cs-person-choice,.cs-order,.cs-expand,.cs-item,.cs-options,.cs-option,.cs-detail strong),.cs-modal :is(header,footer,.cs-tools)>div,.cs-tools label{display:flex;align-items:center;gap:8px;min-width:0}
+.cs-modal header,.cs-modal footer,.cs-tools{justify-content:space-between;flex-wrap:wrap}
+.cs-modal header{padding:16px 18px 0 22px}
+.cs-modal header h2{font-size:18px;font-weight:620;margin:0;letter-spacing:-.3px}
+.cs-modal .cs-sub{padding:3px 22px 17px;color:var(--muted);overflow-wrap:anywhere}
+.cs-tools{padding:10px 22px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);background:#f8fafc}
+.cs-tools label{border:1px solid var(--line);border-radius:6px;padding:0 8px;background:white}
+.qa .cs-tools input[type=search]{min-width:0;width:155px;height:31px;background:none;border:0;font-size:13px;padding:0}
+.cs-tools label:focus-within{border-color:var(--teal)}
+.qa .cs-buttons{gap:0;border-radius:7px;background:white;border:1px solid var(--line);overflow:hidden}
+.qa .cs-buttons button{font-size:12px;color:var(--ink);font-weight:500;min-height:30px;padding:4px 12px;white-space:normal;overflow-wrap:anywhere}
+.qa .cs-buttons button+button{border-left:1px solid var(--line)}
+.qa .cs-buttons button:hover,.qa .cs-order button:enabled:hover{background:#f1f5fb}
+.qa .cs-buttons button[aria-pressed=true]{background:#e7f1ff;color:var(--teal);font-weight:600}
+.qa .cs-buttons button:focus-visible{outline-offset:-3px}
+.cs-modal .cs-list{border-block:1px solid var(--line);min-height:0;overflow:auto;overscroll-behavior:contain}
+.cs-modal .cs-list>p{padding:22px;text-align:center;color:var(--muted)}
+.cs-person{padding:12px 22px}
+.cs-person+.cs-person{border-top:1px solid var(--line)}
+.cs-person-head{flex-wrap:wrap;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.cs-person-head>strong,.qa .cs-expand{font-size:14px;font-weight:600;color:var(--ink)}
+.qa .cs-order{gap:0}
+.qa .cs-order button{padding:5px;display:flex;color:var(--muted);border-radius:4px}
+.qa .cs-order button:disabled{opacity:.25}
+.qa .cs-expand{gap:4px;overflow-wrap:anywhere;padding:4px 0}
+.qa .cs-expand:hover{color:var(--teal)}
+.cs-expand[aria-expanded=true] svg{transform:rotate(90deg)}
+.cs-person-choice{margin-left:auto}
+.cs-person-choice>span{color:var(--teal)}
+.cs-item{margin-top:9px}
+.cs-item>span{flex:0 0 28%;overflow-wrap:anywhere;color:var(--muted)}
+.cs-modal .cs-options{flex:1;align-items:stretch;flex-wrap:wrap}
+.qa .cs-option{border-radius:8px;border:1px solid var(--line);font-size:13px;padding:9px 12px;text-align:left;flex:1 1 150px;color:var(--ink);gap:10px}
+.qa .cs-option:hover{border-color:var(--teal)}
+.qa .cs-option[aria-pressed=true]{border-color:var(--teal);background:#f0f6ff}
+.cs-check{width:16px;height:16px;border:1px solid #a9b3be;border-radius:50%;display:grid;place-items:center;flex:none}
+.cs-option[aria-pressed=true] .cs-check{background:var(--teal);border-color:var(--teal);color:white}
+.cs-detail{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-width:0;overflow-wrap:anywhere}
+.cs-detail>span,.cs-detail small{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.cs-detail>span{flex-basis:100%}
+.cs-option[aria-pressed=true] .cs-detail>span{color:var(--teal)}
+.cs-modal .cs-detail strong{gap:5px;font-size:13px;font-weight:600}
+.cs-detail i{width:9px;height:9px;border-radius:3px;flex:none}
+.cs-modal footer{padding:14px 22px}
+.cs-modal footer>div{margin-left:auto}
+@media(max-width:640px){
+  .cs-modal header,.cs-modal .cs-sub,.cs-person,.cs-tools,.cs-modal footer{padding-inline:12px}
+  .cs-modal header h2{font-size:16px}
+  .cs-modal .cs-item{display:block}
+  .cs-item>span{display:block;margin-bottom:5px}
+  .cs-modal .cs-person-choice{margin-left:0}
+  .cs-modal .cs-option{flex-basis:120px;padding:8px;gap:6px}
+  .cs-modal .cs-buttons button{padding-inline:7px}
+}
+.cs-modal #cs-heading:focus{outline:none}
+.cs-modal .cs-counts{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.cs-modal .cs-detail{flex:1}
+.cs-modal .cs-strip{position:relative;flex:1 1 65px;height:10px;background:#dde5ed;border-radius:3px;overflow:hidden}
+.cs-strip i{position:absolute;top:0;bottom:0;min-width:2px;box-shadow:inset -1px 0 #ffffff88}
+.qa .cs-track-name{display:inline-block;margin-left:7px;font-size:11px;color:var(--teal);font-weight:500}

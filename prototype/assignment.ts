@@ -1,6 +1,6 @@
 import {taskNumber} from './taskRepetitions';
 import {Placement,placement,copySlot,isShared,allowedScopes,fileRoles,canShow} from './scopes';
-import { alias, DisplayNames, isStudy, Material, MaterialKind, Observation, Outcome, Study, uid } from './model';
+import { alias, DisplayNames, isStudy, Material, MaterialKind, Observation, Outcome, Session, Study, uid } from './model';
 import { hasTranscriptTimes, parseTimedText } from './materialContent';
 import { parsePalette } from './outcomes';
 import { validateRecordingCues } from './recordingTranscripts';
@@ -210,16 +210,27 @@ export function commitBatch(study:Study,b:Batch):Study{
     const submission=(f?:Source):Outcome=>({
       name:f?.submissionName?.trim()||undefined,materialId:f?.id,colors:[],note:'',evidenceIds:[]
     });
-    const sessionId=uid('session'), duration=r?.duration??0;
+    const matching=next.observations.filter(o=>o.awaitingMaterials===true&&o.participantId===participantId&&o.task===task&&o.condition===condition);
+    const slot=matching.length===1?matching[0]:undefined;
+    const empty=slot&&next.sessions.find(s=>s.id===slot.sessionId&&!s.duration&&!s.recordings.length);
+    const reuse=slot&&empty&&!slot.outcome&&!slot.additionalSubmissions?.length&&!slot.cameraOutcomes&&
+      !next.materials.some(m=>m.sessionId===empty.id||m.scopeObservationId===slot.id)&&
+      !next.observations.some(o=>o!==slot&&o.sessionId===empty.id);
+    const sessionId=reuse?empty.id:uid('session'), duration=r?.duration??0;
     const views=r?[r,...group.filter(f=>f.purpose==='camera')]:[];
-    next.sessions.push({id:sessionId,participantId,label:condition==='Unspecified'?task:condition+' · '+task,duration,recordings:views.map(view=>({
-      id:view.id,label:view.label,src:view.src??'',fileKey:view.fileKey,path:view.path,kind:view.kind==='audio'?'audio':'video',duration:view.duration,offset:0}))});
+    const session:Session={id:sessionId,participantId,label:condition==='Unspecified'?task:condition+' · '+task,duration,recordings:views.map(view=>({
+      id:view.id,label:view.label,src:view.src??'',fileKey:view.fileKey,path:view.path,kind:view.kind==='audio'?'audio':'video',duration:view.duration,offset:0}))};
+    if(reuse)Object.assign(empty,session);
+    else next.sessions.push(session);
     const context={participantId,task,condition,...(b.axis==='Tool'||b.axis==='Custom'?{conditionLabel:axisTitle(b)}:{})};
-    const trial:Observation={id:uid('obs'),sessionId,...context,trial:taskNumber(next.observations,context),
+    const trial:Observation={id:reuse?slot.id:uid('obs'),sessionId,...context,trial:reuse?slot.trial:taskNumber(next.observations,context),
       order:pos>=0?pos+1:undefined,start:0,end:duration,reviewed:false,
       ...(outcome||palette?{outcome:{...submission(outcome),colors:parsePalette(palette?.text??'')}}:{}),
       ...(others.length?{additionalSubmissions:others.map(f=>({id:uid('submission'),value:submission(f)}))}:{})};
-    next.observations.push(trial);
+    if(reuse){
+      delete slot.awaitingMaterials;
+      Object.assign(slot,trial);
+    }else next.observations.push(trial);
     for(const f of group){
       const view=placement(f).scope==='recording'?recordingFor(group,f):undefined;
       next.materials.push(assignedMaterial(f,condition,sessionId,f.purpose==='transcript'?(view??r)?.id:undefined,trial.id,view?.id));

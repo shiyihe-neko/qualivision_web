@@ -1,3 +1,4 @@
+import {validClusterSets,type ClusterSet} from './clusterGroups';
 import {workspaceLength} from './workspaceCuts';
 import {bookOf,streamKey} from './codeGroups';
 import {scopeNames,roleNames,Placement} from './scopes';
@@ -22,7 +23,7 @@ export interface Outcome {
   evidenceIds: string[];
 }
 export interface StreamReview {carried?:boolean;recheck?:boolean;stream:string;complete:boolean;at?:string;versions:{id:string;version:number}[]}
-export interface Observation { workspaceCuts?:{start:number;end:number}[]; streamReviews?:StreamReview[]; additionalSubmissions?: {id:string;value:Outcome}[]; conditionLabel?:string; cameraOutcomes?: Record<string,Outcome>; order?: number; outcome?: Outcome; id: string; sessionId: string; participantId: string; task: string; condition: string; trial: number; start: number; end: number; reviewed: boolean }
+export interface Observation { awaitingMaterials?:boolean; workspaceCuts?:{start:number;end:number}[]; streamReviews?:StreamReview[]; additionalSubmissions?: {id:string;value:Outcome}[]; conditionLabel?:string; cameraOutcomes?: Record<string,Outcome>; order?: number; outcome?: Outcome; id: string; sessionId: string; participantId: string; task: string; condition: string; trial: number; start: number; end: number; reviewed: boolean }
 export interface Code { textSources?:("Transcript"|"Interview"|"Other text")[]; textOnly?:boolean; deletedAt?:string; synthesizedFrom?:string[]; variantOf?:{id:string;version:number}; alternativeOf?:{id:string;version:number}; book?:string; stream?: string; id: string; label: string; definition: string; color: string; kind: 'point' | 'interval'; parentId?: string; archived: boolean; version: number }
 export interface Evidence {
   excerpt?: {start:number;end:number;recordingId:string;title:string};
@@ -46,7 +47,7 @@ export type ReviewZone={x:number;y:number;w:number;h:number;field:'code'|'pair';
 export type ReviewMark={clipId:string;trial?:number;run:string;participant:string;task:string;start:number;end?:number;recordings:string[];code:string;stream:string;definition:string;pair?:string};
 export type EvidenceOrigins={zones?:ReviewZone[];marks?:ReviewMark[];participants:string[];tasks:string[];clips:string[]};
 export type AnalysisResult={origins?:EvidenceOrigins;evidence?:EvidenceSnapshot;method?:string;preliminary?:boolean;coverage?:string;definition?:string;restricted?:boolean;id:string;title:string;scope:string;note:string;created:string;rows:Row[];image?:string};
-export interface SavedView { builder?:import('./chartBuilder').Builder; editor?:'builder'|'dsl'|'sql'; participantIds?:string[]; taskNames?:string[]; preview?:boolean; readings?:[string,string][]; bookFilter?:string; plans?:[string,string][]; stream?: string; id: string; name: string; group: string; metric: string; participant: string; task: string; condition: string; weighting: string; codeId: string; datasetId: string; spec: string; query: string; tag?: string; tags?: string[] }
+export interface SavedView { swappedTasks?:string[]; timelineOrder?:string[]; builder?:import('./chartBuilder').Builder; editor?:'builder'|'dsl'|'sql'; participantIds?:string[]; taskNames?:string[]; conditionNames?:string[]; preview?:boolean; readings?:[string,string][]; bookFilter?:string; plans?:[string,string][]; stream?: string; id: string; name: string; group: string; metric: string; participant: string; task: string; condition: string; weighting: string; codeId: string; datasetId: string; spec: string; query: string; tag?: string; tags?: string[] }
 export interface WorkspaceNote {id:string;participantId:string;observationId?:string;recordingIds?:string[];start?:number;end?:number;text:string}
 export interface AlternativeBook {
   name:string; source:string; scope:'code'|'book'; mode:'empty'|'copy'; at:string; reason:string;
@@ -76,6 +77,7 @@ export function participantLabel(study:Study,id:string){
 }
 export const taskLabel=(study:Study,task:string)=>alias(study.taskAliases,task)||task;
 export interface Study {
+  clusterSets?:ClusterSet[];
   codebookModel?:1;
   taskAliases?:Record<string,string>;
   clipEvents?:ClipEvent[];
@@ -174,6 +176,7 @@ export function isStudy(value: unknown): value is Study {
   if (s.assignmentTemplate && (!Array.isArray(s.assignmentTemplate.tasks)||!s.assignmentTemplate.slots)) return false;
   const unique = (rows: { id: string }[]) => rows.every(r => typeof r?.id === 'string') && new Set(rows.map(r => r.id)).size === rows.length;
   if (![s.participants, s.sessions, s.observations, s.codes, s.evidence, s.assignments, s.datasets].every(unique)) return false;
+  if(!validClusterSets(s.clusterSets,new Set(s.participants.map(p=>p.id))))return false;
   if (!s.participants.every(p => typeof p.name === 'string' && typeof p.group === 'string')) return false;
   if (!s.participants.every(p => p.tags === undefined || Array.isArray(p.tags) && p.tags.every(t => typeof t === 'string'))) return false;
   if (s.materials !== undefined && (!Array.isArray(s.materials) || !unique(s.materials) || !s.materials.every(m => m && s.participants.some(p => p.id === m.participantId) && (!m.sessionId || s.sessions.some(x => x.id === m.sessionId && x.participantId === m.participantId)) && ['video', 'audio', 'image', 'text', 'pdf', 'file'].includes(m.kind) && ['primary', 'reference', 'transcript'].includes(m.role) && typeof m.label === 'string' && typeof m.path === 'string' && typeof m.src === 'string' && !m.src.startsWith('blob:') && (m.text === undefined || typeof m.text === 'string')))) return false;
@@ -357,7 +360,7 @@ export function isStudy(value: unknown): value is Study {
           (i.counter===undefined||typeof i.counter==='boolean')&&(i.caption===undefined||typeof i.caption==='string'))&&
         new Set(f.items.map(i=>i.id)).size===f.items.length)||new Set(r.findings.map(f=>f.id)).size!==r.findings.length)return false;
   }
-  if (!s.views.every(v => v && [v.participantIds,v.taskNames].every(a=>a===undefined||Array.isArray(a)&&a.every(x=>typeof x==='string')) && (v.preview===undefined||typeof v.preview==="boolean") && (v.bookFilter===undefined||typeof v.bookFilter==="string") && (v.readings===undefined||Array.isArray(v.readings)&&v.readings.every(row=>Array.isArray(row)&&row.length===2&&row.every(x=>typeof x==="string"))) && (v.plans===undefined||Array.isArray(v.plans)&&v.plans.every(row=>Array.isArray(row)&&row.length===2&&row.every(x=>typeof x==='string'))) && typeof v.name === 'string' && typeof v.spec === 'string' && typeof v.query === 'string' && (v.tags === undefined || Array.isArray(v.tags) && v.tags.every(t => typeof t === 'string')))) return false;
+  if (!s.views.every(v => v && [v.participantIds,v.taskNames,v.conditionNames,v.swappedTasks,v.timelineOrder].every(a=>a===undefined||Array.isArray(a)&&a.every(x=>typeof x==='string')) && (v.preview===undefined||typeof v.preview==="boolean") && (v.bookFilter===undefined||typeof v.bookFilter==="string") && (v.readings===undefined||Array.isArray(v.readings)&&v.readings.every(row=>Array.isArray(row)&&row.length===2&&row.every(x=>typeof x==="string"))) && (v.plans===undefined||Array.isArray(v.plans)&&v.plans.every(row=>Array.isArray(row)&&row.length===2&&row.every(x=>typeof x==='string'))) && typeof v.name === 'string' && typeof v.spec === 'string' && typeof v.query === 'string' && (v.tags === undefined || Array.isArray(v.tags) && v.tags.every(t => typeof t === 'string')))) return false;
   return s.sessions.every(x => s.participants.some(p => p.id === x.participantId) && Number.isFinite(x.duration) && (x.duration > 0 || (x.duration===0 && x.recordings.length===0)) && Array.isArray(x.recordings) && x.recordings.every(r => Number.isFinite(r.offset) && typeof r.src === 'string' && !r.src.startsWith('blob:')))
     && s.observations.every(o => typeof o.reviewed === 'boolean' && (o.order===undefined || (Number.isInteger(o.order)&&o.order>0)) && typeof o.task === 'string' && typeof o.condition === 'string' && Number.isInteger(o.trial) && o.trial > 0 && s.sessions.some(x => x.id === o.sessionId && x.participantId === o.participantId && o.end <= x.duration) && Number.isFinite(o.start) && Number.isFinite(o.end) && o.start >= 0 && (o.end > o.start || (o.start===0 && o.end===0 && !o.reviewed && s.sessions.some(x=>x.id===o.sessionId && x.duration===0))))
     && s.codes.every(c => ['point', 'interval'].includes(c.kind) && typeof c.label === 'string' && Number.isInteger(c.version) && c.version > 0 && (!c.parentId || s.codes.some(p => p.id === c.parentId && p.id !== c.id)))

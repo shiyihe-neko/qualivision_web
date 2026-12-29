@@ -37,7 +37,7 @@ import {saveCodingNote} from './codingNotes';
 import {CompletionControl,EvidenceReviews} from './ClipReview';
 import {trackReplacements} from './reviewQueue';
 import {useFiles} from './fileContext';
-import {applyPlayback,initialPlayback,playbackRates,volumeAt,type Playback} from './playback';
+import {applyPlayback,initialPlayback,playbackRates,seekRecording,volumeAt,type Playback} from './playback';
 import {playlist,atPosition,Part} from './playlist';
 import './workspace.css';
 import './workspaceFinish.css';
@@ -101,6 +101,8 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
   const skipped=original?[]:cuts;
   const [time, setTime] = useState(()=>skipCuts(observation.start,cuts)), [playing, setPlaying] = useState(false);
   const playingRef = useRef(false), players = useRef<Record<string, HTMLMediaElement | null>>({});
+  const scrub=useRef<{pointerId:number;resume:boolean;position:number}>();
+  const playRequest=useRef(0);
   const orderKey=storagePrefix+'qv-order:'+study.id+':'+session.id;
   function recordingOrder(){
     const ids=session.recordings.map(r=>r.id);
@@ -174,25 +176,39 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
     setSelectedIds(ids);
     setPending(prev=>prev?{...prev,ids}:null);
   }
-  const stop = () => { playingRef.current = false; Object.values(players.current).forEach(v => v?.pause()); setPlaying(false); };
+  function stop(){
+    scrub.current=undefined;
+    playRequest.current++;
+    playingRef.current=false;
+    Object.values(players.current).forEach(v=>v?.pause());
+    setPlaying(false);
+  }
+  function startPlayer(player:HTMLMediaElement,audible:boolean){
+    const request=++playRequest.current;
+    applyPlayback(player,playback,audible);
+    playingRef.current=true;
+    setPlaying(true);
+    void player.play().catch(()=>{
+      // A pause or another drag can supersede a still-buffering play request.
+      if(request!==playRequest.current)return;
+      stop();
+      notify('Could not play this recording. Check its format or re-upload the original file.');
+    });
+  }
   function positionPart(p:Part,t:number,resume=false,omit=skipped){
-    stop();
+    if(!scrub.current)stop();
     const next=Math.min(p.to,skipCuts(Math.max(p.from,t),omit));
     setTime(next);setPartId(p.id);
     const r=session.recordings.find(r=>r.id===p.id)!;
     const player=players.current[p.id];
     if(!player?.src){if(resume)notify('Recording unavailable. Choose Re-upload file in the recording menu.');return}
-    player.currentTime=next+r.offset;
-    if(resume){
-      applyPlayback(player,playback,true);
-      playingRef.current=true;setPlaying(true);
-      void player.play().catch(e=>{if(e.name!=='AbortError'){stop();notify('Cannot play this recording. Check the file.')}});
-    }
+    seekRecording(player,next,r.offset,!!scrub.current);
+    if(resume)startPlayer(player,true);
   }
   const seekAll = (value:number,omit=skipped) => {
     if(part){positionPart(part,value,playingRef.current,omit);return}
     const t = skipCuts(Math.max(observation.start, Math.min(value, observation.end)),omit); setTime(t);
-    activeRecordings.forEach(r => { const v = players.current[r.id]; if (v && Number.isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(t + r.offset, v.duration)); });
+    activeRecordings.forEach(r => { const v = players.current[r.id]; if(v)seekRecording(v,t,r.offset,!!scrub.current); });
   };
   function clearSelection(){
     if(selection){stop();setClipEnd(undefined)}
@@ -236,7 +252,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
     if(seek.clipId){setPreviewSource(undefined);setPreviewId(seek.clipId)}
   }, [seek.tick]);
   useEffect(()=>{setPending(null);clearSelection()},[part?.id,original]);
-  useEffect(() => () => { Object.values(players.current).forEach(v => v?.pause()); }, []);
+  useEffect(() => () => { playRequest.current++; Object.values(players.current).forEach(v => v?.pause()); }, []);
   function switchPlayback(value:boolean){
     stop();setClipEnd(undefined);setPending(null);
     setInOrder(value);
@@ -281,6 +297,12 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
     stop();setClipEnd(undefined);seekAll(end,[]);
   }
   const sync = (value: number) => {
+    if(scrub.current){
+      // A slow decode can finish after more pointer movements. Catch the
+      // preview up without letting its older frame move the slider back.
+      if(Math.abs(time-value)>.02)seekTransport(scrub.current.position);
+      return;
+    }
     if(clipEnd!==undefined&&value>=clipEnd&&playingRef.current){reachEnd(clipEnd);return}
     if(advancePastCut(value))return;
     const t = Math.max(startAt, Math.min(value, endAt)); setTime(t);
@@ -288,28 +310,36 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
     activeRecordings.slice(1).forEach(r => { const v = players.current[r.id]; if (!v || !Number.isFinite(v.duration)) return;
       const expected = t + r.offset;
       if (expected < 0 || expected >= v.duration) v.pause();
-      else { if (Math.abs(v.currentTime - expected) > 0.25) v.currentTime = expected; if (playingRef.current && v.paused) void v.play().catch(() => undefined); }
+      else { if (!v.seeking && Math.abs(v.currentTime - expected) > 0.25) v.currentTime = expected; if (playingRef.current && v.paused) void v.play().catch(() => undefined); }
     });
     if (value >= observation.end) stop();
   };
   // A timeupdate event may arrive after an entire short note has played.
   const masterRecording=part?activeRecordings.find(r=>r.id===part.id):activeRecordings[0];
   useEffect(()=>{
-    if(!playing||(!skipped.length&&clipEnd===undefined)||!masterRecording)return;
+    if(!playing||!masterRecording)return;
     const player=players.current[masterRecording.id];
     if(!player)return;
-    let frame=0;
-    const checkEnd=()=>{
+    // Sample the actual media clock. At 2×, timeupdate alone can leave
+    // the playhead and timed transcript half a second behind the video.
+    let frame=0,lastUpdate=0;
+    const tick=(now:number)=>{
       if(!playingRef.current)return;
-      const t=player.currentTime-masterRecording.offset;
-      if(clipEnd!==undefined&&t>=clipEnd)reachEnd(clipEnd);
-      else advancePastCut(t);
-      if(playingRef.current)frame=requestAnimationFrame(checkEnd);
+      if(!player.seeking&&!player.paused){
+        const t=player.currentTime-masterRecording.offset;
+        if(clipEnd!==undefined&&t>=clipEnd)reachEnd(clipEnd);
+        else if(t>=endAt)sync(t);
+        else if(!advancePastCut(t)&&now-lastUpdate>=80){
+          lastUpdate=now;
+          setTime(Math.max(startAt,Math.min(t,endAt)));
+        }
+      }
+      if(playingRef.current)frame=requestAnimationFrame(tick);
     };
-    frame=requestAnimationFrame(checkEnd);
+    frame=requestAnimationFrame(tick);
     return ()=>cancelAnimationFrame(frame);
   },[playing,clipEnd,masterRecording,part?.id,original,cuts,pending,selection,repeat,study]);
-  const togglePlay = async (preview?:ClipWindow) => {
+  const togglePlay = (preview?:ClipWindow) => {
     if (playingRef.current) { stop(); return; }
     if(preview)setClipEnd(preview.end);
     else if(selection)clearSelection();
@@ -322,16 +352,57 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
       }else positionPart(part,from,true);
       return;
     }
-    const master = players.current[activeRecordings[0]?.id];
-    if (!master?.src) { notify('Add an available task recording to the workspace first.'); return; }
-    const t = skipCuts(!bounded && from >= observation.end - 0.05 ? observation.start : from,skipped);
-    seekAll(t); playingRef.current = true; setPlaying(true);
-    try {
-      await master.play();
-      if(!playingRef.current)return;
-      activeRecordings.slice(1).forEach(r => { const v = players.current[r.id]; if (v && t + r.offset >= 0 && t + r.offset < v.duration) { v.currentTime = t + r.offset; void v.play().catch(() => undefined); } });
-    } catch { stop(); notify('Could not play this recording. Check its format or re-upload the original file.'); }
+    const t=skipCuts(!bounded&&from>=observation.end-.05?observation.start:from,skipped);
+    seekAll(t);
+    playSynced(t);
   };
+  function playSynced(t:number){
+    const master=players.current[activeRecordings[0]?.id];
+    if(!master?.src){notify('Add an available task recording to the workspace first.');return}
+    startPlayer(master,activeRecordings[0].id===audioSource?.id);
+    for(const r of activeRecordings.slice(1)){
+      const v=players.current[r.id];
+      if(!v||t+r.offset<0||t+r.offset>=v.duration)continue;
+      applyPlayback(v,playback,r.id===audioSource?.id);
+      void v.play().catch(()=>undefined);
+    }
+  }
+  function seekTransport(position:number,resume=false){
+    // Selection bounds are already in task time. Only the normal progress
+    // bar uses the stitched clock for cuts and sequential recordings.
+    const spans=selection?undefined:(edited?.spans??(part?parts:undefined));
+    const dest=spans&&atPosition(spans,position);
+    if(spans&&!dest)return;
+    const t=selection?Math.max(pending?.start??selection.start,position):dest?.time??position;
+    if(!selection){clearSelection();setClipEnd(undefined)}
+    if(part){
+      const target=dest?parts.find(p=>p.id===dest.part.id):part;
+      if(target)positionPart(target,t,resume||playingRef.current);
+    }else{
+      seekAll(t);
+      if(resume)playSynced(t);
+    }
+  }
+  function beginScrub(e:React.PointerEvent<HTMLInputElement>){
+    if(e.button!==0||!e.isPrimary||scrub.current)return;
+    const resume=playingRef.current;
+    stop();
+    scrub.current={pointerId:e.pointerId,resume,position:e.currentTarget.valueAsNumber};
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function finishScrub(e:React.PointerEvent<HTMLInputElement>){
+    const drag=scrub.current;
+    if(!drag||drag.pointerId!==e.pointerId)return;
+    scrub.current=undefined;
+    const end=selection?.end??positionEnd;
+    if(drag.resume&&selection&&drag.position>=end){
+      playingRef.current=true;
+      reachEnd(end);
+      if(playingRef.current&&!part)playSynced(selection.start);
+      return;
+    }
+    seekTransport(drag.position,drag.resume&&drag.position<end);
+  }
   const changeBoard = (ids: string[]) => {
     stop();clearSelection();setClipEnd(undefined);setPending(null);setBoardIds(ids);
     const first=session.recordings.find(r=>ids.includes(r.id));
@@ -643,7 +714,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
           </span><div>{index>0&&<button className="qv-icon-button" title="Move left" aria-label={`Move ${material.label} left`} onClick={()=>moveLeft(material.id,index)}><ArrowLeft size={12}/></button>}{board.length>1&&<button className="qv-icon-button" aria-label={`View only ${material.label}`} onClick={() => changeBoard([material.id])}><Maximize2 size={12}/></button>}<button className="qv-icon-button fm-hide" title="Hide from view" aria-label={`Hide ${material.label}`} onClick={() => changeBoard(boardIds.filter(id => id !== material.id))}><X size={13}/></button>
           {recording&&<button className="qv-icon-button" aria-label={'Recording options '+material.label} title="Recording options" onClick={()=>{stop();fileManager.open({m:material,action:'menu'})}}><Ellipsis size={16}/></button>}
         </div></header>
-          {recording ? <TaskRecording recording={recording} time={time} observation={observation} master={(part?.id??activeRecordings[0]?.id) === recording.id} playback={playback} audible={(part?.id??audioSource?.id)===recording.id} assignRef={v => { players.current[recording.id] = v; }} sync={sync} stop={()=>{if(playingRef.current&&selection&&clipEnd===selection.end)reachEnd(clipEnd);else if(part)finishPart();else stop()}} sequential={!!part}/> : <MaterialViewer material={material} study={study} setStudy={setStudy} sessionId={session.id} observationStart={observation.start} observationEnd={timelineEnd} time={time} seek={seekAll} onPlay={stop} onRelink={file => void relink(material, file)} side="left"/>}
+          {recording ? <TaskRecording recording={recording} time={time} observation={observation} master={(part?.id??activeRecordings[0]?.id) === recording.id} playback={playback} audible={(part?.id??audioSource?.id)===recording.id} assignRef={v => { players.current[recording.id] = v; }} sync={sync} stop={()=>{if(!playingRef.current||scrub.current)return;if(selection&&clipEnd===selection.end)reachEnd(clipEnd);else if(part)finishPart();else stop()}} sequential={!!part}/> : <MaterialViewer material={material} study={study} setStudy={setStudy} sessionId={session.id} observationStart={observation.start} observationEnd={timelineEnd} time={time} seek={seekAll} onPlay={stop} onRelink={file => void relink(material, file)} side="left"/>}
           {session.recordings.length>1&&(!recording||part||(activeRecordings.length>1&&showOffsets))&&<footer>{recording ? part ? <><span>{clock(recording.duration??session.duration)}</span>{parts.filter(p=>p.id===recording.id).map(p=><button key={p.id} className="qv-text-button" onClick={()=>{setClipEnd(undefined);positionPart(p,p.from,true)}}>{part.id===p.id?'Replay':'Play'} part {parts.indexOf(p)+1}</button>)}</> : <label className="time-offset">Time offset (s)<Help label="Time offset">At task time 00:10, +5 shows 00:15 if this recording started 5 seconds early. −3 shows 00:07 if it started 3 seconds late. Use 0 for matching starts.</Help><input aria-label={`${sourceLabel(recording)} time offset`} type="number" step="0.1" value={recording.offset} onChange={e => { stop(); const offset = Number(e.target.value); setStudy(p => ({ ...p, sessions: p.sessions.map(s => s.id === session.id ? { ...s, recordings: s.recordings.map(r => r.id === recording.id ? { ...r, offset } : r) } : s) })); const v = players.current[recording.id]; if (v) v.currentTime = Math.max(0, time + offset); }}/></label> : <span>{material.kind === 'audio' || material.kind === 'video' ? 'Independent reference clock' : material.kind === 'text' ? 'Text' : 'Reference'}</span>}</footer>}
         </article>; })}</div>
         <div className="qv-transport"><button className="qv-icon-button" disabled={!activeRecordings.length} aria-label={selection?'Back to selection start':'Back to observation start'} onClick={() => {if(selection){stop();seekAll(pending?.start??selection.start);return}clearSelection();setClipEnd(undefined);if(part)positionPart(parts[0],parts[0].from);else seekAll(observation.start)}}><SkipBack size={16}/></button><button className="qv-play" disabled={!activeRecordings.length||!!selection&&intersectsCut(skipped,selection.start,selection.end)}
@@ -651,19 +722,13 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
               if(!selection)return void togglePlay();
               playSelection();
             }}>{playing ? <Pause size={16}/> : <Play size={16}/>}</button><span className="qv-time" title={edited?'Workspace '+clock(positionNow)+' · Original '+clock(time):clock(positionNow)}>{clock(transportTime)}<span>/ {clock(selection?.end??positionEnd)}</span></span>
-          <input aria-label="Playback position" disabled={!activeRecordings.length} type="range" min={selection?.start??(part||edited?0:observation.start)} max={selection?.end??positionEnd} step="0.001" aria-valuetext={clock(transportTime)} value={transportTime} onChange={e=>{
-            if(selection){seekAll(Math.max(pending?.start??selection.start,e.target.valueAsNumber));return}
-            clearSelection();setClipEnd(undefined);const t=Number(e.target.value);
-            if(edited){
-              const pos=atPosition(edited.spans,t);
-              if(!pos)return;
-              if(!part)seekAll(pos.time);
-              else positionPart(parts.find(p=>p.id===pos.part.id)!,pos.time,playingRef.current);
-              return;
-            }
-            if(!part){seekAll(t);return}
-            const position=atPosition(parts,t);if(position)positionPart(position.part,position.time,playingRef.current);
-          }}/>
+          <input aria-label="Playback position" disabled={!activeRecordings.length} type="range" min={selection?.start??(part||edited?0:observation.start)} max={selection?.end??positionEnd} step="0.001" aria-valuetext={clock(transportTime)} value={transportTime}
+            onPointerDown={beginScrub} onPointerUp={finishScrub} onPointerCancel={finishScrub} onLostPointerCapture={finishScrub}
+            onChange={e=>{
+              const position=e.currentTarget.valueAsNumber;
+              if(scrub.current)scrub.current.position=position;
+              seekTransport(position);
+            }}/>
           {!!activeRecordings.length&&<div className="ws-play-settings">
             <span className="ws-rate-picker">
               <select className="ws-speed" aria-label="Playback speed" title="Playback speed" value={playback.rate} onChange={e=>setPlayback({...playback,rate:Number(e.target.value)})}>
@@ -792,11 +857,15 @@ function TaskRecording({ recording, time, observation, master, playback, audible
   React.useLayoutEffect(()=>{
     if(ref.current)applyPlayback(ref.current,playback,audible);
   },[source,playback,audible]);
+  const updateClock=()=>{
+    const media=ref.current;
+    if(master&&media&&!media.seeking)sync(media.currentTime-recording.offset);
+  };
   const props = { src: source, muted:playback.muted||!audible, preload: 'metadata', onLoadedMetadata: () => {
     if(!ref.current)return;
     applyPlayback(ref.current,playback,audible);
     ref.current.currentTime = Math.max(0, Math.min(mediaTime, ref.current.duration || 0));
-  }, onTimeUpdate: master ? () => { if (ref.current) sync(ref.current.currentTime - recording.offset); } : undefined, onEnded: master ? stop : undefined };
+  }, onTimeUpdate:updateClock,onSeeked:updateClock,onEnded:()=>{if(master&&ref.current?.ended)stop()} };
   return <div className="qv-task-recording"><div className={`qv-task-media ${recording.kind === 'audio' ? 'audio' : ''}`}>{source ? recording.kind === 'audio' ? <><FileAudio size={42}/><span>Audio-only task recording</span><div className="qv-waveform" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <i key={i} style={{ height: 8 + (i * 17 % 35) }}/>)}</div><audio {...props} ref={media => { ref.current = media; assignRef(media); }}/></> : <video {...props} playsInline ref={media => { ref.current = media; assignRef(media); }}/> : <div className="qv-video-empty"><Video size={30}/><span>{loading?'Loading recording…':error?'Could not check browser storage':recording.fileKey?'Recording missing in this browser':'No recording attached'}</span>
     {!loading&&!error&&recording.fileKey&&<small>Open ⋯ and choose Re-upload file.</small>}</div>}{unavailable && <div className="qv-unavailable-frame">No recording at this task time</div>}<span className="qv-video-stamp">{clock(Math.max(0, mediaTime))}</span></div></div>;
 }

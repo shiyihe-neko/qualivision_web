@@ -19,7 +19,7 @@ export function EvidenceList({data,media,finding=false}:{data:Trace;media:Set<nu
     {data.legacy&&<div className="qr-meta">Older snapshot · Linked clip times come from the current project.</div>}
     {!!data.missing&&<div className="qr-meta">Unavailable links · {data.missing}</div>}
     <div className="qr-results">{data.rows.map((r,i)=><div key={i} className="qr-proof" data-person={r.person} data-task={r.task} data-code={r.code} data-pair={r.pair}>
-      <div><b>{[r.person,r.task,r.trial&&'Run '+r.trial].filter(Boolean).join(' · ')||r.source}</b>
+      <div><b>{[r.person,r.task,r.trial&&'Attempt '+r.trial].filter(Boolean).join(' · ')||r.source}</b>
         <time>{r.range}</time></div>
       <div className="qr-meta">{r.counter&&<em>Counterexample · </em>}{[r.source,r.stream,r.code,r.pair].filter(Boolean).join(' · ')}</div>
       {r.quote&&<blockquote>{r.quote}</blockquote>}

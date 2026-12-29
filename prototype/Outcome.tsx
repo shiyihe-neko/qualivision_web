@@ -11,7 +11,7 @@ import {Ellipsis,Upload, File as FileIcon, ChevronDown, Maximize2, Minimize2, Fi
 import {Evidence,taskLabel,clock, Material, Observation, Outcome, Study, uid} from './model';
 import {linkableOutcomes,setClipLink,outcomesFor,hasOutcome,saveOutcome,setInterviewOutcome} from './workspaceData';
 import {confirmAction} from './dialogs';
-import {emptyOutcome, parsePalette} from './outcomes';
+import {emptyOutcome, parsePalette, relativeLuminance} from './outcomes';
 import {storeFiles, useFileSource} from './fileStore';
 
 export type CaseProps = { study: Study; o: Observation; setStudy: React.Dispatch<React.SetStateAction<Study>> };
@@ -33,7 +33,7 @@ export function SingleResult({study,value,chart=false,large=false}:{study:Study;
     {m && (m.kind === 'text' ? <div className={'result-text'+(dataFile?' result-data':'')}>{m.text}</div> : !src ? <span title={m.label}>Re-upload {compactFileName(m.label)}</span> :
       m.kind === 'image' ? <img alt={m.label} src={src}/> : large ? <object data={src} type="application/pdf"><a href={src} download={m.label}>Open PDF</a></object> : <span title={m.label}>{compactFileName(m.label)} · PDF</span>)}
     {!!colors.length && <div className={chart?'swatches bars':'swatches'} role="img" aria-label={colors.join(', ')}>
-      {colors.map((color,i)=><div key={i} style={{backgroundColor:color,height:chart? [55,92,40,68,82,48][i%6]+'%':'100%'}} title={color}/>)}
+      {colors.map((color,i)=><div key={i} style={{backgroundColor:color,height:chart?relativeLuminance(color)*100+'%':'100%'}} title={chart?color+' · Relative luminance '+relativeLuminance(color).toFixed(3):color}/>)}
     </div>}
     {large && !!colors.length && <div className="hex-list">{colors.map((c,i)=><span key={i}>{c}</span>)}</div>}
     {!colors.length && !m && !value?.note && <div className="no-result"><FileImage size={20}/>No outcome</div>}
@@ -266,8 +266,9 @@ export function LinkClip({study,setStudy,o,id}:CaseProps & {id:string}){
   const rows=linkableOutcomes(study,o);
   if(!rows.length)return null;
   const linked=rows.filter(r=>r.value!.evidenceIds.includes(id));
-  return <details className="clip-outcomes">
-    <summary><Link2 size={13}/><span>{linked.length===1?'Linked · '+linked[0].label:linked.length?linked.length+' outcomes linked':'Link outcome (optional)'}</span><ChevronDown size={14}/></summary>
+  const label=linked.length?'Linked to '+linked.map(r=>r.label).join(', '):'Link clip to an outcome';
+  return <details className="clip-outcomes" data-linked={!!linked.length}>
+    <summary title={label} aria-label={label}><Link2 size={14}/><span>{linked.length>1?linked.length+' linked':linked.length?'Linked':'Link'}</span><ChevronDown size={12}/></summary>
     {rows.map(r=><label key={r.id}><input type="checkbox" checked={r.value!.evidenceIds.includes(id)}
       onChange={e=>{const next=e.target.checked;setStudy(s=>setClipLink(s,o.id,id,r.id,next))}}/>{r.label}</label>)}
   </details>

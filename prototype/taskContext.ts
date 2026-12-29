@@ -1,5 +1,10 @@
 import {taskLabel,type Observation,type Study} from './model';
 
+// Older saved views store one condition. An explicit empty list clears that restriction.
+export function selectedConditions(scope:{conditionNames?:string[];condition?:string}){
+  return scope.conditionNames??(scope.condition?[scope.condition]:[]);
+}
+
 export function conditionName(value?:string){
   const name=value?.trim();
   return !name||name==='Unspecified'?'':name;

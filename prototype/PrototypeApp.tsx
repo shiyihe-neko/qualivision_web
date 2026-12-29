@@ -32,7 +32,7 @@ import './projectUI.css';
 import './chevrons.css';
 import Compare from './Compare';
 
-import { Columns2 } from 'lucide-react';
+import {useAnalysisSelection} from './AnalysisSelection';
 
 import {Library,readLibrary,useLibrarySave,useHasDraft} from './libraryStorage';
 
@@ -45,7 +45,6 @@ function loadLibrary(raw:string|null): Library {
 }
 const pages: { id: Page; label: string; icon: typeof Film }[] = [
   { id:'workspace', label:'Workspace', icon:Film },
-  { id:'compare', label:'Compare', icon:Columns2 },
   { id:'codes', label:'Codebook', icon:GitBranch },
   { id:'analysis', label:'Analysis', icon:ChartNoAxesCombined },
   { id:'data', label:'Participants', icon:Database },
@@ -74,7 +73,7 @@ function lastTask(study:Study){
 }
 function ProjectApp({initial}:{initial:Initial}){
   const [library, setLibrary] = useState<Library>(initial.library);
-  const [focusId,setFocusId] = useState('');
+  const [focusIds,setFocusIds] = useState<string[]>([]);
   const [comparedStudy,setComparedStudy] = useState('');
   const study = library.projects.find(p => p.id === library.active)!;
   const [importing, setImporting] = useState<boolean|'single'|'demo'>(false);
@@ -84,12 +83,17 @@ function ProjectApp({initial}:{initial:Initial}){
   const dismissImport=()=>setImporting(false);
   const [page, setPage] = useState<Page>(study.participants.length?'workspace':'data');
   const [trackedBook,setTrackedBook]=useState('');
+  const analysisFilters=useAnalysisSelection();
   const [filterTags, setFilterTags] = useState<string[]>([]);
   const [observationId, setObservationId] = useState(()=>lastTask(study)?.id ?? '');
   const [seek, setSeek] = useState<WorkspaceSeek>({ time: 0, tick: 0 });
   const [toast, setToast] = useState('');
   const hasDraft=useHasDraft();
   const canLeave=async()=>!hasDraft||await confirmAction('Leave this view and discard unsaved drafts? Saved work will stay in this browser.');
+  const changeAnalysisView=async(next:'analysis'|'compare',ids:string[]=[])=>{
+    if(page!==next&&!await canLeave())return false;
+    setFocusIds(ids);setPage(next);return true;
+  };
   const {error:saveError,time:savedAt}=useLibrarySave(library,initial);
   const [newProject, setNewProject] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
@@ -99,7 +103,7 @@ function ProjectApp({initial}:{initial:Initial}){
   useEffect(()=>{if(page==='compare')setComparedStudy(study.id);else document.querySelectorAll<HTMLMediaElement>('.case-media video').forEach(v=>v.pause()); window.scrollTo(0,0);},[page,study.id]);
   useEffect(() => {
     const task=lastTask(study);
-    setFocusId('');setFilterTags([]);setTrackedBook('');setObservationId(task?.id??'');
+    analysisFilters.reset();analysisFilters.setClusterId('');setFocusIds([]);setFilterTags([]);setTrackedBook('');setObservationId(task?.id??'');
     setSeek({time:task?.start??0,tick:Date.now()});
   },[study.id]);
   // A clip request is consumed on mount. Subsequent navigation must not reopen it.
@@ -143,7 +147,7 @@ function ProjectApp({initial}:{initial:Initial}){
     if(filterTags.some(tag=>!study.participants.find(p=>p.id===person)?.tags?.includes(tag))) setFilterTags([]);
     setObservationId(id); setSeek({ observationId:id, time: time ?? study.observations.find(o => o.id === id)!.start, tick: Date.now(), recordingIds }); setPage('workspace'); };
   const resetParticipant=(context:string,tags:string[])=>{
-    setObservationId(context);setFilterTags(tags);setFocusId('');setComparedStudy('');
+    analysisFilters.reset();setObservationId(context);setFilterTags(tags);setFocusIds([]);setComparedStudy('');
     setSeek({time:0,tick:Date.now()});setUndo(undefined);
     try{sessionStorage.removeItem(storagePrefix+'qv-current-task:'+study.id)}catch{}
   };
@@ -151,7 +155,7 @@ function ProjectApp({initial}:{initial:Initial}){
     try {
       const value=await projectFromFile(file);
       if (library.projects.some(p => p.id === value.id) && !await confirmAction("Replace the local project with the same ID?")) return;
-      setPage(value.participants.length?'workspace':'data');setFocusId('');setLibrary(p => ({ active: value.id, projects: [...p.projects.filter(x => x.id !== value.id), value] })); notify("Project loaded. JSON backups do not include original media files.");
+      setPage(value.participants.length?'workspace':'data');setFocusIds([]);setLibrary(p => ({ active: value.id, projects: [...p.projects.filter(x => x.id !== value.id), value] })); notify("Project loaded. JSON backups do not include original media files.");
     } catch (error) { notify(error instanceof Error ? error.message : "Could not restore the backup."); }
   };
   const create=(p:Study)=>{
@@ -162,7 +166,7 @@ function ProjectApp({initial}:{initial:Initial}){
   return <ResearchProvider study={study} key={study.id}><div className="qv-app studio">
     <header className="app-header">
       <StudioBrand/>
-      <small className="version-label">v0.7.73</small>
+      <small className="version-label">v0.7.74</small>
       <div className="study-select"><select aria-label="Current study" value={study.id} onChange={async e=>{
         const active=e.target.value;
         if(!await canLeave())return;
@@ -177,7 +181,7 @@ function ProjectApp({initial}:{initial:Initial}){
       <input hidden ref={importRef} type="file" accept=".json" onChange={e=>{if(e.target.files?.[0])void importBackup(e.target.files[0]);e.target.value=''}}/>
     </header>
     <nav className="app-tabs" aria-label="Project">
-      {pages.map(p=><button key={p.id} aria-current={page===p.id?'page':undefined} onClick={async()=>{if(page!==p.id&&!await canLeave())return;setFocusId('');setPage(p.id)}}><p.icon size={16}/>{p.label}</button>)}
+      {pages.map(p=><button key={p.id} aria-current={page===p.id||(p.id==='analysis'&&page==='compare')?'page':undefined} onClick={async()=>{if(page!==p.id&&!await canLeave())return;setFocusIds([]);setPage(p.id)}}><p.icon size={16}/>{p.label}</button>)}
       <div className="spacer"/>
       <ResearchStatus open={async()=>{if(await canLeave())setPage('ai')}}/>
       <button title="Settings" aria-label="Settings" aria-current={page==='ai'?'page':undefined} onClick={async()=>{if(await canLeave())setPage('ai')}}><Settings2 size={17}/></button>
@@ -185,13 +189,14 @@ function ProjectApp({initial}:{initial:Initial}){
     </nav>
     <main className="qv-content" key={study.id}>
       {page==='workspace'&&<StageAssist stage="coding" task={observationId}/>}
-      {page==='compare'&&<StageAssist stage="comparison"/>}
       {page==='codes'&&<StageAssist stage="codebook"/>}
       {page==='data'&&<StageAssist stage="preparation"/>}
       <WorkspaceJump.Provider value={async(id,t,ids)=>{if(await canLeave())openEvidence(id,t,ids)}}>
       <RecodeProvider {...{study,page,setStudy}} open={async(...args)=>{if(await canLeave())openEvidence(...args)}}>
       <FileManager study={study} setStudy={setStudy} hasDraft={hasDraft}>
-      {(page==='compare'||comparedStudy===study.id)&&<div hidden={page!=='compare'}><Compare key={study.id} {...{study,setStudy,openEvidence,filterTags,setFilterTags,focusId}} clearFocus={()=>setFocusId('')} onImport={()=>setImporting(true)}/></div>}
+      {(page==='analysis'||page==='compare')&&<Analysis {...{study,setStudy,openEvidence,notify,filterTags,setFilterTags,analysisFilters}}
+        outcomes={page==='compare'} changeSection={changeAnalysisView}/>}
+      {(page==='compare'||comparedStudy===study.id)&&<div hidden={page!=='compare'}><Compare key={study.id} {...{study,setStudy,openEvidence,filterTags,setFilterTags,focusIds,analysisFilters}} clearFocus={()=>setFocusIds([])} onImport={()=>setImporting(true)}/></div>}
         {page === 'workspace' && <Workspace configureAI={() => setPage('ai')} filterTags={filterTags} setFilterTags={setFilterTags} key={study.id} study={study} setStudy={setStudy} observationId={observationId} setObservationId={async (id,row)=>{
           if(!await canLeave())return;
           setObservationId(id);
@@ -200,7 +205,7 @@ function ProjectApp({initial}:{initial:Initial}){
             recordingIds:row.recordingIds,tick:Date.now()});
         }} seek={seek} notify={notify} onImport={() => setImporting(true)}/>}
         {page === 'codes' && <Codebook study={study} setStudy={setStudy} openEvidence={openEvidence} notify={notify}/>}
-        {page==='data'&&undo?.next===study&&<div className="ba-undo">Latest import · {taskCount(study.observations.length-undo.before.observations.length)}<button className="qv-text-button" onClick={()=>{setStudy(undo.before);setUndo(undefined);setObservationId(undo.before.observations[0]?.id??'');setFocusId('');notify('Batch undone.')}}>Undo batch</button></div>}
+        {page==='data'&&undo?.next===study&&<div className="ba-undo">Latest import · {taskCount(study.observations.length-undo.before.observations.length)}<button className="qv-text-button" onClick={()=>{setStudy(undo.before);setUndo(undefined);setObservationId(undo.before.observations[0]?.id??'');setFocusIds([]);notify('Batch undone.')}}>Undo batch</button></div>}
         {removal?.next===study&&<div className="fm-undo" role="status">
           <span>Deleted {removal.name}</span>
           <button className="qv-text-button" disabled={hasDraft} onClick={()=>{
@@ -215,7 +220,6 @@ function ProjectApp({initial}:{initial:Initial}){
             setRemoval({before:study,next,name:participantLabel(study,id),context:original?.id??'materials:'+id,tags:filterTags});
             setStudy(s=>s===study?next:s);resetParticipant(context,tags);
           }} observationId={observationId} selectContext={setObservationId} single={()=>setImporting('single')} openTrial={id=>openEvidence(id)} filterTags={filterTags} setFilterTags={setFilterTags} study={study} setStudy={setStudy} notify={notify} onImport={() => setImporting(true)} openParticipant={openParticipant}/>}
-        {page === 'analysis' && <Analysis key={study.id} inspect={id=>{setFocusId(id);setPage('compare')}} filterTags={filterTags} setFilterTags={setFilterTags} study={study} setStudy={setStudy} openEvidence={openEvidence} notify={notify}/>}
         {page === 'ai' && <AISettings notify={notify}/>}
         {page === 'guide' && <Guide navigate={setPage} demo={()=>setImporting('demo')}/>}
       </FileManager>

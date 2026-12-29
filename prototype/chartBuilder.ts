@@ -11,9 +11,9 @@ export const templates:{title:string;hint:string;config:Builder}[]=[
   {title:'Coverage by task',hint:'Compare the spread of coded seconds.',config:{...base,kind:'box',x:'task',y:'duration_seconds'}},
   {title:'Participant × task',hint:'Find patterns in mean counts.',config:{...base,kind:'heat',x:'task',aggregate:'mean'}},
   {title:'Code share',hint:'See each code’s share of all uses.',config:{...base,kind:'donut'}},
-  {title:'Individual runs',hint:'See each run, colored by task.',config:{...base,kind:'dot',x:'participant',color:'task'}},
+  {title:'Individual tasks',hint:'Show each task as a dot, colored by task type.',config:{...base,kind:'dot',x:'participant',color:'task'}},
   {title:'Count and coverage',hint:'See how counts relate to seconds.',config:{...base,kind:'scatter',x:'mark_count',y:'duration_seconds',color:'task'}},
-  {title:'Coverage distribution',hint:'Count runs by coded percentage.',config:{...base,kind:'histogram',x:'',y:'duration_percent'}},
+  {title:'Coverage distribution',hint:'Count tasks by coded percentage.',config:{...base,kind:'histogram',x:'',y:'duration_percent'}},
   {title:'Repeated trials',hint:'Track mean counts over trial numbers.',config:{...base,kind:'line',x:'trial',color:'task',aggregate:'mean'}}
 ];
 export const preset=(kind:Kind)=>templates.find(t=>t.config.kind===kind)!.config;
@@ -100,7 +100,7 @@ export function buildChart(b:Builder,metrics:Record<string,string>,condition:str
     mark={type:'circle',size:95,opacity:.74,color:'#11796e'};
     encoding={x:numeric(x),y:numeric(y),tooltip:[...runTip,numeric(x)]};label=title(y)+' vs '+title(x);
   }else if(kind==='histogram'){
-    const bin={...numeric(y),bin:{maxbins:12}},count={aggregate:'count',type:'quantitative',title:'Task runs'};
+    const bin={...numeric(y),bin:{maxbins:12}},count={aggregate:'count',type:'quantitative',title:'Tasks'};
     encoding={x:bin,y:count,tooltip:[bin,count]};label=title(y)+' distribution';
   }else if(kind==='heat'){
     mark={type:'rect',stroke:'white',strokeWidth:2,cornerRadius:3};
@@ -121,7 +121,7 @@ export function buildChart(b:Builder,metrics:Record<string,string>,condition:str
   const needed=[y,...(kind==='histogram'?[]:[x]),...(kind==='heat'?[row]:[]),...(color?[color]:[])];
   const transform:Record<string,unknown>[]=[{filter:needed.map(filter).join(' && ')}];
   if(kind==='dot')transform.push({window:[{op:'row_number',as:'dot_index'}],groupby:[x,...split?['analysis_group']:[]]});
-  const plot={width:split?Math.max(300,x==='code'?Object.keys(codeColors).length*30:0):'container',height:kind==='heat'?{step:32}:250,mark,encoding};
+  const plot={width:split?Math.max(300,x==='code'?Object.keys(codeColors).length*30:0):'container',height:kind==='heat'?{step:32}:250,mark:{...mark,cursor:'pointer'},encoding};
   const chart={...(kind==='heat'&&!split?{autosize:{type:'fit-x',contains:'padding'}}:{}),data:{name:byCode(b)?'code_runs':'observations'},transform,
     ...(split?{facet:{field:'analysis_group',type:'nominal',title:dimension},columns:2,spec:plot}:plot),
     config:{font:'system-ui',axis:{gridColor:'#e5edef',domainColor:'#ccdadd',labelColor:'#526876',titleColor:'#395361',titlePadding:12,labelPadding:6},

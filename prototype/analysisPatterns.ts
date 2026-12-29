@@ -28,7 +28,7 @@ export function codeSeries(marks:Entry[]){
 }
 
 // A tied onset has no natural order. Do not invent an edge across it.
-export function transitions(marks:Entry[]){
+export function transitions(marks:Entry[],visible?:ReadonlySet<string>){
   const groups=new Map<string,Map<number,Map<string,Entry[]>>>();
   for(const mark of marks){
     const {code,clip}=mark;
@@ -47,6 +47,7 @@ export function transitions(marks:Entry[]){
     const starts=[...series].sort(([a],[b])=>a-b).map(([,ids])=>[...ids.values()]);
     for(let i=1;i<starts.length;i++){
       const prev=starts[i-1],next=starts[i];
+      if(visible&&(!prev.some(ms=>visible.has(ms[0].code.id))||!next.some(ms=>visible.has(ms[0].code.id))))continue;
       if(prev.length!==1||next.length!==1){skipped++;continue}
       const a=prev[0][0].code.id,b=next[0][0].code.id;
       edges.push({from:prev[0],to:next[0]});
@@ -109,4 +110,21 @@ export function pooledAgreement(parts:{both:number;onlyA:number;onlyB:number;nei
   const left=both+onlyA,right=both+onlyB,observed=(both+neither)/n;
   const expected=(left*right+(n-left)*(n-right))/(n*n);
   return {n,both,onlyA,onlyB,neither,observed,kappa:expected===1?null:(observed-expected)/(1-expected)};
+}
+
+// Bin long series on a linear time axis. The statistics always use the original values.
+export function durationProfile(values:number[]){
+  const stats=describe(values);
+  if(!stats)return null;
+  const min=values.reduce((a,b)=>Math.min(a,b)),max=values.reduce((a,b)=>Math.max(a,b));
+  const bins=new Map<number,{position:number;count:number;low:number;high:number}>();
+  for(const value of values){
+    const position=min===max?0:Math.round(32*(value-min)/(max-min))*100/32;
+    const point=bins.get(position)??{position,count:0,low:value,high:value};
+    point.count++;
+    point.low=Math.min(point.low,value);
+    point.high=Math.max(point.high,value);
+    bins.set(position,point);
+  }
+  return {...stats,min,max,points:[...bins.values()].sort((a,b)=>a.position-b.position)};
 }

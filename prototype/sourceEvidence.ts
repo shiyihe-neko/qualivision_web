@@ -1,4 +1,5 @@
 import {type Study,type Material,type MaterialAnnotation,type Observation,type Evidence,type Code,type Row,toCsv,uid} from './model';
+import {selectedConditions} from './taskContext';
 import {bookOf} from './codeGroups';
 import {appliesTo,isInterview,materialScope,scopeCaption} from './scopes';
 import {clipRange,timeLabel} from './clipEditing';
@@ -132,10 +133,11 @@ export function saveExcerptLinks(s:Study,m:Material,a:MaterialAnnotation,o?:Obse
   const saved={...a,observationIds:observationIds.length?observationIds:undefined,id:a.id||uid('annotation'),assignmentId:undefined,assignmentIds:ids.length?ids:undefined};
   return patchMaterial(s,target,{annotations:previous?items.map(n=>n.id===a.id?saved:n):[...items,saved]});
 }
-export type EvidenceScope={participantIds?:string[];taskNames?:string[];taskIds?:Set<string>;participant?:string;task?:string;condition?:string;tags?:string[];observationId?:string};
+export type EvidenceScope={participantIds?:string[];taskNames?:string[];conditionNames?:string[];taskIds?:Set<string>;participant?:string;task?:string;condition?:string;tags?:string[];observationId?:string};
 export function collectEvidence(s:Study,filter:EvidenceScope={}):RecordItem[]{
   const people=new Set(s.participants.filter(p=>(!filter.participantIds?.length||filter.participantIds.includes(p.id))&&(!filter.participant||p.id===filter.participant)&&matchesTags(p.tags,filter.tags??[])).map(p=>p.id));
-  const tasks=s.observations.filter(o=>(!filter.taskIds||filter.taskIds.has(o.id))&&people.has(o.participantId)&&(!filter.taskNames?.length||filter.taskNames.includes(o.task))&&(!filter.task||o.task===filter.task)&&(!filter.condition||o.condition===filter.condition)&&(!filter.observationId||o.id===filter.observationId));
+  const conditions=new Set(selectedConditions(filter));
+  const tasks=s.observations.filter(o=>(!filter.taskIds||filter.taskIds.has(o.id))&&people.has(o.participantId)&&(!filter.taskNames?.length||filter.taskNames.includes(o.task))&&(!filter.task||o.task===filter.task)&&(!conditions.size||conditions.has(o.condition))&&(!filter.observationId||o.id===filter.observationId));
   const byTask=new Map(tasks.map(o=>[o.id,o]));
   const codes=new Map(s.codes.filter(c=>!c.archived&&!c.deletedAt).map(c=>[c.id,c]));
   const clips=new Map(s.evidence.map(e=>[e.id,e]));
@@ -157,7 +159,7 @@ export function collectEvidence(s:Study,filter:EvidenceScope={}):RecordItem[]{
     if(m.kind!=='text'||!people.has(m.participantId)||!m.annotations?.length)continue;
     const source=textSource(m),scope=materialScope(m),shared=scope==='participant'||scope==='condition';
     const applicable=tasks.filter(o=>appliesTo(m,o));
-    if(!applicable.length&&(filter.taskIds||!shared||filter.taskNames?.length||filter.task||filter.observationId||filter.condition))continue;
+    if(!applicable.length&&(filter.taskIds||!shared||filter.taskNames?.length||filter.task||filter.observationId||conditions.size))continue;
     const cues=materialCues(s,m);
     for(const a of m.annotations){
       const code=a.codeId?codes.get(a.codeId):undefined;

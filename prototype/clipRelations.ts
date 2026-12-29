@@ -26,6 +26,16 @@ export function relations(s:Study,activeOnly=false){
   for(const members of map.values())members.sort((a,b)=>a.tag.relation!.rank-b.tag.relation!.rank);
   return map;
 }
+export function codingAlternatives(s:Study,tasks:Set<string>,book:string,scopeIds:Set<string>){
+  const groups=new Map<string,Entry[]>();
+  for(const [id,members] of relations(s,true)){
+    if(members[0].tag.relation?.kind!=='choice')continue;
+    const choices=members.filter(({code,clip})=>!code.deletedAt&&tasks.has(clip.observationId)&&(!book||bookOf(code)===book));
+    if(choices.length>1&&choices.some(m=>scopeIds.has(m.code.id)))groups.set(id,choices);
+  }
+  return groups;
+}
+
 export function nearby(s:Study,a:Assignment){
   const all=entries(s),first=all.find(x=>x.tag.id===a.id)!;
   const members=a.relation?relations(s).get(a.relation.id)!:[first];

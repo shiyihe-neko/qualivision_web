@@ -1,10 +1,7 @@
-import {participantLabel} from './model';
-import {repeatedTasks,repeatLabel} from './taskRepetitions';
-import {conditionTask} from './taskContext';
 import React,{useState} from 'react';
 import type {Study,Assignment,Recording,Code} from './model';
-import {relations,nearby,matchingOverlap,groupClips,unlink,setAlternatives,type AlternativeScope,addReading,synthesize,setClipParent,type Entry} from './clipRelations';
-import {bookOf,streamKey} from './codeGroups';
+import {nearby,matchingOverlap,groupClips,unlink,setAlternatives,type AlternativeScope,addReading,synthesize,setClipParent,type Entry} from './clipRelations';
+import {bookOf} from './codeGroups';
 import {addClipCode} from './clipChoices';
 import {clipRange,compactClipRange,timeLabel,overlapLabel,sourceKey} from './clipEditing';
 import {sharedInterval} from './clipSegments';
@@ -148,37 +145,4 @@ export function ClipRelations({study,tag,commit,recordings,select,visible,list,p
     </>}
     {error&&<div role="alert">{error}</div>}
   </div>
-}
-
-export function ReadingFilter({study,picks,setPicks,book,tasks,stream}:{study:Study;stream?:string;book:string;tasks:Set<string>;picks:[string,string][];setPicks:(v:[string,string][])=>void}){
-  const repeats=repeatedTasks(study.observations);
-  const groups=[...relations(study,true)].filter(([,ms])=>ms.length>1&&ms[0].tag.relation?.kind==='choice'&&tasks.has(ms[0].clip.observationId)&&(!book||bookOf(ms[0].code)===book)&&(!stream||ms.some(m=>streamKey(m.code)===stream)));
-  if(!groups.length)return null;
-  const selected=new Map(picks);
-  const changed=groups.filter(([id,ms])=>ms.slice(1).some(m=>m.tag.id===selected.get(id))).length;
-  if(groups.length===1){
-    const [id,ms]=groups[0];
-    const o=study.observations.find(x=>x.id===ms[0].clip.observationId)!;
-    const rs=study.sessions.find(s=>s.id===o.sessionId)?.recordings??[];
-    return <label className="qa-choice">Clip choice · {participantLabel(study,o.participantId)} · {conditionTask(o,study)}
-      <select aria-label="Clip choice" value={ms.find(m=>m.tag.id===selected.get(id))?.tag.id??ms[0].tag.id} onChange={e=>{
-        if(e.target.value===ms[0].tag.id)selected.delete(id);else selected.set(id,e.target.value);
-        setPicks([...selected]);
-      }}>{ms.map((m,i)=><option key={m.tag.id} value={m.tag.id}>{i?'Alternative '+i:'Primary'} · {m.code.label} · {clipRange(m.clip)}{rs.length>1?' · '+sourceKey(rs,m.clip):''}</option>)}</select>
-    </label>;
-  }
-  return <details className="rel-analysis"><summary>Clip choices · {changed?changed+' switched':'Primary only'} <span>{groups.length} {groups.length===1?'group':'groups'}</span></summary>
-    <div className="rel-line"><small>Try one reading per group here. Workspace stays unchanged.</small>
-      <button className="qv-text-button" onClick={()=>{for(const [id] of groups)selected.delete(id);setPicks([...selected])}}>Reset to primary</button>
-      <button className="qv-text-button" onClick={()=>{for(const [id,ms] of groups)selected.set(id,ms[1].tag.id);setPicks([...selected])}}>Use first alternatives</button></div>
-    {groups.map(([id,ms])=>{
-      const o=study.observations.find(x=>x.id===ms[0].clip.observationId)!;
-      const rs=study.sessions.find(s=>s.id===o.sessionId)?.recordings??[];
-      return <label className="rel-row" key={id}>{[participantLabel(study,o.participantId),conditionTask(o,study),repeatLabel(repeats,o.id),bookOf(ms[0].code)].filter(Boolean).join(' · ')}
-        <select value={ms.some(m=>m.tag.id===selected.get(id))?selected.get(id):ms[0].tag.id} onChange={e=>{if(e.target.value===ms[0].tag.id)selected.delete(id);else selected.set(id,e.target.value);setPicks([...selected])}}>
-          {ms.map((m,i)=><option key={m.tag.id} value={m.tag.id}>{i?'Alternative '+i:'Primary'} · {m.code.label} · {clipRange(m.clip)}{rs.length>1?' · '+sourceKey(rs,m.clip):''}</option>)}
-        </select>
-      </label>
-    })}
-  </details>
 }
