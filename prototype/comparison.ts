@@ -23,10 +23,19 @@ export function frequencyLayout(groups:number,codes:number,current:Settings['fre
 }
 export type Section={key?:string;label:string;rows:Row[];marks:Entry[];people:number;minutes:number};
 // An empty selection means all. Multiple values on the same axis are alternatives.
-export function selectedRuns(rows:Row[],participantIds:string[],taskNames:string[],conditionNames:string[]=[]){
+export function selectedRuns(rows:Row[],participantIds:string[],taskNames:string[],conditionNames:string[]=[],requireAllTasks=false){
   const people=new Set(participantIds),tasks=new Set(taskNames),conditions=new Set(conditionNames);
-  return rows.filter(r=>(!people.size||people.has(String(r.participant)))&&(!tasks.size||tasks.has(String(r.task)))
+  const selected=rows.filter(r=>(!people.size||people.has(String(r.participant)))&&(!tasks.size||tasks.has(String(r.task)))
     &&(!conditions.size||conditions.has(String(r.condition))));
+  if(!requireAllTasks||tasks.size<2)return selected;
+  const key=(r:Row)=>JSON.stringify([r.participant,r.condition_label||'Condition',r.condition]);
+  const coverage=new Map<string,Set<string>>();
+  for(const row of selected){
+    const id=key(row);
+    if(!coverage.has(id))coverage.set(id,new Set());
+    coverage.get(id)!.add(String(row.task));
+  }
+  return selected.filter(r=>coverage.get(key(r))!.size===tasks.size);
 }
 // Count the options users can switch to, keeping the other pickers in effect.
 export function runCounts(rows:Row[],axis:'participant'|'task'|'condition',ids:string[],names:string[],conditions:string[]=[]){

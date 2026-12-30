@@ -52,6 +52,11 @@ export function participantRemoval(study:Study,id:string){
   // stale values in the chart. Remove the affected snapshot and detach its references.
   function affected(result:AnalysisResult){
     const {origins:o,evidence:e}=result;
+    if(result.recipe){
+      const {settings,participantIds}=result.recipe;
+      if(participantIds.includes(id)||[settings.observation,settings['timeline.task']].some(v=>tasks.has(String(v))))return true;
+      if(Array.isArray(settings.readings)&&settings.readings.some(r=>Array.isArray(r)&&(groups.has(r[0])||tags.has(r[1]))))return true;
+    }
     return e?.participant===id||(e?.observationId&&tasks.has(e.observationId))||
       o?.participants.includes(id)||o?.clips.some(c=>knownClips.has(c))||
       o?.marks?.some(m=>m.participant===id||tasks.has(m.run)||knownClips.has(m.clipId))||
@@ -60,7 +65,13 @@ export function participantRemoval(study:Study,id:string){
         (r.clip_id!=null&&knownClips.has(String(r.clip_id))));
   }
   const results=new Set(study.analysisResults?.filter(affected).map(r=>r.id));
-  const analysisResults=study.analysisResults?.filter(r=>!results.has(r.id));
+  const analysisResults=study.analysisResults?.filter(r=>!results.has(r.id)).map(r=>{
+    if(!r.recipe)return r;
+    const settings={...r.recipe.settings};
+    if(Array.isArray(settings.timelineOrder))settings.timelineOrder=settings.timelineOrder.filter(value=>value!==id);
+    if(Array.isArray(settings.swappedTasks))settings.swappedTasks=settings.swappedTasks.filter(value=>!tasks.has(value));
+    return {...r,recipe:{...r.recipe,settings}};
+  });
   const report=study.report&&{...study.report,findings:study.report.findings.map(f=>({
     ...f,items:f.items.filter(i=>!results.has(i.id))
   }))};
@@ -76,7 +87,7 @@ export function participantRemoval(study:Study,id:string){
     assignmentDraft=remaining.length?{...assignmentDraft,sources:remaining,sequences,names}:undefined;
   }
   const next:Study={
-    ...study,clusterSets:withoutClusterParticipant(study.clusterSets,id),participants:study.participants.filter(p=>p.id!==id),sessions:study.sessions.filter(s=>!sessions.has(s.id)),
+    ...study,aiReviews:study.aiReviews?.filter(r=>!study.sessions.some(s=>sessions.has(s.id)&&s.recordings.some(rec=>rec.id===r.recordingId))),clusterSets:withoutClusterParticipant(study.clusterSets,id),participants:study.participants.filter(p=>p.id!==id),sessions:study.sessions.filter(s=>!sessions.has(s.id)),
     observations:study.observations.filter(o=>!tasks.has(o.id)),evidence:study.evidence.filter(e=>!clips.has(e.id)),
     assignments:study.assignments.filter(a=>!clips.has(a.evidenceId)),materials,workspaceNotes:notes,
     transcripts:study.transcripts.filter(t=>!sessions.has(t.sessionId)),clipEvents:events,
@@ -91,5 +102,5 @@ export function participantRemoval(study:Study,id:string){
     [files.reduce((n,f)=>n+(f.annotations?.length??0),0),'text annotation'],
     [(study.workspaceNotes?.length??0)-(notes?.length??0),'note'],[rows,'table row'],
     [study.views.length-views.length,'saved view'],[results.size,'saved result'],[sources.length,'pending import file']
-  ] as [number,string][],checkResults:analysisResults?.filter(r=>!r.evidence&&!r.origins?.participants.length&&!r.origins?.marks?.length).length??0};
+  ] as [number,string][],checkResults:analysisResults?.filter(r=>!r.recipe&&!r.evidence&&!r.origins?.participants.length&&!r.origins?.marks?.length).length??0};
 }

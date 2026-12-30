@@ -1,5 +1,7 @@
+import {useSetting,ReportRuntime} from './LiveReport';
 import React,{useMemo,useState} from 'react';
 import {entries} from './clipRelations';
+import {descendantIds} from './analysisData';
 import {sections} from './comparison';
 import {type Row,type Study,participantLabel,uid} from './model';
 import {correlation} from './statistics';
@@ -19,22 +21,23 @@ const people=(n:number)=>n+(n===1?' participant':' participants');
 const ramp=(a:string,b:string)=><span className="ex-ramp">{a}<i/>{b}</span>;
 
 export function ExploreStats(p:Props){
-  const [target,setTarget]=useState('Participants'),[metric,set]=useState<Behavior>(p.setup?.metric??'Count'),[selected,select]=useState<string[]>([]);
-  const [count,changeCount]=useState(p.setup?.count??2);
+  const [target,setTarget]=useSetting('explore.target','Participants'),[metric,set]=useSetting<Behavior>('explore.metric',p.setup?.metric??'Count'),[selected,select]=useSetting<string[]>('explore.selected',p.matrix?[...p.setup?.codes?.map(id=>JSON.stringify(['Count',id]))??[],...p.setup?.measures??[]]:[]);
+  const [count,changeCount]=useSetting('explore.count',p.setup?.count??2);
   const used=useMemo(()=>usedCodes(p.study),[p.study]);
   const byCode=!p.matrix&&!!used.length&&target==='Codes',behavior=byCode&&(metric==='Transitions'||metric==='Combined')?'Presence':metric;
-  const [group,pick]=useState('');
+  const [group,pick]=useSetting('explore.group','');
   const groups=useMemo(()=>sections(p.rows,[],p.by,p.study),[p.rows,p.by,p.study]);
   const g=groups.find(g=>g.key===group)??groups[0];
-  const allCodes=useMemo(()=>behavior==='Duration'?used.filter(c=>c.kind!=='point'):used,[used,behavior]);
-  const [codeIds,changeCodes]=useState<string[]|undefined>(p.initialCodes??p.setup?.codes);
+  const eligibleCodes=useMemo(()=>p.study.codes.filter(c=>!c.archived&&used.some(u=>descendantIds(p.study,c.id).has(u.id))),[p.study,used]);
+  const allCodes=useMemo(()=>behavior==='Duration'?eligibleCodes.filter(c=>c.kind!=='point'):eligibleCodes,[eligibleCodes,behavior]);
+  const [codeIds,changeCodes]=useSetting<string[]|undefined>('explore.codeIds',p.initialCodes??p.setup?.codes??used.map(c=>c.id));
   const codes=useMemo(()=>p.matrix||codeIds===undefined?allCodes:allCodes.filter(c=>codeIds.includes(c.id)),[allCodes,codeIds,p.matrix]);
-  const [measures,setMeasures]=useState<string[]|undefined>(p.setup?.measures);
+  const [measures,setMeasures]=useSetting<string[]|undefined>('explore.measures',p.setup?.measures);
   const codeKeys=codes.map(c=>'code:'+c.id);
 
-  const {fields,records}=useMemo(()=>featureTable(p.study,g?.rows??[],codes,behavior,p.sequence),[p.study,g,codes,behavior,p.sequence]);
-  const numeric=useMemo<Feature[]>(()=>[...(p.study.observations.length?[{id:'observed_seconds',label:'Task time (s)',codes:[]}]:[]),
-    ...p.extras.map(id=>({id,label:id.slice(9),codes:[]}))],[p.study.observations.length,p.extras]);
+  const {fields,records}=useMemo(()=>{const table=featureTable(p.study,g?.rows??[],codes,behavior,p.sequence);return {...table,records:table.records.map(r=>r.coding_included===false?{...r,...Object.fromEntries(table.fields.map(f=>[f.id,null]))}:r)}},[p.study,g,codes,behavior,p.sequence]);
+  const numeric=useMemo<Feature[]>(()=>[...(p.study.observations.length?[{id:'observed_seconds',label:'Task time (s)',codes:[]},{id:'mark_count',label:'All coded marks',codes:[]},{id:'duration_seconds',label:'Coded coverage (s)',codes:[]}]:[]),
+    ...p.extras.map(id=>({id,label:id.slice(9),codes:[]}))].filter(f=>(g?.rows??[]).some(r=>Number.isFinite(r[f.id]))),[p.study.observations.length,p.extras,g]);
   const options=useMemo(()=>p.matrix?[...fields,...numeric]:numeric,[p.matrix,fields,numeric]);
   const chosen=useMemo(()=>p.matrix?options.filter(f=>selected.includes(f.id)):numeric.filter(f=>measures?measures.includes(f.id):!used.length),[p.matrix,options,selected,numeric,measures,used.length]);
   const variables=[...allCodes.map(c=>({id:'code:'+c.id,label:c.label,section:'Codes'})),
@@ -48,14 +51,14 @@ export function ExploreStats(p:Props){
   const key=JSON.stringify([target,behavior,g?.key,byCode?records.map(r=>r.participant):null]);
   const settings=<div className="ex-settings qx-control">
       {!p.matrix&&!!used.length&&<Options label="Cluster" items={['Participants','Codes']} value={target} on={t=>{setTarget(t);if(t==='Participants'&&metric==='Presence')set('Count')}}/>}
-      {used.length>0&&<select aria-label="Coding measure" value={behavior} onChange={e=>set(e.target.value as Behavior)}>
+      {used.length>0&&<select aria-label="Coding measure" value={behavior} onChange={e=>{const next=e.target.value as Behavior;if(p.matrix)select(selected.map(id=>{try{const key=JSON.parse(id);return Array.isArray(key)&&['Count','Duration','Presence'].includes(key[0])?JSON.stringify([next,...key.slice(1)]):id}catch{return id}}));set(next)}}>
         <option value="Count">Code frequency</option><option value="Duration" disabled={!used.some(c=>c.kind!=='point')}>Code duration (s)</option>
         {byCode?<option value="Presence">Task presence</option>:<option value="Transitions">Transition counts</option>}
         {!byCode&&<option value="Combined">Frequency, time &amp; transitions</option>}
       </select>}
       {!p.matrix&&<AnalysisPicker multiple label="Clustering variables" prefix="Use" all="Variables"
         options={variables} value={variableIds} summary={counts||'Choose variables'}
-        resetSelection={()=>{changeCodes(undefined);setMeasures(undefined)}}
+        resetSelection={()=>{changeCodes(used.map(c=>c.id));setMeasures(undefined)}}
         selectionHeader={allCodes.length?<button type="button" className="qv-text-button" onClick={()=>changeCodes(codes.length===allCodes.length?[]:undefined)}>{codes.length===allCodes.length?'Clear codes':'All codes'}</button>:undefined}
         change={values=>{
           changeCodes(values.filter(id=>id.startsWith('code:')).map(id=>id.slice(5)));
@@ -66,6 +69,10 @@ export function ExploreStats(p:Props){
         value={chosen.map(x=>x.id)} change={select}/>}
       {p.by!=='overall'&&g&&<select aria-label="Analysis group" value={g.key} onChange={e=>pick(e.target.value)}>{groups.map(x=><option key={x.key} value={x.key}>{x.label}</option>)}</select>}
     </div>;
+  const replay=React.useContext(ReportRuntime)?.replay;
+  const referenced=p.matrix?selected:measures??[];
+  if(replay&&(group&&g?.key!==group||referenced.some(id=>!options.some(f=>f.id===id))||
+      !p.matrix&&codeIds?.some(id=>!allCodes.some(c=>c.id===id))))return null;
   const props={...p,count,changeCount,onApply:(snapshot:ClusterSet,destination:GroupDestination)=>{
     p.remember({metric,codes:codeIds,measures,count});
     p.onApply(snapshot,destination);
@@ -106,7 +113,7 @@ function matched(p:Data,rows:Row[],codeIds?:string[]){
 }
 function Matrix(p:Data){
   const {features:f,records}=p;
-  const [pair,set]=useState<string[]>([]);
+  const [pair,set]=useSetting<string[]>('explore.pair',[]);
   const drill=useDrill(p,JSON.stringify([pair,f.map(m=>m.id)]));
   const note='Pearson r compares participant means from tasks with both values. Each pair can have a different sample. A dash means fewer than three people or no variation. Select a cell to inspect points. Exploratory associations do not establish causation.';
   const table=useMemo(()=>{
@@ -164,8 +171,11 @@ function Tree({root,groups,samples,columns,z,open}:{root:Branch;groups:Branch[];
 function Clusters(p:Data){
   const {features,records,numeric,byCode}=p;
   const {count:k,changeCount:count}=p;
-  const [view,switchTo]=useState('Tree & heatmap'),[names,rename]=useState<Record<string,string>>({});
-  const [axisX,setX]=useState(0),[axisY,setY]=useState(1);
+  const [view,switchTo]=useSetting('explore.view','Tree & heatmap'),[names,rename]=useSetting<Record<string,string>>('explore.names',{});
+  const [axisX,setX]=useSetting('explore.axisX',0),[axisY,setY]=useSetting('explore.axisY',1);
+  const [jointMeasures,setJointMeasures]=useSetting<string[]|undefined>('explore.jointMeasures',undefined);
+  const defaultMeasures=features.filter(f=>!f.codes.length).map(f=>f.id);
+  const displayMeasures=numeric.filter(f=>(jointMeasures??(defaultMeasures.length?defaultMeasures:numeric.slice(0,1).map(f=>f.id))).includes(f.id));
   const {samples,columns,missing}=useMemo(()=>profiles(p.study,records,features,byCode,p.behavior==='Presence'),[p.study,records,features,byCode,p.behavior]);
   const x=axisX<columns.length?axisX:0,y=axisY<columns.length&&axisY!==x?axisY:x===0?1:0;
   const tree=useMemo(()=>hierarchyTree(samples.map(s=>s.values)),[samples]);
@@ -181,7 +191,8 @@ function Clusters(p:Data){
     const title=idx>=0?label(idx):members.length===1?members[0].label:members.length+' '+unit;
     drill.show({title,...matched(p,members.flatMap(m=>m.rows),members.flatMap(m=>m.codes))});
   }
-  const note='Read from the names toward the left. Branches joining closer to the names indicate more similar profiles. Group colors identify members. Cell colors compare values within a column. Each variable is standardized before average-linkage clustering with Euclidean distance. '+(p.behavior==='Presence'?'Each column is one task. A 1 marks presence. ':'Cells show original values averaged over each person’s complete tasks. ')+'Blue is above the column mean, orange below. Select a branch or group to review its evidence.';
+  const note=(view==='Joint display'?'Each row describes a group. The arrow marks its largest difference from the overall mean, in standard deviations. Other measures describe the groups without changing membership. ':view==='Scatter'?'Each point is a member, colored by group. Axes show original values. ': 'Read from the names toward the left. Branches joining closer to the names indicate more similar profiles. Group colors identify members. Cell colors compare values within a column. Blue is above the column mean, orange below. ')+
+    'Each variable is standardized before average-linkage clustering with Euclidean distance. Parent codes include child marks; shared clips and overlapping time count once within a variable. '+(p.behavior==='Presence'?'Each column is one task. A 1 marks presence. ':'Values are averaged over each person’s complete tasks. ')+'Select a member or group to review its evidence.';
   const axes=columns.map((c,i)=><option key={c.id} value={i}>{c.label}</option>);
   const joint=byCode?[]:groups.map((g,i)=>{
     const members=g.leaves.map(j=>samples[j]);
@@ -195,13 +206,13 @@ function Clusters(p:Data){
       row['Group mean']=avg(members.map(m=>m.values[j]));
       row['Overall mean']=avg(samples.map(m=>m.values[j]));
     }
-    for(const f of numeric){
+    for(const f of displayMeasures){
       const {value,n}=groupAverages(members,f.id);
       row['Mean · '+f.label]=value;row['N · '+f.label]=n;
     }
     return row;
   });
-  const ranges=numeric.map(f=>{
+  const ranges=displayMeasures.map(f=>{
     const values=joint.map(r=>Number(r['Mean · '+f.label]));
     return {max:Math.max(...values,0),min:Math.min(...values,0)};
   });
@@ -214,6 +225,7 @@ function Clusters(p:Data){
       {p.settings}<Options label="Cluster view" items={['Tree & heatmap',...columns.length>1?['Scatter']:[],...byCode?[]:['Joint display']]} value={scatter||jointView?view:'Tree & heatmap'} on={switchTo}/>
       <label className="qx-control"><select aria-label="Number of groups" value={groups.length} onChange={e=>count(+e.target.value)}>{Array.from({length:Math.min(8,samples.length)-1},(_,i)=><option value={i+2} key={i}>{i+2} groups</option>)}</select></label>
       <Help label="Clustering">{jointView?'Edit group names before saving. The arrow marks the biggest difference from the overall mean, in standard deviations. Values show the group mean and the overall mean. Only selected variables form the groups. Other measures describe them.':note}</Help>
+      {jointView&&numeric.length>1&&<AnalysisPicker multiple label="Group measures" prefix="Show" all="Measures" options={numeric} value={displayMeasures.map(f=>f.id)} summary={displayMeasures.length+' '+(displayMeasures.length===1?'measure':'measures')} change={setJointMeasures} resetSelection={()=>setJointMeasures(undefined)}/>}
       <Export title={'Clustering · '+p.label+' · '+view} rows={jointView?joint:csv} note={note+' Grouping variables: '+(byCode?p.behavior:features.map(f=>f.label).join(', '))+'.'} study={p.study} source={resultRows} marks={matched(p,resultRows).items.flat()}/>
     </div>
     <div className="ex-line ex-legend">
@@ -221,9 +233,9 @@ function Clusters(p:Data){
       {!byCode&&<SaveGroups study={p.study} onApply={p.onApply} source={p.source+' · '+p.label} features={features} groups={groups.map((g,i)=>({name:label(i),ids:g.leaves.map(j=>samples[j].id)}))}/>}
       {!jointView&&<>{groups.map((g,i)=><button key={i} disabled={!hasTasks} onClick={()=>open(g)}><i style={{background:palette[i]}}/>{label(i)} · {g.leaves.length}</button>)}{!scatter&&<><span className="ex-read">Numbers show {p.behavior==='Presence'?'presence per task':!p.study.observations.length?'participant values':'each person’s task averages'}.</span>{ramp('Below mean','Above mean')}</>}</>}
     </div>
-    {jointView?<div className="qa-scroll ex-scroll"><table className="ex-joint"><thead><tr><th>Group</th><th title="Participants">People</th><th>Largest difference</th>{numeric.map(f=><th key={f.id}>Mean · {f.label}</th>)}<th/></tr></thead><tbody>
+    {jointView?<div className="qa-scroll ex-scroll"><table className="ex-joint"><thead><tr><th>Group</th><th title="Participants">People</th><th>Largest difference</th>{displayMeasures.map(f=><th key={f.id}>Mean · {f.label}</th>)}<th/></tr></thead><tbody>
       {groups.map((g,i)=><tr key={i}><td><i style={{background:palette[i]}}/><input aria-label={'Name for '+name(i)} value={names[signature(g)]??name(i)} maxLength={60} onChange={e=>rename({...names,[signature(g)]:e.target.value})}/><b className="qx-export">{label(i)}</b></td>
-        <td>{g.leaves.length}</td><td>{joint[i]['Largest difference']}{joint[i]['Largest difference']!=='—'&&<small>{fmt(Number(joint[i]['Group mean']))} vs {fmt(Number(joint[i]['Overall mean']))} overall</small>}</td>{numeric.map((f,j)=>{
+        <td>{g.leaves.length}</td><td>{joint[i]['Largest difference']}{joint[i]['Largest difference']!=='—'&&<small>{fmt(Number(joint[i]['Group mean']))} vs {fmt(Number(joint[i]['Overall mean']))} overall</small>}</td>{displayMeasures.map((f,j)=>{
           const v=joint[i]['Mean · '+f.label],n=joint[i]['N · '+f.label];
           return <td key={f.id}>{v==null?'—':fmt(Number(v))}{n!==g.leaves.length&&<small> n={n}</small>}{v!=null&&ranges[j].max>ranges[j].min&&<span className="ex-meter"><span style={{marginLeft:100*(Math.min(0,Number(v))-ranges[j].min)/(ranges[j].max-ranges[j].min)+'%',width:100*Math.abs(Number(v))/(ranges[j].max-ranges[j].min)+'%',background:palette[i]}}/></span>}</td>;
         })}<td>{hasTasks&&<button className="qv-text-button" onClick={()=>open(g)}>View tasks</button>}</td></tr>)}

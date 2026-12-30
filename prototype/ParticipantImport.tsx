@@ -5,7 +5,7 @@ import PlacementFields from './PlacementFields';
 import {suggestSession,prepareSession,commitSession} from './sessionImport';
 import React, { useRef, useState } from 'react';
 import { AlertCircle, Check, FolderOpen, Files, Loader2, X } from 'lucide-react';
-import { ImportItem, materialKind, parseTags, suggestedRole } from './materials';
+import { ImportItem, materialKind, selectedFileKind, parseTags, suggestedRole } from './materials';
 import { Study, uid } from './model';
 import { mediaDuration, storeFiles } from './fileStore';
 import Help,{AssignmentHeaders} from './Help';
@@ -53,7 +53,7 @@ export default function ParticipantImport({ study, setStudy, close, notify, open
       const result: StagedFile[] = isFolder?[]:[...files];
       for (let i = 0; i < selected.length; i++) {
         const file = selected[i]; setProgress(`Reading ${i + 1} / ${selected.length}: ${file.name}`);
-        const kind = /\.(json|csv)$/i.test(file.name)?'text':materialKind(file.name), path = file.webkitRelativePath || file.name;
+        const kind = !isFolder?selectedFileKind(file.name):/\.(json|csv|tsv)$/i.test(file.name)?'text':materialKind(file.name), path = file.webkitRelativePath || file.name;
         if (kind === 'text' && file.size > 2 * 1024 * 1024) throw new Error(`${file.name}: text files must be smaller than 2 MB.`);
         result.push({ id: uid('material'), fileKey: uid('file'), path, label: file.name, kind, role: suggestedRole(file.name, kind), context: /interview|debrief|post[-_ ]?task/i.test(file.name) ? 'independent' : 'task', duration: ['audio', 'video'].includes(kind) ? await mediaDuration(file) : 0, text: kind === 'text' ? await file.text() : undefined, file });
       }

@@ -1,3 +1,5 @@
+import {useSetting,LivePreview,ReportRuntime,useRefresh} from './LiveReport';
+import {liveReference,type ReportRecipe} from './reportRecipe';
 import {clusterOptions,clusterRows,type ClusterSet,type GroupDestination} from './clusterGroups';
 import {ChartComparisonPanel} from './ChartComparisonPanel';
 import {builderSelection,measureSelection,type ChartSelection} from './chartSelection';
@@ -32,6 +34,8 @@ import {collectEvidence} from './sourceEvidence';
 import {linkedClips} from './workspaceData';
 import {Cooccurrence,Temporal} from './ExploreViews';
 import {ExploreStats,type ClusterSetup} from './ExploreStats';
+import {StatisticsStart,type StatStart} from './StatisticsStart';
+import {statisticsSources,availableStatMetrics} from './statisticsData';
 import {OverlapAnalysis} from './OverlapAnalysis';
 import {CodingStreams} from './CodingStreamPicker';
 import {Rows2} from 'lucide-react';
@@ -65,12 +69,18 @@ interface Props {
   filterTags: string[]; setFilterTags: (tags: string[]) => void; study: Study; setStudy: React.Dispatch<React.SetStateAction<Study>>; openEvidence: (id: string, time?: number, recordingIds?: string[]) => void; notify: (s: string) => void }
 const metrics: Record<string, string> = { observed_seconds:"Task time (seconds)", mark_count:"Marks (ranges & points)", range_count:"Time range count", event_count: "Single point count", events_per_minute: "Single points per minute", duration_seconds: "Coded coverage (seconds)", duration_percent: "Coded coverage (%)" };
 const initialQuery=sqlTemplates['By participant'];
-export default function Analysis({ analysisFilters,outcomes,changeSection,study, setStudy, openEvidence, notify, filterTags, setFilterTags }: Props) {
-  const [preview,setPreview]=useState(true);
+export default function Analysis(props:Props){
+  const [runtime]=useState(()=>({settings:new Map<string,unknown>()}));
+  return <ReportRuntime.Provider value={runtime}><AnalysisPanel {...props}/></ReportRuntime.Provider>;
+}
+function AnalysisPanel({ analysisFilters,outcomes,changeSection,study, setStudy, openEvidence, notify, filterTags, setFilterTags }: Props) {
+  const runtime=React.useContext(ReportRuntime)!;
+  const replay=runtime.replay;
+  const [preview,setPreview]=useSetting('preview',true);
   const initialData=study.datasets.find(d=>d.grain==='observation')??study.datasets[0];
   const [initialMeasure]=useState(()=>study.observations.every(o=>o.awaitingMaterials)
     ?externalMetrics(initialData).find(k=>!['external_trial','external_execution_order'].includes(k)):undefined);
-  const [mode,setMode]=useState(initialMeasure?'Statistics':'Frequency');
+  const [mode,setMode]=useSetting('mode',initialMeasure?'Statistics':'Frequency');
   const custom=mode==='Compare',stats=mode==='Statistics',compare=custom||stats;
   const [report,setReport]=useState(false);
   const [reportSession,setReportSession]=useState('');
@@ -94,14 +104,14 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     if(report&&page==='Findings')setAdded('');
     else setAdded(id);
   };
-  const [requestedStream,setStream]=useState('');
-  const [plans,setPlans]=useState<[string,string][]>([]);
-  const [readings,setReadings]=useState<[string,string][]>([]);
-  const [trackSelections,setTrackSelections]=useState(new Map<string,string[]>());
+  const [requestedStream,setStream]=useSetting('requestedStream','');
+  const [plans,setPlans]=useSetting<[string,string][]>('plans',[]);
+  const [readings,setReadings]=useSetting<[string,string][]>('readings',[]);
+  const [trackSelections,setTrackSelections]=useState(()=>new Map<string,string[]>([[requestedStream,(replay?.settings.swappedTasks as string[]|undefined)??[]]]));
   const swappedTasks=useMemo(()=>trackSelections.get(requestedStream)??[],[trackSelections,requestedStream]);
-  const [timelineOrder,setTimelineOrder]=useState<string[]>([]);
+  const [timelineOrder,setTimelineOrder]=useSetting<string[]>('timelineOrder',[]);
   const swapped=useMemo(()=>new Set(swappedTasks),[swappedTasks]);
-  const [requestedBook,setBookFilter]=useState('');
+  const [requestedBook,setBookFilter]=useSetting('requestedBook','');
   const picked=useMemo(()=>planBooks(study).map((b):[string,string]=>[b,new Map(plans).get(b)??'']),[study,plans]);
   const projected=useMemo(()=>{
     const prior=planStudy(study,picked);
@@ -110,16 +120,17 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     return expandLegacy(groups.size?{...prior,assignments:prior.assignments.filter(a=>!a.relation||!groups.has(a.relation.id))}:prior);
   },[study,picked]);
   const choices=useMemo(()=>versionOptions(projected),[projected]);
-  const [statsTab,setStatsTab]=useState('Descriptive');
-  const [showPair,setShowPair]=useState(false);
-  const [quickPair,setQuickPair]=useState('');
+  const [statsTab,setStatsTab]=useSetting('statsTab','Start');
+  const [statsLaunch,setStatsLaunch]=useState<(StatStart&{id:number;second:string})>();
+  const [showPair,setShowPair]=useSetting('showPair',false);
+  const [quickPair,setQuickPair]=useSetting('quickPair','');
   const pairView=!report&&['Frequency','Share','Timeline','Transitions','Statistics'].includes(mode);
   const comparing=pairView&&showPair;
   const linked=stats&&!report&&!comparing&&statsTab==='Relationships';
   const exploring=stats&&!report&&!comparing&&['Matrix','Clustering'].includes(statsTab);
-  const [linkCodes,setLinkCodes]=useState<Partial<LinkCodes>>({});
-  const [outcomeKey,setOutcomeKey]=useState<string>();
-  const [selectedCodeId, setCodeId] = useState('all'), [datasetId, setDatasetId] = useState(initialData?.id??'');
+  const [linkCodes,setLinkCodes]=useSetting<Partial<LinkCodes>>('linkCodes',{});
+  const [outcomeKey,setOutcomeKey]=useSetting<string|undefined>('outcomeKey',undefined);
+  const [selectedCodeId, setCodeId] = useSetting('selectedCodeId','all'), [datasetId, setDatasetId] = useSetting('datasetId',initialData?.id??'');
   const codeId=linked||exploring&&statsTab==='Clustering'?'all':selectedCodeId;
   const choice=choices.find(v=>v.key===(comparing&&quickPair||requestedStream));
   const options=useMemo(()=>{
@@ -137,12 +148,12 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
   const data=useMemo(()=>choice?versionStudy(study,choice.pair,choice.side,swapped):resolveReadings(projected,readings),[study,choice,projected,readings,swapped]);
   const versionLabel=picked.filter(([book,id])=>book===bookFilter&&id).map(([b,id])=>b+' · '+study.codingPlans?.find(p=>p.id===id)?.name).join(' / ');
   const codes=data.codes.filter(c=>!c.textOnly&&!c.deletedAt&&(!bookFilter||bookOf(c)===bookFilter)&&(!baseStream||streamOf(c)===baseStream));
-  const {participantIds,setParticipants,taskNames,setTasks,conditionNames,setConditions}=analysisFilters;
+  const {participantIds,setParticipants,taskNames,setTasks,conditionNames,setConditions,requireAllTasks,setRequireAllTasks}=analysisFilters;
   const resetSelection=()=>{analysisFilters.reset();setFilterTags([])};
   const showScope=!agreementView&&!dataView&&study.observations.length>0;
   const advanced=agreementView||dataView?[]:[codeId!=='all'&&codes.find(c=>c.id===codeId)?.label,versionLabel].filter(Boolean);
   const narrowed=!!(participantIds.length||taskNames.length||conditionNames.length||filterTags.length);
-  const [config,setConfig]=useState(initialSettings);
+  const [config,setConfig]=useSetting('config',initialSettings);
   const update=(v:Partial<Settings>)=>setConfig(prev=>({...prev,...v}));
   function selectScope(book:string,key:string){
     setQuickPair('');
@@ -153,7 +164,7 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
   const [lastClustering,rememberClustering]=useState<{key:string;setup:ClusterSetup}>();
   const clusteringKey=JSON.stringify([study.id,bookFilter,baseStream,datasetId]);
   const activeSet=study.clusterSets?.find(s=>s.id===analysisFilters.clusterId);
-  const [manualGroup,setManualGroup]=useState('overall');
+  const [manualGroup,setManualGroup]=useSetting('manualGroup','overall');
   const requestedGroup=clustering&&activeSet?'overall':activeSet?.id??manualGroup;
   function setGroup(next:string){
     const saved=study.clusterSets?.find(s=>s.id===next);
@@ -170,11 +181,11 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     if(destination==='Outcomes')void changeSection('compare');
     notify('Saved '+snapshot.name+' · '+snapshot.groups.length+' groups. Choose them in Compare by or Group by.');
   }
-  const [metric, setMetric] = useState(initialMeasure??(study.id==='sample-color'?'Min contrast':'mark_count')), [weighting, setWeighting] = useState('observation');
+  const [metric, setMetric] = useSetting('metric',initialMeasure??(study.id==='sample-color'?'Min contrast':'mark_count')), [weighting, setWeighting] = useSetting('weighting','observation');
   const [spec, setSpec] = useState(chartTemplate('Task dots',metric,metric==='Min contrast'?'Min contrast on white':metrics.mark_count)), [appliedSpec, setAppliedSpec] = useState(spec);
   const [query, setQuery] = useState(initialQuery), [queryResult, setQueryResult] = useState<Row[] | null>(null);
   const [queryError, setQueryError] = useState(''), [chartError, setChartError] = useState('');
-  const [builder,setBuilder]=useState<Builder>(()=>initialMeasure?patchBuilder(preset('bar'),{x:'participant',y:metric,aggregate:'mean'}):study.id==='sample-color'?patchBuilder(preset('bar'),{x:'task',y:metric,aggregate:'mean'}):preset('bar'));
+  const [builder,setBuilder]=useSetting<Builder>('builder',()=>initialMeasure?patchBuilder(preset('bar'),{x:'participant',y:metric,aggregate:'mean'}):study.id==='sample-color'?patchBuilder(preset('bar'),{x:'task',y:metric,aggregate:'mean'}):preset('bar'));
   const [editorTab,setEditorTab]=useState<'builder'|'templates'|'dsl'|'sql'>('builder');
   const building=custom&&!report&&editorTab==='builder';
   const activeMetric=custom&&!report&&(building||editorTab==='templates')?builder.y:metric;
@@ -188,7 +199,7 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
   const chart = useRef<HTMLDivElement>(null), view = useRef<View | null>(null);
   const external = study.datasets.find(d => d.id === datasetId);
   const roster=compare&&!report&&!linked&&!study.observations.length&&external?.grain==='participant';
-  const allMetrics:Record<string,string> = { ...(!roster&&metrics),...(study.observations.some(o=>o.outcome?.colors.length)?{'Min contrast':'Min contrast on white','Min RGB gap':'Min RGB gap'}:{}), ...Object.fromEntries(externalMetrics(external).map(k => [k, `${external?.name} · ${k.replace('external_', '')}`])) };
+
 
   const readingLabels=useMemo(()=>{
     const labels=new Map<string,string[]>();
@@ -207,7 +218,7 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     coding_source:trackTasks.has(String(row.observation_id))?choice.pair.kind==='clips'?'Clip choice':'Saved':choice.pair.kind==='coders'?'Not coded':'Original'
   }:{...row,...versionLabel?{coding_version:versionLabel}:{},...readingLabels.size?{clip_choices:readingLabels.get(String(row.observation_id))?.join(' / ')??''}:{}}), [roster,study,external,preview,rowStudy,choice,trackTasks,swapped,versionLabel,readingLabels,bookFilter,baseStream,filterTags,codeId,datasetId]);
   const allRows=useMemo(()=>clusterRows(sourceRows,activeSet),[sourceRows,activeSet]);
-  const rows=useMemo(()=>selectedRuns(allRows,participantIds,taskNames,conditionNames),[allRows,participantIds,taskNames,conditionNames]);
+  const rows=useMemo(()=>selectedRuns(allRows,participantIds,taskNames,conditionNames,requireAllTasks),[allRows,participantIds,taskNames,conditionNames,requireAllTasks]);
   // Preserve the SQL and saved chart schema while simplifying the visible table and CSV.
   const repeats=useMemo(()=>repeatedTasks(study.observations),[study.observations]);
   const tableRows=useMemo(()=>rows.map(({trial,completed_streams,pending_streams,stream_version,...row}):Row=>({
@@ -215,9 +226,10 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     ...(stream_version?{coding_version:stream_version}:{}),...repeatField(repeats,String(row.observation_id))
   })),[rows,repeats,scope,bookFilter,baseStream]);
   const comparisonRows=useMemo(()=>roster||preview&&!choice?rows:rows.filter(r=>r.coding_reviewed),[roster,preview,choice,rows]);
+  const allMetrics:Record<string,string> = { ...(!roster&&availableStatMetrics(comparisonRows,metrics)),...(study.observations.some(o=>o.outcome?.colors.length)?{'Min contrast':'Min contrast on white','Min RGB gap':'Min RGB gap'}:{}), ...Object.fromEntries(externalMetrics(external).map(k => [k, `${external?.name} · ${k.replace('external_', '')}`])) };
   const tasks=useMemo(()=>new Set(rows.map(r=>String(r.observation_id))),[rows]);
   const eligible=useMemo(()=>rows.filter(r=>r.coding_included),[rows]);
-  const [pairId,setPair]=useState('');
+  const [pairId,setPair]=useSetting('pairId','');
   const pairs=study.streamPairs?.filter(p=>p.kind==='coders'&&p.stream===baseStream)??[];
   const pair=pairs.find(p=>p.id===pairId)??pairs[0];
   const allSources=useMemo(()=>agreementView&&pair?
@@ -252,7 +264,8 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
       const ids=new Set(streamCandidates.flatMap(p=>p.items.map(item=>item.task.id)));
       return allRows.filter(r=>ids.has(String(r.observation_id)));
     }
-    if(linked||exploring&&!roster)return allRows.filter(r=>r.coding_included);
+    if(linked)return allRows.filter(r=>r.coding_included);
+    if(exploring&&!roster)return allRows;
     if(agreementView){
       const paired=new Set(allSources.map(s=>s.observationId));
       return allRows.filter(r=>paired.has(String(r.observation_id)));
@@ -260,7 +273,10 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     if(compare&&!report)return allRows.filter(r=>(preview&&!choice||r.coding_reviewed)&&Number.isFinite(r[activeMetric])&&(!building||builder.kind!=='scatter'||Number.isFinite(r[builder.x])));
     return allRows.filter(r=>r.coding_included&&(!report||!reportSession||r.session===reportSession));
   },[comparing,streamCandidates,linked,exploring,roster,agreementView,allSources,allRows,compare,report,preview,choice,activeMetric,reportSession,building,builder]);
-  const available=useMemo(()=>selectedRuns(candidateRows,participantIds,taskNames,conditionNames),[candidateRows,participantIds,taskNames,conditionNames]);
+  const available=useMemo(()=>{
+    const ids=new Set(rows.map(r=>r.observation_id));
+    return candidateRows.filter(r=>ids.has(r.observation_id));
+  },[candidateRows,rows]);
   const groups=comparisonOptions(available,conditionLabel,custom&&!report);
   const partitions=clustering?[]:clusterOptions(study);
   for(const item of partitions)groups[item.id]=item.label;
@@ -289,12 +305,13 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     return compareClipTotals(before,rows,affected);
   },[projected,readings,rows,choice,bookFilter,baseStream,filterTags,codeId,datasetId]);
   const inScope=new Set(scopedAssignments.map(a=>a.evidenceId));
-  const selectedObservation = tasks.has(evidenceObservation)?study.observations.find(o => o.id === evidenceObservation):undefined;
+  const observation=replay?.settings.observation as string||evidenceObservation;
+  const selectedObservation = tasks.has(observation)?study.observations.find(o => o.id === observation):undefined;
   const taskSources=useMemo(()=>evidenceObservation&&!report?collectEvidence(data,{observationId:evidenceObservation}):[],[data,evidenceObservation,report]);
   const activeClips=new Map(taskSources.filter(r=>r.clip&&r.code&&scopeIds.has(r.code.id)).map(r=>[r.id,r]));
   const taskRecordings=study.sessions.find(s=>s.id===selectedObservation?.sessionId)?.recordings??[];
   const supportingQuotes=taskSources.filter(r=>r.links?.some(id=>activeClips.has(id)));
-  useEffect(() => { setChartPick(undefined); setEvidenceObservation(''); queryVersion.current++;setQueryResult(null);setQueryError(''); }, [preview,plans,bookFilter,readings,swapped,stream,participantIds,taskNames,conditionNames, filterTags, group, metric, codeId, datasetId, weighting, study.evidence, study.assignments]);
+  useEffect(() => { setChartPick(undefined); setEvidenceObservation(''); queryVersion.current++;setQueryResult(null);setQueryError(''); }, [preview,plans,bookFilter,readings,swapped,stream,participantIds,taskNames,conditionNames,requireAllTasks, filterTags, group, metric, codeId, datasetId, weighting, study.evidence, study.assignments]);
   const complete=new Set(rows.filter(r=>r.coding_reviewed).map(r=>String(r.observation_id)));
   const streamPeople=useMemo(()=>streamCandidates.map(p=>({...p,items:p.items.filter(r=>tasks.has(r.task.id))}))
     .filter(p=>p.items.length),[streamCandidates,tasks]);
@@ -416,7 +433,7 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     finally { setSqlBusy(false); }
   };
   const saveView = () => {
-    const v: SavedView = { swappedTasks,timelineOrder,editor:editorTab==='templates'?'builder':editorTab,builder,preview:preview&&!choice,readings,bookFilter,plans:picked,stream,id: uid('view'), name: viewName.trim(), group, metric:activeMetric, participant:participantIds[0]??'', task:taskNames[0]??'', participantIds, taskNames, conditionNames, condition:conditionNames[0]??'', weighting, codeId, datasetId, tags: [...filterTags], spec: displaySpec, query };
+    const v: SavedView = { requireAllTasks,swappedTasks,timelineOrder,editor:editorTab==='templates'?'builder':editorTab,builder,preview:preview&&!choice,readings,bookFilter,plans:picked,stream,id: uid('view'), name: viewName.trim(), group, metric:activeMetric, participant:participantIds[0]??'', task:taskNames[0]??'', participantIds, taskNames, conditionNames, condition:conditionNames[0]??'', weighting, codeId, datasetId, tags: [...filterTags], spec: displaySpec, query };
     setStudy(p => ({ ...p, views: [...p.views, v] })); setSaving(false); setViewName(''); notify("View saved. Results will be recalculated when the data changes.");
   };
   const loadView = (id: string) => {
@@ -430,7 +447,7 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
       if(migrated.length){const side=v.stream.endsWith(':1')?1:0;v={...v,stream:key,readings:migrated.map(([id,ms])=>[id,ms[side].tag.id])}}
     }
     if(v.stream&&!versionOptions(planStudy(study,v.plans??[])).some(x=>x.key===v.stream)&&!streamsOf(study).includes(v.stream)){notify('This saved version is no longer available.');return}
-    setShowPair(false);setTrackSelections(new Map([[v.stream??'',v.swappedTasks??[]]]));setTimelineOrder(v.timelineOrder??[]);setPreview(v.preview===true);setReadings(v.readings??[]);setBookFilter(v.bookFilter??"");setPlans(v.plans??[]);setStream(v.stream??'');setFilterTags(v.tags ?? (v.tag ? [v.tag] : [])); setParticipants(v.participantIds??(v.participant?[v.participant]:[])); setTasks(v.taskNames??(v.task?[v.task]:[])); setConditions(selectedConditions(v)); setGroup(v.group); setMetric(v.metric); setWeighting(v.weighting); setCodeId(v.codeId); setDatasetId(v.datasetId); setSpec(v.spec); setAppliedSpec(v.spec); setQuery(v.query);setQueryResult(null);const valid=isBuilder(v.builder);
+    setShowPair(false);setTrackSelections(new Map([[v.stream??'',v.swappedTasks??[]]]));setTimelineOrder(v.timelineOrder??[]);setPreview(v.preview===true);setReadings(v.readings??[]);setBookFilter(v.bookFilter??"");setPlans(v.plans??[]);setStream(v.stream??'');setFilterTags(v.tags ?? (v.tag ? [v.tag] : [])); setParticipants(v.participantIds??(v.participant?[v.participant]:[])); setTasks(v.taskNames??(v.task?[v.task]:[])); setRequireAllTasks(v.requireAllTasks===true); setConditions(selectedConditions(v)); setGroup(v.group); setMetric(v.metric); setWeighting(v.weighting); setCodeId(v.codeId); setDatasetId(v.datasetId); setSpec(v.spec); setAppliedSpec(v.spec); setQuery(v.query);setQueryResult(null);const valid=isBuilder(v.builder);
     setBuilder(valid?v.builder!:preset('bar'));
     setKeepDraft(v.editor!=='builder');
     setEditorTab(v.editor==='builder'&&valid?'builder':v.editor==='sql'?'sql':'dsl');
@@ -448,12 +465,13 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     ['Statistics','Statistics',ChartNoAxesCombined],['Compare','Custom charts',SlidersHorizontal],['Data','Data',Database]
   ] as const;
   const summary=mode==='Frequency'||mode==='Share'||mode==='Co-occurrence';
-  const exploreProps={study:video,sequence:data,rows:roster?rows:eligible,by:group,order:timelineOrder,open:openEvidence};
+  const exploreProps={study:video,sequence:data,rows:roster?rows:comparisonRows,by:group,order:timelineOrder,open:openEvidence};
 
   const empty=!included.size&&(!preview||!!choice);
   const emptyScope=<div className="qa-empty"><strong>No completed tasks in this selection</strong><p>Mark codebooks complete in Workspace or include coding in progress.</p><button className="qv-button" onClick={()=>{setPreview(true);if(choice)selectScope(bookFilter,baseStream)}}>Include in progress</button></div>;
 
   function useMeasureTable(table:Study['datasets'][number]|undefined,key=externalMetrics(table)[0]){
+    setStatsLaunch(undefined);
     setDatasetId(table?.id??'');
     if(key&&(!study.observations.length||!codes.length)){
       setMetric(key);
@@ -466,7 +484,19 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
   const datasetControl=study.datasets.length>0&&!(roster&&study.datasets.length===1)&&<label>Dataset<select aria-label="External dataset" value={datasetId} onChange={e=>useMeasureTable(study.datasets.find(d=>d.id===e.target.value))}><option value="">No external dataset</option>{study.datasets.map(d => <option key={d.id} value={d.id}>{d.name} · {d.grain === 'participant' ? "Participant-level" : "Task-level"}</option>)}</select></label>;
   const measureControls=<>{datasetControl}<label>Measure<select aria-label="Comparison measure" value={metric} onChange={e=>changeMetric(e.target.value)}>
     {Object.entries(allMetrics).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label></>;
-  const addResult:AddResult=result=>{
+  const addResult:AddResult=(result,figure,overrides)=>{
+    if(figure&&!replay){
+      const settings:Record<string,unknown>={...Object.fromEntries(runtime.settings),requestedBook:bookFilter,
+        requestedStream:stream,swappedTasks,showPair:comparing,pairId:agreementView?pair?.id:undefined,
+        datasetId:((stats&&!linked||custom)&&external)?datasetId:'',outcomeKey:linked?outcomeKey:undefined,
+        selectedCodeId:codeId,group,...overrides};
+      if(!custom)delete settings.builder;
+      if(!linked)delete settings.linkCodes;
+      if(figure==='outcome')settings.observation=evidenceObservation;
+      const recipe:ReportRecipe={version:1,figure,settings,participantIds,taskNames,conditionNames,requireAllTasks,tags:filterTags,clusterId:analysisFilters.clusterId};
+      pick(liveReference({...result,scope:'',id:uid('analysis'),created:new Date().toISOString()},recipe));
+      return;
+    }
     const snapshotScope=[paired?[bookFilter,paired.labels.join(' vs '),codeId!=='all'&&codes.find(c=>c.id===codeId)?.label].filter(Boolean).join(' · '):scopeLabel,participantIds.map(id=>participantLabel(study,id)).join(', ')||'All participants',taskNames.map(t=>taskLabel(study,t)).join(', ')||'All tasks',
       conditionNames.join(', '),...filterTags,dimension,!paired&&(stats&&!linked||custom&&(!building||builder.y.startsWith('external_')||builder.x.startsWith('external_')))&&external?.name,...new Set(paired?[]:comparisonRows.map(r=>r.clip_choices).filter(Boolean))].filter(Boolean).join(' · ');
     const scoped=rows.filter(r=>r.coding_included);
@@ -475,22 +505,25 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     const coverage=paired&&!progress?taskCount(paired.rows.length)+' with both streams':roster?rows.length+(rows.length===1?' participant selected':' participants selected'):bookComparison?'Paired reviewed tasks':agreementView?'Reviewed coder tracks':progress?taskCount(rows.length)+' selected':
       [bookFilter,dimension,'Coding coverage '+scoped.length+' of '+taskCount(rows.length)+' selected'].filter(Boolean).join(' · ');
     const definition=study.codes.filter(c=>scopeIds.has(c.id)&&!c.archived).map(c=>[c.label,c.definition].filter(Boolean).join(' — ')).join('\n');
-    pick({restricted:true,...result,id:uid('analysis'),created:new Date().toISOString(),scope:agreementView?[bookFilter,dimension,'Reviewed coder tracks'].join(' · '):snapshotScope,
-      coverage,definition,preliminary:!agreementView&&!bookComparison&&(paired?.rows??scoped).some(r=>!r.coding_reviewed)});
+    const refreshed={restricted:true,...result,id:uid('analysis'),created:new Date().toISOString(),scope:agreementView?[bookFilter,dimension,'Reviewed coder tracks'].join(' · '):snapshotScope,
+      coverage,definition,preliminary:!agreementView&&!bookComparison&&(paired?.rows??scoped).some(r=>!r.coding_reviewed)};
+    if(replay)runtime.finish?.(refreshed);
+    else pick(refreshed);
 
   };
   const addChart=async()=>{
     const active=view.current;
     if(!active)return;
     try{
-      const image=await active.toImageURL('png',2);
+      const image=building&&!replay?undefined:await active.toImageURL('png',2);
       if(view.current!==active)return;
       if(building)addResult({origins:measureOrigins(plotted,video,[builder.y,...builder.kind==='scatter'?[builder.x]:[]]),title:built.label+' · '+chartKinds[builder.kind],note:chartNote,rows:[],image,method:displaySpec,
-        restricted:group!=='overall'||[builder.x,builder.row&&builder.kind==='heat'?builder.row:'',builder.color].some(x=>['participant','group'].includes(x))||builder.y.startsWith('external_')||builder.x.startsWith('external_')});
+        restricted:group!=='overall'||[builder.x,builder.row&&builder.kind==='heat'?builder.row:'',builder.color].some(x=>['participant','group'].includes(x))||builder.y.startsWith('external_')||builder.x.startsWith('external_')},'builder');
       else if(appliedSpec===built.spec)addResult({title:built.label+' · '+chartKinds[builder.kind],note:'Generated with Chart Builder',rows:[],image,method:appliedSpec});
       else addResult({title:'Vega-Lite chart',method:appliedSpec+(appliedSpec.includes('"query_result"')?'\n'+query:''),note:needsQuery||appliedSpec.includes('"query_result"')?'SQL query result':showDefault?allMetrics[metric]+' · Mean per '+(weighting==='participant'?'participant':'task'):appliedSpec.includes('"observations"')?'Tasks · '+dimension:'Custom visualization',rows:[],image});
-    }catch{notify('Could not capture the chart. Try a smaller chart.')}
+    }catch{if(replay)runtime.finish?.();else notify('Could not capture the chart. Try a smaller chart.')}
   };
+  useRefresh('builder',()=>void addChart(),chartReady&&building&&!chartEmpty);
   const splitLabel=building?'Split by':'Compare by';
   const splitControl=<AnalysisPicker label={splitLabel} prefix={splitLabel} value={group}
     options={[
@@ -514,16 +547,33 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
     <button aria-pressed={outcomes} onClick={()=>changeSection('compare')}>Compare outcomes</button>
     <button aria-pressed={!outcomes&&report} onClick={async()=>{if(await changeSection('analysis'))setReport(true)}}>Evidence &amp; reporting{findings.length?' · '+findings.length:''}</button>
   </div>;
+  const reporting=(value:Study)=><Reporting options={exportOptions} setOptions={setExportOptions} study={value} setStudy={setStudy} page={page} go={go} active={active} select={select} add={pick} analyze={()=>{setReport(false);if(mode==='Data')setMode('Frequency')}} open={openEvidence} notify={notify}/>;
+  function renderFigure(r:ReportRecipe){
+    const noop=()=>{};
+    return <AnalysisPanel study={study} analysisFilters={{
+      participantIds:r.participantIds,taskNames:r.taskNames,conditionNames:r.conditionNames,clusterId:r.clusterId,
+      requireAllTasks:r.requireAllTasks===true,setRequireAllTasks:noop,
+      setParticipants:noop,setTasks:noop,setConditions:noop,setClusterId:noop,reset:noop}}
+      outcomes={false} filterTags={r.tags} setFilterTags={noop} setStudy={noop} notify={noop} openEvidence={noop} changeSection={async()=>false}/>;
+  }
+  const unavailable=replay&&(
+    replay.settings.requestedBook!==bookFilter||replay.settings.requestedStream!==stream||replay.settings.group!==group||
+    linked&&!!outcomeKey&&!result||replay.figure==='builder'&&!isBuilder(builder)||
+    replay.figure==='statistics'&&!Object.hasOwn(allMetrics,metric)||
+    replay.figure==='relationships'&&Object.values(linkCodes).some(id=>!codes.some(c=>c.id===id&&!c.archived))||
+    replay.figure==='timeline'&&!!replay.settings['timeline.task']&&!included.has(String(replay.settings['timeline.task'])));
+  useEffect(()=>{if(unavailable)runtime.finish?.()},[unavailable,runtime]);
+  if(unavailable)return null;
   if(outcomes)return <div className="qa qa-outcome-nav">{sectionsNav}<StageAssist stage="comparison"/></div>;
   return <FigureContext.Provider value={addResult}><div className="qa">
     {sectionsNav}
-    <StageAssist stage={report?'reporting':'analysis'} view={report?page:custom?'Custom':mode}/>
+    {!replay&&<StageAssist stage={report?'reporting':'analysis'} view={report?page:custom?'Custom':mode}/>}
     {added&&<div className="qr-saved"  role="status">Added to {findings.find(f=>f.id===added)?.title||'finding'}
       <button className="qv-text-button" onClick={editFinding}>View finding →</button><button className="qv-icon-button" aria-label="Dismiss" onClick={()=>setAdded('')}><X size={15}/></button></div>}
     {pending!==undefined&&<FindingDialog study={study} active={active} result={pending} close={()=>pick(undefined)} save={saveFinding}/>}
     <section className="qv-panel qa-main">
       {report&&<ReportNav page={page} go={p=>{go(p);setAdded('')}}/>}
-      {report&&page!=='Evidence library'?<Reporting options={exportOptions} setOptions={setExportOptions} study={study} setStudy={setStudy} page={page} go={go} active={active} select={select} add={pick} analyze={()=>{setReport(false);if(mode==='Data')setMode('Frequency')}} open={openEvidence} notify={notify}/>:<>
+      {report&&page!=='Evidence library'?(page==='Report preview'?<LivePreview study={study} render={renderFigure}>{reporting}</LivePreview>:reporting(study)):<>
       {!report&&<div className="se-tabs qa-tabs" role="group" aria-label="Analysis views">
         {pages.map(([page,label,Icon])=><button key={page} data-view={page} aria-pressed={page==='Frequency'?summary:mode===page}
           onClick={()=>{if(page!=='Frequency'||!summary)setMode(page);setChartPick(undefined)}}><Icon size={15}/>{label}</button>)}
@@ -568,7 +618,7 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
           <Rows2 size={15}/>{comparing?'Exit comparison':'Compare streams'}</button>}
       </>}
       </div>}
-    {!report&&!dataView&&!agreementView&&selectedObservation && <div className="qv-observation-evidence"><div className="qv-panel-heading"><strong>{participantLabel(study,selectedObservation.participantId)} · {conditionTask(selectedObservation,study)}</strong>{!selectedObservation.outcome&&<button className="qv-button" onClick={()=>changeSection('compare',[selectedObservation.id])}>Inspect task</button>}<button className="qv-button" onClick={() => openEvidence(selectedObservation.id)}>Open in Workspace <ArrowUpRight size={13}/></button><button className="qv-icon-button" aria-label="Close task details" onClick={()=>setEvidenceObservation('')}><X size={15}/></button></div>{selectedObservation.outcome&&<div className="qr-submission"><button className="analysis-result" onClick={()=>changeSection('compare',[selectedObservation.id])}><Result study={study} o={selectedObservation}/><span data-html2canvas-ignore>Inspect outcome ↗</span></button><AddFigure target=".qr-submission" origins={()=>rowOrigins([{participant:selectedObservation.participantId,task:selectedObservation.task}])} title="Task outcome" note={[participantLabel(study,selectedObservation.participantId),conditionTask(selectedObservation,study)].join(" · ")}/></div>}{supportingQuotes.length>0&&<details className="se-analysis-quotes" open>
+    {!report&&!dataView&&!agreementView&&selectedObservation && <div className="qv-observation-evidence"><div className="qv-panel-heading"><strong>{participantLabel(study,selectedObservation.participantId)} · {conditionTask(selectedObservation,study)}</strong>{!selectedObservation.outcome&&<button className="qv-button" onClick={()=>changeSection('compare',[selectedObservation.id])}>Inspect task</button>}<button className="qv-button" onClick={() => openEvidence(selectedObservation.id)}>Open in Workspace <ArrowUpRight size={13}/></button><button className="qv-icon-button" aria-label="Close task details" onClick={()=>setEvidenceObservation('')}><X size={15}/></button></div>{selectedObservation.outcome&&<div className="qr-submission"><button className="analysis-result" onClick={()=>changeSection('compare',[selectedObservation.id])}><Result study={study} o={selectedObservation}/><span data-html2canvas-ignore>Inspect outcome ↗</span></button><AddFigure figure="outcome" target=".qr-submission" origins={()=>rowOrigins([{participant:selectedObservation.participantId,task:selectedObservation.task}])} title="Task outcome" note={[participantLabel(study,selectedObservation.participantId),conditionTask(selectedObservation,study)].join(" · ")}/></div>}{supportingQuotes.length>0&&<details className="se-analysis-quotes" open>
           <summary>Linked excerpts · {supportingQuotes.length}</summary>
           {supportingQuotes.map(row=><article key={row.id}>
             <small>{[row.source,row.recording,row.file,row.range,row.code?.label].filter(Boolean).join(' · ')}</small>
@@ -594,6 +644,16 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
         <div className="qa-empty"><strong>No paired tasks in this selection</strong>
           <p>{choice?'Select tasks reviewed for both tracks.':'Select tasks with alternative marks in this codebook.'}</p></div>
       :stats?<><Statistics video={video} rows={comparisonRows} by={group} dimension={dimension} metric={metric} metrics={allMetrics}
+        request={statsLaunch} start={<StatisticsStart rows={(study.clusterSets??[]).reduce((rows,set)=>clusterRows(rows,set),comparisonRows)} groups={groups} initialGrouping={group} upload={()=>setMode('Data')}
+          sources={statisticsSources(video,(study.clusterSets??[]).reduce((rows,set)=>clusterRows(rows,set),comparisonRows),codes.filter(c=>scopeIds.has(c.id)),bookFilter||'Coding')} start={request=>{
+            const selected=request.variables,first=selected[0];
+            const source=study.datasets.find(d=>d.id===request.source);
+            setDatasetId(source?.id??'');setCodeId(!['Matrix','Clustering'].includes(request.view)&&first.kind==='code'?first.key:'all');setMetric(first.kind==='code'?'mark_count':first.key);
+            const view=request.view==='Matrix'&&selected.every(v=>v.kind==='measure')&&selected.length===2?'Correlation':request.view;
+            setStatsLaunch({...request,id:Date.now(),second:selected[1]?.key??''});
+            setGroup(view==='Group comparison'?request.by:'overall');
+            setStatsTab(view);
+          }}/>}
         groups={groups} choose={setGroup} tab={statsTab} setTab={tab=>{
           if(tab==='Relationships')relate(selectedCodeId==='all'?linkCodes:{code:selectedCodeId});
           else setStatsTab(tab);
@@ -601,14 +661,14 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
           <option value="">Task time (seconds)</option>{outcomesList.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}
         </select></label>:exploring?datasetControl:measureControls} add={addResult}>
         {exploring&&<ExploreStats {...exploreProps}
-          setup={clustering&&lastClustering?.key===clusteringKey?lastClustering.setup:undefined}
+          setup={statsLaunch&&['Clustering','Matrix'].includes(statsLaunch.view)?{metric:'Count',count:2,codes:statsLaunch.variables.filter(v=>v.kind==='code').map(v=>v.key),measures:statsLaunch.variables.filter(v=>v.kind==='measure').map(v=>v.key)}:clustering&&lastClustering?.key===clusteringKey?lastClustering.setup:undefined}
           remember={setup=>rememberClustering({key:clusteringKey,setup})}
-          initialCodes={clustering&&selectedCodeId!=='all'?[...descendantIds(data,selectedCodeId)]:undefined} onApply={applyClusterGroups} source={[bookFilter,versionLabel||choice?.pair.labels[choice.side],external?.name].filter(Boolean).join(' · ')||'Project data'} matrix={statsTab==='Matrix'} extras={externalMetrics(external)} key={clusteringKey+statsTab}/>}
+          initialCodes={clustering&&selectedCodeId!=='all'?[...descendantIds(data,selectedCodeId)]:undefined} onApply={applyClusterGroups} source={[bookFilter,versionLabel||choice?.pair.labels[choice.side],external?.name].filter(Boolean).join(' · ')||'Project data'} matrix={statsTab==='Matrix'} extras={externalMetrics(external)} key={clusteringKey+statsTab+(statsLaunch?.id??'')}/>}
         {linked&&<LinkedAnalysis add={addResult} key={baseStream} study={video} rows={linkedRows} codes={codes} by={group} metric={result?'linked_value':'observed_seconds'}
           label={result?.label??'Task time (seconds)'} initial={linkCodes} changeCodes={setLinkCodes} open={openEvidence} data={()=>setMode('Data')}/>}
         </Statistics></>:custom?<>
       {!preview&&clipComparison&&<div className="clip-totals" role="status">
-        <AddFigure target=".clip-totals" origins={()=>rowOrigins(clipComparison.runs)} disabled={!clipComparison.count} title="Coding alternatives" note="Default and selected coding across completed tasks"/>
+        <AddFigure figure="alternatives" target=".clip-totals" origins={()=>rowOrigins(clipComparison.runs)} disabled={!clipComparison.count} title="Coding alternatives" note="Default and selected coding across completed tasks"/>
         <div><strong>{codeId==='all'?baseStream||bookFilter||'All active codes':codes.find(c=>c.id===codeId)?.label}</strong>
           <small>{clipComparison.count?clipComparison.count+' completed '+(clipComparison.count===1?'task':'tasks')+' with switched clips':'Complete the affected tasks to compare results.'}</small></div>
         {!!clipComparison.count&&(['primary','selected'] as const).map(side=>{
@@ -695,7 +755,7 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
           {editorTab==='dsl'?<>
             <div className="qs-line"><strong>Chart preview{showDefault&&!noValues&&<Help label="Mean">Mean per {weighting==='participant'?'participant':'task'}. Select a bar to compare outcomes and clips.</Help>}{appliedSpec===chartTemplate('Task dots',metric,allMetrics[metric])&&!noValues&&<Help label="Task dots">Each dot represents one task. Hover for the participant and task.</Help>}</strong>
               <div className="qs-actions">
-                <button className="qv-button" disabled={!chartReady||spec!==appliedSpec||needsQuery} onClick={addChart}><FilePlus2 size={14}/>Add to report</button>
+                <button className="qv-button" disabled={!chartReady||spec!==appliedSpec||needsQuery} onClick={addChart}><FilePlus2 size={14}/>Add snapshot</button>
                 <button className="qv-icon-button" disabled={!chartReady||spec!==appliedSpec||needsQuery} aria-label="Export chart as SVG" onClick={async()=>{if(view.current)download('comparison.svg',await view.current.toSVG(),'image/svg+xml')}}><ArrowDownToLine size={16}/></button>
               </div>
             </div>
@@ -706,7 +766,7 @@ export default function Analysis({ analysisFilters,outcomes,changeSection,study,
             <div className="qs-line"><strong>Query results{queryResult?' · '+queryResult.length+' rows':''}</strong>
               {!!queryResult?.length&&<div className="qs-actions">
                 {queryFields(queryResult)&&<button className="qv-text-button" onClick={()=>{useTemplate('SQL result');setEditorTab('dsl')}}>Visualize</button>}
-                <button className="qv-button" onClick={()=>addResult({title:'SQL results',note:'Read-only query',method:query,rows:queryResult})}><FilePlus2 size={14}/>Add to report</button>
+                <button className="qv-button" onClick={()=>addResult({title:'SQL results',note:'Read-only query',method:query,rows:queryResult})}><FilePlus2 size={14}/>Add snapshot</button>
                 <button className="qv-icon-button" aria-label="Export results" onClick={()=>download('query-result.csv',toCsv(queryResult),'text/csv')}><ArrowDownToLine size={15}/></button>
               </div>}
             </div>

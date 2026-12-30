@@ -1,12 +1,12 @@
 import {assignedMaterial,targetFor} from './assignment';
-import {materialKind} from './materials';
+import {selectedFileKind} from './materials';
 import {parseTimedText} from './materialContent';
 import type {Material,MaterialKind,Observation,Recording,Study} from './model';
 import {matchedTranscriptRecording,validateRecordingCues} from './recordingTranscripts';
 import {conditionAxis,canShow,fileRoles,isShared,toSlot,type Placement} from './scopes';
 
 export function outcomeFileKind(file:Pick<File,'name'|'size'>){
-  const kind=/\.(json|csv|tsv)$/i.test(file.name)?'text':materialKind(file.name);
+  const kind=selectedFileKind(file.name);
   if(kind==='video'||kind==='audio')throw Error('Add video or audio in Recordings.');
   if(kind==='file')throw Error('Choose an image, PDF, text or data file.');
   if(kind==='text'&&file.size>2*1024*1024)throw Error('Choose a text file up to 2 MB.');

@@ -1,3 +1,4 @@
+import {useSetting,RefreshAction} from './LiveReport';
 import React,{useMemo,useState} from 'react';
 import type {AddResult} from './ResultTable';
 import {rowOrigins} from './reporting';
@@ -53,8 +54,8 @@ function Scatter({x,y,points,title,measure,r,reason,highlight,hover,select,name,
 }
 
 export function LinkedAnalysis({add,study,rows,codes,by,metric,label,initial:picked,changeCodes:set,open,data}:Props){
-  const [rate,setRate]=useState(false);
-  const [joint,showJoint]=useState(false);
+  const [rate,setRate]=useSetting('linked.rate',false);
+  const [joint,showJoint]=useSetting('linked.joint',false);
   const [hovered,hover]=useState<string[]>([]);
   const [focus,pick]=useState<{selection:ChartSelection;ids:string[];scope:unknown;group?:string}>();
   const marks=useMemo(()=>entries(study),[study]);
@@ -82,7 +83,7 @@ export function LinkedAnalysis({add,study,rows,codes,by,metric,label,initial:pic
       'Frequency × outcome':coefficient(g.frequency.estimate?.r),'Transitions × outcome':coefficient(g.transition.estimate?.r),'Frequency × transitions':coefficient(g.joint.estimate?.r)})),
     origins:rowOrigins(groups.flatMap(g=>g.valid),groups.flatMap(g=>g.points.flatMap(p=>[...p.hits,...p.pairs].flat().map(m=>m.clip.id)))),
     restricted:true
-  });
+  },'relationships',{linkCodes:{code:code.id,from:from.id,to:to.id}});
   const csv=groups.flatMap(g=>g.points.map(p=>({group:g.label,participant_id:p.id,task_ids:JSON.stringify(p.tasks),tasks:p.tasks.length,
     unit,code:code.label,frequency:p.frequency,from:from.label,to:to.label,transitions:p.transition,measure:label,value:p.outcome})));
   return <>
@@ -90,7 +91,7 @@ export function LinkedAnalysis({add,study,rows,codes,by,metric,label,initial:pic
       <div className="qa-options">{['Per task','Per minute'].map((t,i)=><button key={t} aria-pressed={rate===!!i} onClick={()=>setRate(!!i)}>{t}</button>)}</div>
       <Help label="Linked measures">Each point represents one participant in a group. Counts use matching coded tasks or their total minutes. Task values are averaged per person. Blank values are excluded. Select a point to inspect clips and outcomes. Pearson r describes linear association, not causation.</Help>
       <div className="qs-actions"><button className="qv-text-button" onClick={data}>Link CSV</button>
-      <button className="qv-button" onClick={save} disabled={!csv.length}><FilePlus2 size={14}/>Add to report</button>
+      <RefreshAction figure="relationships" run={save} disabled={!csv.length}><FilePlus2 size={14}/>Add to report</RefreshAction>
       <button className="qv-icon-button" aria-label="Export linked measures" disabled={!csv.length} onClick={()=>download('linked-measures.csv',toCsv(csv),'text/csv')}><Download size={16}/></button></div>
     </div>
     {!rows.length&&<div className="qa-empty">No coded tasks in this selection. Check the codebook and coding scope.</div>}

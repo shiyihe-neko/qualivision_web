@@ -1,3 +1,4 @@
+import {useSetting,ReportRuntime} from './LiveReport';
 import Help from './Help';
 import {compactDuration} from './outcomes';
 import {taskCount} from './taskRepetitions';
@@ -12,8 +13,8 @@ import {sections} from './comparison';
 import {agreement,coderSources,pooledAgreement} from './analysisPatterns';
 
 export function ProgressGrid({study,rows,select,selected}:{study:Study;rows:Row[];select:(id:string)=>void;selected:string}){
-  const [expanded,toggle]=useState(!!selected);
-  const [includeTable,setIncludeTable]=useState(false);
+  const [expanded,toggle]=useSetting('pattern.expanded',!!selected);
+  const [includeTable,setIncludeTable]=useSetting('pattern.includeTable',false);
   const tasks=new Set<string>(),people=new Map<string,Map<string,Row[]>>();
   const statuses=['Not started','In progress','Complete','No recording'];
   const state=(r:Row)=>!r.observed_seconds?3:r.coding_reviewed?2:r.started?1:0;
@@ -36,7 +37,7 @@ export function ProgressGrid({study,rows,select,selected}:{study:Study;rows:Row[
     {expanded&&<section className="qa-progress">
     <div className="qa-line"><strong>Coding progress</strong><span>{people.size} {people.size===1?'participant':'participants'} · {taskCount(rows.length)} · {tasks.size} {tasks.size===1?'task type':'task types'} · {compactDuration(rows.reduce((n,r)=>n+Number(r.observed_seconds),0))}</span>
       <label data-html2canvas-ignore><input type="checkbox" checked={includeTable} onChange={e=>setIncludeTable(e.target.checked)}/>Include task table in report</label>
-      <AddFigure origins={()=>rowOrigins(rows)} title="Coding progress" restricted={includeTable} note={includeTable?'Status by participant and task':'Status across selected tasks'}/>
+      <AddFigure figure="progress" origins={()=>rowOrigins(rows)} title="Coding progress" restricted={includeTable} note={includeTable?'Status by participant and task':'Status across selected tasks'}/>
     </div>
     {track}
     <div className="qa-key">{[2,1,0,3].map(i=>(i!==3||!!counts[i])&&<span key={i}><i data-state={i}/>{counts[i]} {statuses[i].toLowerCase()}</span>)}</div>
@@ -54,10 +55,12 @@ export function Agreement({study,pairs,pair,setPair,sources,rows,by,dimension,op
   study:Study;pairs:StreamPair[];pair:StreamPair;setPair:(id:string)=>void;
   open:(id:string)=>void;sources:ReturnType<typeof coderSources>;rows:Row[];by:string;dimension:string;
 }){
-  const [sourceId,setSource]=useState(''),[unit,setUnit]=useState(1);
+  const [sourceId,setSource]=useSetting('pattern.sourceId',''),[unit,setUnit]=useSetting('pattern.unit',1);
   const source=sources.find(x=>x.key===sourceId);
   const grouped=by!=='overall';
-  const [disputes,filterDisputes]=useState(false);
+  const [disputes,filterDisputes]=useSetting('pattern.disputes',false);
+  const replay=React.useContext(ReportRuntime)?.replay;
+  if(replay&&!grouped&&sourceId&&!source)return null;
   const batches=grouped?sections(rows,[],by,study).map(g=>{
     const ids=new Set(g.rows.map(r=>r.observation_id));
     return {label:g.label,tracks:sources.filter(s=>ids.has(s.observationId))};
@@ -75,7 +78,7 @@ export function Agreement({study,pairs,pair,setPair,sources,rows,by,dimension,op
     {!!rows.length&&<button className="qv-button" onClick={()=>open(String((rows.find(r=>r.observed_seconds)??rows[0]).observation_id))}>Open in Workspace</button>}
   </div>;
   return <section className="qa-panel"><div className="qa-line"><strong>Coder agreement<Help label="Coder agreement">Each full interval counts a code as present if it occurs at least once. Agreement includes shared absences. Cohen’s κ adjusts for chance and is undefined at 100% expected agreement. Only reviewed tracks with marks from both coders count.</Help></strong>
-    {!!exported.length&&<AddFigure origins={()=>{
+    {!!exported.length&&<AddFigure figure="agreement" origins={()=>{
       const runs=new Set(batches.flatMap(g=>g.tracks.filter(t=>t.end-t.start+1e-9>=unit).map(t=>t.observationId)));
       return rowOrigins(rows.filter(r=>runs.has(String(r.observation_id))));
     }} title={disputes?'Inter-rater reliability · Codes with disagreements':'Inter-rater reliability'} rows={exported} note={[pair.labels.join(' / '),unit+' s intervals',!grouped&&source?.name].filter(Boolean).join(' · ')}/>}

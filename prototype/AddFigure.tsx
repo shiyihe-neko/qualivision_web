@@ -1,15 +1,23 @@
+import {ReportRuntime,useRefresh} from './LiveReport';
 import React,{createContext,useContext,useState} from 'react';
 import {FilePlus2} from 'lucide-react';
 import type {AddResult} from './ResultTable';
 import type {Row,EvidenceOrigins} from './model';
 
 export const FigureContext=createContext<AddResult|null>(null);
-type Props={origins?:()=>EvidenceOrigins;title:string;note:string;rows?:Row[];restricted?:boolean;disabled?:boolean;target?:string};
-export function AddFigure({origins,title,note,rows=[],restricted=true,disabled,target='section'}:Props){
+type Props={settings?:Record<string,unknown>;figure?:string;origins?:()=>EvidenceOrigins;title:string;note:string;rows?:Row[];restricted?:boolean;disabled?:boolean;target?:string};
+export function AddFigure({settings,figure,origins,title,note,rows=[],restricted=true,disabled,target='section'}:Props){
   const add=useContext(FigureContext);
   const [busy,setBusy]=useState(false),[error,setError]=useState(false);
+  const runtime=useContext(ReportRuntime);
+  const ref=React.useRef<HTMLButtonElement>(null);
+  useRefresh(figure??'',()=>{if(ref.current)void capture(ref.current)},!!figure&&!disabled&&!!add);
   if(!add)return null;
   async function capture(button:HTMLButtonElement){
+    if(figure&&runtime&&!runtime.replay){
+      add?.({title,note,rows:[],restricted},figure,settings);
+      return;
+    }
     const root=button.closest<HTMLElement>(target);
     if(!root||!add)return;
     setBusy(true);setError(false);
@@ -52,9 +60,9 @@ export function AddFigure({origins,title,note,rows=[],restricted=true,disabled,t
       add({origins:source,title,note,rows,restricted,image});
     }catch{
       if(rows.length)add({origins:origins?.(),title,note:note+' · The chart could not be captured. Data table shown instead.',rows,restricted});
-      else setError(true);
+      else if(runtime?.replay)runtime.finish?.();else setError(true);
     }finally{setBusy(false)}
   }
-  return <><button className="qv-button qr-add" disabled={disabled||busy} onClick={e=>void capture(e.currentTarget)}><FilePlus2 size={14}/>{busy?'Capturing…':'Add to report'}</button>
+  return <><button ref={ref} className="qv-button qr-add" disabled={disabled||busy} onClick={e=>void capture(e.currentTarget)}><FilePlus2 size={14}/>{busy?'Capturing…':'Add to report'}</button>
     {error&&<span role="alert">Could not capture this chart. Try fewer groups.</span>}</>;
 }

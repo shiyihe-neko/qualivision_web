@@ -9,7 +9,7 @@ const server=http.createServer(async(req,res)=>{
  res.setHeader('Content-Type','application/json; charset=utf-8');
  res.setHeader('Vary','Origin');
  if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
- if(req.method==='GET' && req.url==='/health'){res.end(JSON.stringify({status:'ok',mode:'mock-no-inference'}));return;}
+ if(req.method==='GET' && req.url==='/health'){res.end(JSON.stringify({status:'ok',mode:'mock-no-inference',transcriptionEstimate:{model:'mock',currency:'USD',costPerMinute:0,secondsPerMinute:[0,1],basis:'Local deterministic mock · no inference or billing'}}));return;}
  if(req.method==='POST' && req.url==='/transcribe'){
   let body='',size=0;
   for await(const chunk of req){size+=chunk.length;if(size>29*1024*1024){res.writeHead(413);res.end(JSON.stringify({error:'too_large'}));return;}body+=chunk;}

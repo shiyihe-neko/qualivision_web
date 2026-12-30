@@ -2,25 +2,23 @@ import StudioBrand from './StudioBrand';
 import {useIconHints} from './iconHints';
 import {participantTarget} from './workspaceSelection';
 import {resolveClipLink} from './evidenceLinks';
-import {upgradeCodebooks} from './codebookMigration';
-import {independentCodes} from './codeUsage';
 import {storagePrefix} from './site';
 
 import FileManager from './FileManager';
 import {taskCount} from './taskRepetitions';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, ChartNoAxesCombined, Check, CircleHelp, Database, Film, GitBranch, Plus, Settings2, X } from 'lucide-react';
-import {ProjectForm,ProjectStart,projectFromFile} from './ProjectForm';
-import { migrateSampleToEnglish } from './sampleMigration';
-import { download, isStudy, Page, participantLabel, Study } from './model';
+import {ProjectForm,ProjectStart,projectFromFile,restoreBackupFiles} from './ProjectForm';
+import {LocalBackup} from './LocalBackup';
+import { download, Page, participantLabel, Study } from './model';
 import {RecodeProvider} from './ClipRecode';
 import {WorkspaceJump} from './ClipActions';
 import Workspace,{type WorkspaceSeek} from './Workspace';
 import Codebook from './Codebook';
 import ParticipantLibrary from './ParticipantLibrary';
 import BatchImport from './BatchImport';
+import TranscriptPreparation from './RecordingPreparation';
 import ParticipantImport from './ParticipantImport';
-import { upgradeMaterials } from './materials';
 import Analysis from './Analysis';
 import AISettings from './AISettings';
 import {ResearchProvider,ResearchStatus,StageAssist} from './Research';
@@ -36,13 +34,8 @@ import {useAnalysisSelection} from './AnalysisSelection';
 
 import {Library,readLibrary,useLibrarySave,useHasDraft} from './libraryStorage';
 
-function loadLibrary(raw:string|null): Library {
-  if(!raw)return {active:'',projects:[]};
-  const saved:Library=JSON.parse(raw);
-  if(!saved.projects?.length||!saved.projects.every(isStudy)||!saved.projects.some(p=>p.id===saved.active))
-    throw Error('Invalid project library');
-  return {active:saved.active,projects:saved.projects.map(p=>independentCodes(upgradeCodebooks(upgradeMaterials(migrateSampleToEnglish(p)))))};
-}
+import {loadLibrary,type Intent} from './projectHistory';
+import {VersionHistory,Recovery} from './VersionHistory';
 const pages: { id: Page; label: string; icon: typeof Film }[] = [
   { id:'workspace', label:'Workspace', icon:Film },
   { id:'codes', label:'Codebook', icon:GitBranch },
@@ -62,7 +55,10 @@ export default function PrototypeApp() {
     return ()=>{current=false};
   },[]);
   if(!initial)return <p role="status">Opening local projects…</p>;
-  if(!initial.library.projects.length)return <ProjectStart unavailable={initial.readOnly} onCreate={p=>setInitial({...initial,library:{active:p.id,projects:[p]}})}/>;
+  if(!initial.library.projects.length){
+    const create=(p:Study,intent?:Intent)=>setInitial({...initial,library:{active:p.id,projects:[p],intent}});
+    return <ProjectStart unavailable={initial.readOnly} onCreate={create} recovery={<Recovery unavailable={initial.readOnly} create={create}/>}/>;
+  }
   return <ProjectApp initial={initial}/>;
 }
 type Initial={library:Library;token:string|null;json:string|null;readOnly:boolean};
@@ -94,12 +90,14 @@ function ProjectApp({initial}:{initial:Initial}){
     if(page!==next&&!await canLeave())return false;
     setFocusIds(ids);setPage(next);return true;
   };
-  const {error:saveError,time:savedAt}=useLibrarySave(library,initial);
+  const {error:saveError,time:savedAt,journals,retry}=useLibrarySave(library,initial);
+  const [generation,remount]=useState(0);
+  const versions=journals.find(j=>j.project===study.id)?.entries??[];
   const [newProject, setNewProject] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const notify = (message: string) => { setToast(message); clearTimeout(timer.current); timer.current = setTimeout(() => setToast(''), 4500); };
-  const setStudy: React.Dispatch<React.SetStateAction<Study>> = change => setLibrary(previous => ({ ...previous, projects: previous.projects.map(p => p.id === previous.active ? (typeof change === 'function' ? change(p) : change) : p) }));
+  const setStudy: React.Dispatch<React.SetStateAction<Study>> = change => setLibrary(previous => ({ active:previous.active, projects: previous.projects.map(p => p.id === previous.active ? (typeof change === 'function' ? change(p) : change) : p) }));
   useEffect(()=>{if(page==='compare')setComparedStudy(study.id);else document.querySelectorAll<HTMLMediaElement>('.case-media video').forEach(v=>v.pause()); window.scrollTo(0,0);},[page,study.id]);
   useEffect(() => {
     const task=lastTask(study);
@@ -126,7 +124,7 @@ function ProjectApp({initial}:{initial:Initial}){
     }
     if(hasDraft){notify('Save or cancel your draft to open the linked clip.');return}
     if(study.id!==target.project){
-      setLibrary(l=>({...l,active:target.project}));
+      setLibrary(l=>({projects:l.projects,active:target.project}));
       return;
     }
     const {clip}=target;
@@ -151,34 +149,45 @@ function ProjectApp({initial}:{initial:Initial}){
     setSeek({time:0,tick:Date.now()});setUndo(undefined);
     try{sessionStorage.removeItem(storagePrefix+'qv-current-task:'+study.id)}catch{}
   };
+  function applyVersion(value:Study,intent:Intent){
+    if(!savedAt||saveError||hasDraft)return;
+    setLibrary(l=>({active:value.id,intent,projects:l.projects.some(p=>p.id===value.id)
+      ?l.projects.map(p=>p.id===value.id?value:p):[...l.projects,value]}));
+    if(intent.kind==='checkpoint')return;
+    resetParticipant(lastTask(value)?.id??'',[]);setRemoval(undefined);setTrackedBook('');
+    analysisFilters.setClusterId('');setPage(value.participants.length?'workspace':'data');
+    setComparedStudy('');setImporting(false);remount(i=>i+1);
+  }
   const importBackup = async (file: File) => {
     try {
-      const value=await projectFromFile(file);
-      if (library.projects.some(p => p.id === value.id) && !await confirmAction("Replace the local project with the same ID?")) return;
-      setPage(value.participants.length?'workspace':'data');setFocusIds([]);setLibrary(p => ({ active: value.id, projects: [...p.projects.filter(x => x.id !== value.id), value] })); notify("Project loaded. JSON backups do not include original media files.");
-    } catch (error) { notify(error instanceof Error ? error.message : "Could not restore the backup."); }
+      const backup=await projectFromFile(file),{study:value,from}=backup;
+      if(library.projects.some(p=>p.id===value.id)&&!await confirmAction('Restore this backup as a new version? Your current project will remain in Version history.'))return;
+      await restoreBackupFiles(backup);
+      applyVersion(value,{kind:'import',from});
+    } catch (error) { notify(error instanceof Error ? error.message : 'Could not restore the backup.'); }
   };
   const create=(p:Study)=>{
     setLibrary(l=>({active:p.id,projects:[...l.projects,p]}));
     setNewProject(false);setPage('data');
   };
   const openParticipant = (id: string) => { const observation = participantTarget(study.observations,id,study.observations.find(o=>o.id===observationId)); if (observation) openEvidence(observation.id); else {setObservationId('materials:'+id);setPage('workspace');} };
-  return <ResearchProvider study={study} key={study.id}><div className="qv-app studio">
+  return <ResearchProvider study={study} key={JSON.stringify([study.id,generation])}><div className="qv-app studio">
     <header className="app-header">
       <StudioBrand/>
-      <small className="version-label">v0.7.74</small>
+      <small className="version-label">v0.7.75</small>
       <div className="study-select"><select aria-label="Current study" value={study.id} onChange={async e=>{
         const active=e.target.value;
         if(!await canLeave())return;
-        setLibrary(l=>({...l,active}));setPage(library.projects.find(p=>p.id===active)?.participants.length?'workspace':'data');
+        setLibrary(l=>({projects:l.projects,active}));setPage(library.projects.find(p=>p.id===active)?.participants.length?'workspace':'data');
       }}>{library.projects.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></div>
       {study.id.startsWith('sample-')&&<span className="sample-tag">Synthetic</span>}
       <button className="qv-icon-button" title="New project" aria-label="New project" onClick={()=>setNewProject(true)}><Plus size={17}/></button>
       <div className="spacer"/>
-      {saveError?<span role="alert" className="qv-save-error">{saveError}</span>:hasDraft?<span className="qv-draft-warning" role="status" title="Save drafts before leaving this workspace">Unsaved draft</span>:<span role="status" className="qv-save" title={savedAt?'Project saved in this browser at '+savedAt+'. Export a separate copy for recovery.':'Writing changes to this browser'}>{savedAt?<><Check size={14}/>Saved locally</>:'Saving…'}</span>}
-      <button className="qv-icon-button" title="Restore project backup" aria-label="Restore project backup" onClick={()=>importRef.current?.click()}><ArrowUpFromLine size={17}/></button>
-      <button className="qv-button export" title="Save a JSON backup including text, coding, notes and analysis views. Keep media files separately." aria-label="Export project" onClick={()=>download(study.id+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'-backup.json',JSON.stringify(study,null,2),'application/json')}><ArrowDownToLine size={15}/><span>Export JSON</span></button>
-      <input hidden ref={importRef} type="file" accept=".json" onChange={e=>{if(e.target.files?.[0])void importBackup(e.target.files[0]);e.target.value=''}}/>
+      {saveError?<span role="alert" className="qv-save-error">{saveError} <button className="qv-text-button" onClick={retry}>Retry</button></span>:hasDraft?<span className="qv-draft-warning" role="status" title="Save drafts before leaving this workspace">Unsaved draft</span>:<span role="status" className="qv-save" title={savedAt?'Project saved in this browser at '+savedAt+'. Export a separate copy for recovery.':'Writing changes to this browser'}>{savedAt?<><Check size={14}/>Saved locally</>:'Saving…'}</span>}
+      <VersionHistory study={study} entries={versions} draft={hasDraft} ready={!!savedAt&&!saveError} apply={applyVersion}/>
+      <button disabled={!!saveError||!savedAt||hasDraft} className="qv-icon-button" title="Restore project backup" aria-label="Restore project backup" onClick={()=>importRef.current?.click()}><ArrowUpFromLine size={17}/></button>
+      <LocalBackup study={study} disabled={!!saveError||!savedAt||hasDraft}/>
+      <input hidden ref={importRef} type="file" accept=".json,.zip" onChange={e=>{if(e.target.files?.[0])void importBackup(e.target.files[0]);e.target.value=''}}/>
     </header>
     <nav className="app-tabs" aria-label="Project">
       {pages.map(p=><button key={p.id} aria-current={page===p.id||(p.id==='analysis'&&page==='compare')?'page':undefined} onClick={async()=>{if(page!==p.id&&!await canLeave())return;setFocusIds([]);setPage(p.id)}}><p.icon size={16}/>{p.label}</button>)}
@@ -194,6 +203,7 @@ function ProjectApp({initial}:{initial:Initial}){
       <WorkspaceJump.Provider value={async(id,t,ids)=>{if(await canLeave())openEvidence(id,t,ids)}}>
       <RecodeProvider {...{study,page,setStudy}} open={async(...args)=>{if(await canLeave())openEvidence(...args)}}>
       <FileManager study={study} setStudy={setStudy} hasDraft={hasDraft}>
+      {(page==='workspace'||page==='data')&&<TranscriptPreparation key={'transcript-preparation-'+study.id} study={study} setStudy={setStudy} configureAI={()=>setPage('ai')}/>}
       {(page==='analysis'||page==='compare')&&<Analysis {...{study,setStudy,openEvidence,notify,filterTags,setFilterTags,analysisFilters}}
         outcomes={page==='compare'} changeSection={changeAnalysisView}/>}
       {(page==='compare'||comparedStudy===study.id)&&<div hidden={page!=='compare'}><Compare key={study.id} {...{study,setStudy,openEvidence,filterTags,setFilterTags,focusIds,analysisFilters}} clearFocus={()=>setFocusIds([])} onImport={()=>setImporting(true)}/></div>}
@@ -237,6 +247,10 @@ function ProjectApp({initial}:{initial:Initial}){
     {toast && !importing && <div className="qv-toast" role="status"><Check size={17}/>{toast}<button aria-label="Dismiss notification" onClick={() => setToast('')}><X size={15}/></button></div>}
     {newProject&&<div className="qv-modal-backdrop"><section className="qv-modal" role="dialog" aria-modal="true" aria-label="New project">
       <ProjectForm onCreate={create} onClose={()=>setNewProject(false)}/>
+      {!!savedAt&&!saveError&&!hasDraft&&<Recovery cloudOnly unavailable={false} create={async(p,intent)=>{
+        if(library.projects.some(existing=>existing.id===p.id)&&!await confirmAction('Restore as a new version of this project? The current version stays in Version history.'))return;
+        setNewProject(false);applyVersion(p,intent);
+      }}/>}
     </section></div>}
   </div></ResearchProvider>;
 }

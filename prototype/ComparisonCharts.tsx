@@ -108,7 +108,7 @@ function Frequency(p:View){
       {mixed&&<Switch values={['Combined','By type']} value={split?'By type':'Combined'} on={v=>update({splitTypes:v==='By type'})}/>}
       {!box&&<select className="qx-control" aria-label="Frequency unit" value={c.unit} onChange={e=>update({unit:e.target.value as Unit})}>{Object.entries(units).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>}
       {(grouped||d)&&<select className="qx-control" aria-label="Frequency chart" value={style} onChange={e=>update({frequency:e.target.value as Settings['frequency']})}><option>Bars</option>{grouped&&<option>Heatmap</option>}{d&&<option>Box plot</option>}</select>}
-      <div className="qx-actions">{!!codes.length&&<AddFigure origins={()=>markOrigins(p.study,rows.flatMap(r=>r.cells.flatMap(x=>x.ms.filter(m=>!d||m.clip.end!==undefined))))} title={(box?'Clip length':d?'Duration':'Frequency')+' by code · '+style} rows={csv} restricted={grouped} note={box?'Median and quartiles in seconds.':(d?'Interval seconds':split?'Direct marks by type':'Direct marks')+' · '+units[c.unit]}/>}
+      <div className="qx-actions">{!!codes.length&&<AddFigure figure="frequency" origins={()=>markOrigins(p.study,rows.flatMap(r=>r.cells.flatMap(x=>x.ms.filter(m=>!d||m.clip.end!==undefined))))} title={(box?'Clip length':d?'Duration':'Frequency')+' by code · '+style} rows={csv} restricted={grouped} note={box?'Median and quartiles in seconds.':(d?'Interval seconds':split?'Direct marks by type':'Direct marks')+' · '+units[c.unit]}/>}
       {save(p,'frequency',csv)}</div>
       </div>
     </div>
@@ -232,7 +232,7 @@ function Shares(p:View){
       <Switch values={['Count','Duration']} value={d?'Duration':'Count'} on={v=>update({duration:v==='Duration'})}/>
       <Switch values={nested?['Pie','Sunburst','Stacked']:['Pie','Stacked']} value={style} on={v=>update({share:v,branch:[]})}/>
       {stack&&<Switch values={['Total','100%']} value={c.stackTotals?'Total':'100%'} on={v=>update({stackTotals:v==='Total'})}/>}
-      <div className="qx-actions"><AddFigure origins={()=>markOrigins(study,rings.flatMap(r=>r.root?.marks??[]))} title={style+' · '+(d?'Duration':'Count')} rows={csv} disabled={!csv.length} restricted={by!=='overall'} note={context+(flat?' · Direct codes':' · Includes subcodes')+(stack?(c.stackTotals?' · Total':' · 100%'):'')}/>
+      <div className="qx-actions"><AddFigure figure="share" origins={()=>markOrigins(study,rings.flatMap(r=>r.root?.marks??[]))} title={style+' · '+(d?'Duration':'Count')} rows={csv} disabled={!csv.length} restricted={by!=='overall'} note={context+(flat?' · Direct codes':' · Includes subcodes')+(stack?(c.stackTotals?' · Total':' · 100%'):'')}/>
       {save(p,'shares',csv)}</div>
       </div>
     </div>
@@ -364,7 +364,7 @@ function TransitionView(p:View){
       </Help></strong><span><span className="qx-export">{stream} · {style} · </span>{p.by==='overall'&&sample(groups[0])+' · '}{total} {total===1?'transition':'transitions'}{p.by==='tag'?' across tag groups':''}{skip?' · '+skip+' excluded':''}</span>
       <div className="qx-tools">
       <Switch values={valid.length>=2?['Count','Probability','Flow','Difference']:['Count','Probability','Flow']} value={style} on={v=>update({transition:v})}/>
-      <div className="qx-actions"><AddFigure origins={()=>markOrigins(p.study,displayed.flatMap(({t})=>t.edges.flatMap(e=>[...e.from,...e.to].map(m=>({...m,pair:e.from[0].code.label+' → '+e.to[0].code.label})))))} title={'Transitions · '+style} restricted={p.by!=='overall'} rows={csv} disabled={!total} note={'Adjacent starts within each task and codebook. Pairs touching simultaneous starts of different codes are excluded.'}/>
+      <div className="qx-actions"><AddFigure figure="transitions" origins={()=>markOrigins(p.study,displayed.flatMap(({t})=>t.edges.flatMap(e=>[...e.from,...e.to].map(m=>({...m,pair:e.from[0].code.label+' → '+e.to[0].code.label})))))} title={'Transitions · '+style} restricted={p.by!=='overall'} rows={csv} disabled={!total} note={'Adjacent starts within each task and codebook. Pairs touching simultaneous starts of different codes are excluded.'}/>
       {save(p,'transitions',csv)}</div>
       </div>
     </div>

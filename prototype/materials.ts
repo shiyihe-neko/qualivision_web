@@ -22,8 +22,14 @@ export function materialKind(name: string): MaterialKind {
   if (['txt', 'md', 'srt', 'vtt'].includes(extension ?? '')) return 'text';
   return extension === 'pdf' ? 'pdf' : 'file';
 }
+// Only deliberate file selections include source scripts. Folder scans must not
+// silently collect unrelated code or credentials from a study directory.
+export const scriptFile=(name:string)=>/\.(py|r|js|ts|sql|sh)$/i.test(name);
+export function selectedFileKind(name:string):MaterialKind{
+  return scriptFile(name)||/\.(json|csv|tsv)$/i.test(name)?'text':materialKind(name);
+}
 export function suggestedRole(name: string, kind = materialKind(name)): MaterialRole {
-  if (kind === 'text') return 'transcript';
+  if (kind === 'text') return scriptFile(name)?'reference':'transcript';
   if (['video', 'audio'].includes(kind) && !/interview|debrief|post[-_ ]?task|follow[-_ ]?up/i.test(name)) return 'primary';
   return 'reference';
 }

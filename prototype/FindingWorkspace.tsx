@@ -45,7 +45,7 @@ function arrows(i:number,n:number,what:string,change:(step:number)=>void){
   return n>1&&<>{[-1,1].map(step=><button className="qv-icon-button" key={step} disabled={i+step<0||i+step>=n} aria-label={'Move '+what+(step<0?' up':' down')} onClick={()=>change(step)}>{step<0?<ArrowUp size={15}/>:<ArrowDown size={15}/>}</button>)}</>;
 }
 function ItemIcon({a}:{a:AnalysisResult}){
-  const Icon=a.image?ChartColumn:a.evidence?a.evidence.observationId?Film:Quote:Table2;
+  const Icon=a.image||a.recipe?ChartColumn:a.evidence?a.evidence.observationId?Film:Quote:Table2;
   return <Icon size={16}/>;
 }
 export function Reporting({options,setOptions,study,setStudy,page,go,active,select,add,analyze,open,notify}:Props){
@@ -69,7 +69,7 @@ export function Reporting({options,setOptions,study,setStudy,page,go,active,sele
         {rest.map(a=><div key={a.id}><details><summary>{a.title}</summary><small>{a.scope}</small>
           {a.image&&<img src={a.image} alt={a.title}/>}<small>{a.evidence?.quote||a.note}</small></details>
           <div className="qr-row"><button className="qv-text-button" onClick={()=>add(a)}>Add to finding</button>
-          <button className="qv-icon-button" aria-label={'Delete unassigned '+a.title} onClick={()=>{if(window.confirm('Permanently remove this unassigned snapshot from the project?'))setStudy(s=>({...s,analysisResults:s.analysisResults?.filter(x=>x.id!==a.id)}))}}><Trash2 size={14}/></button></div></div>)}
+          <button className="qv-icon-button" aria-label={'Delete unassigned '+a.title} onClick={()=>{if(window.confirm('Permanently remove this unassigned item from the project?'))setStudy(s=>({...s,analysisResults:s.analysisResults?.filter(x=>x.id!==a.id)}))}}><Trash2 size={14}/></button></div></div>)}
       </details>}
       <details className="qr-fields"><summary>Report details</summary>
         <label>Report title<input value={draft.title} onChange={e=>edit({title:e.target.value})}/></label>

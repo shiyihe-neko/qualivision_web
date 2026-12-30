@@ -119,7 +119,7 @@ export function participantMeasures(study:Study,dataset:Dataset,tags:string[]):R
 }
 
 export function externalMetrics(dataset?: Dataset): string[] {
-  return [...new Set(dataset?.rows.flatMap(r => Object.keys(r).filter(k => k !== dataset.key && typeof r[k] === 'number')) ?? [])].map(k => `external_${k}`);
+  return [...new Set(dataset?.rows.flatMap(r => Object.keys(r).filter(k => k !== dataset.key && Number.isFinite(r[k]))) ?? [])].map(k => `external_${k}`);
 }
 
 // Use exactly the same completed tasks on both sides, even when a choice

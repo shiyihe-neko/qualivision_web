@@ -1,3 +1,4 @@
+import {useSetting} from './LiveReport';
 import {CodedTimeline} from './CodedTimeline';
 import {AnalysisPicker} from './AnalysisPicker';
 import {ChartComparisonPanel} from './ChartComparisonPanel';
@@ -24,12 +25,12 @@ export function OverlapAnalysis({order,by,eligible,study,tasks,book,stream,open,
   const [comparison,compare]=useState<{study:Study;scope:string;selection:ChartSelection}>();
   const [preview,play]=useState<Study['evidence'][number]>();
   const [mode,setMode]=useView(study.id,'analysis-timeline-layout',['code','stream','type'] as const);
-  const [choice,choose]=useState(''),[task,setTask]=useState('');
-  const [focused,setFocused]=useState('');
-  const [filter,setFilter]=useState<TimeFilter>('all');
-  const [hidden,hide]=useState<string[]>([]);
-  const [layoutChoice,setDisplay]=useState<'single'|'align'|'stacked'|'phases'>();
-  const [relative,setRelative]=useState(true);
+  const [choice,choose]=useSetting('timeline.choice',''),[task,setTask]=useSetting('timeline.task','');
+  const [focused,setFocused]=useSetting('timeline.focused','');
+  const [filter,setFilter]=useSetting<TimeFilter>('timeline.filter','all');
+  const [hidden,hide]=useSetting<string[]>('timeline.hidden',[]);
+  const [layoutChoice,setDisplay]=useSetting<'single'|'align'|'stacked'|'phases'|undefined>('timeline.layoutChoice',undefined);
+  const [relative,setRelative]=useSetting('timeline.relative',true);
   const layoutOptions=layoutKeys.map(k=><button key={k} aria-pressed={mode===k}
     onClick={()=>{setMode(k);hide([]);setFocused('')}}>{timelineLayouts[k]}</button>);
   const marked=new Set(study.assignments.map(a=>a.codeId));
@@ -79,7 +80,7 @@ export function OverlapAnalysis({order,by,eligible,study,tasks,book,stream,open,
         <div className="qa-options" role="group" aria-label="Timeline layout">{layoutOptions}</div>
         <select aria-label="Align timelines by" value={relative?'relative':'seconds'} onChange={e=>setRelative(e.target.value==='relative')}><option value="relative">Task progress</option><option value="seconds">Elapsed seconds</option></select>
         <select aria-label="Time ranges" value={filter} onChange={e=>setFilter(e.target.value as TimeFilter)}><option value="all">All times</option><option value="overlap">Overlap only</option><option value="separate">Non-overlap only</option></select>
-        <AddFigure title="Aligned timelines" origins={()=>markOrigins(study,[...lanesByRun.values()].flatMap(r=>r.spans))} note={timelineLayouts[mode]+' · '+(relative?'Task progress':'Elapsed seconds')+' · '+filter+' ranges'}/>
+        <AddFigure figure="aligned" title="Aligned timelines" origins={()=>markOrigins(study,[...lanesByRun.values()].flatMap(r=>r.spans))} note={timelineLayouts[mode]+' · '+(relative?'Task progress':'Elapsed seconds')+' · '+filter+' ranges'}/>
       </div>
       {mode!=='code'&&<div className="qa-key qx-legend">{codes.map(c=><span key={c.id}><i style={{background:c.color}}/>{c.label}</span>)}</div>}
       <div className="qx-aligned">{groups.map((g,i)=><div key={i}>
@@ -131,7 +132,7 @@ export function OverlapAnalysis({order,by,eligible,study,tasks,book,stream,open,
           <button key={id} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</button>)}
       </div>
       <Help label="Code overlap">Select a mark to play its clip or open Workspace. By type separates ranges and points. Overlap shows when at least two different codes occur at the same task time across recordings. Use Clip choices to select the primary mark or an alternative. Time filters only change this chart.</Help>
-      <AddFigure origins={()=>markOrigins(study,parts)} title="Timeline" disabled={!parts.length} note={[participantLabel(study,o.participantId),conditionTask(o,study),repeatLabel(repeats,o.id),timelineLayouts[mode],filter+' ranges'].join(' · ')}/>
+      <AddFigure settings={{"timeline.task":o.id}} figure="timeline" origins={()=>markOrigins(study,parts)} title="Timeline" disabled={!parts.length} note={[participantLabel(study,o.participantId),conditionTask(o,study),repeatLabel(repeats,o.id),timelineLayouts[mode],filter+' ranges'].join(' · ')}/>
     </div></div>
     <div className="ql-meta"><strong>{new Set(visible.map(m=>m.clip.id)).size} visible {new Set(visible.map(m=>m.clip.id)).size===1?'clip':'clips'}</strong><span>Task length · {timeLabel(length)}</span>
       <button className="qv-text-button" onClick={()=>compare({study,scope,selection:{title:[participantLabel(study,o.participantId),conditionTask(o,study)].join(' · '),items:visible.map(m=>[m]),taskIds:[o.id]}})}>View outcomes &amp; clips</button></div>

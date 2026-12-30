@@ -3,7 +3,7 @@ import React,{useState} from 'react';
 import {Manager,type Action,type Request,type NameTarget} from './fileContext';
 import {ArrowRightLeft,Ellipsis,Pencil,Trash2,Upload,X,Undo2} from 'lucide-react';
 import {Study,Material,uid,clock,Observation,alias,participantLabel} from './model';
-import {materialKind,participantMaterials} from './materials';
+import {selectedFileKind,participantMaterials} from './materials';
 import {roleNames,scopeCaption,isInterview} from './scopes';
 import {repeatedTasks,repeatLabel} from './taskRepetitions';
 import {mediaDuration,storeFiles} from './fileStore';
@@ -16,7 +16,7 @@ import './fileManager.css';
 
 type Props={study:Study;setStudy:React.Dispatch<React.SetStateAction<Study>>;children:React.ReactNode;hasDraft:boolean};
 const headings={menu:'File options',move:'Move recording',rename:'Rename',remove:'Delete file',replace:'Re-upload file'};
-const accepts={video:'video/*,audio/*',audio:'audio/*,video/*',text:'.txt,.md,.srt,.vtt,.json,.csv,.tsv',image:'.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg',pdf:'.pdf',file:''};
+const accepts={video:'video/*,audio/*',audio:'audio/*,video/*',text:'.txt,.md,.srt,.vtt,.json,.csv,.tsv,.py,.r,.js,.ts,.sql,.sh',image:'.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg',pdf:'.pdf',file:''};
 function location(study:Study,m:Material){
   const session=study.sessions.find(s=>s.id===m.sessionId);
   const position=session?.recordings.findIndex(r=>r.id===(m.recordingId||m.scopeRecordingId||m.id))??-1;
@@ -67,7 +67,7 @@ function FileDialog({study,request,open,close,commit,hasDraft}:{study:Study;requ
       if(pick){
         if(revised)setPreview(undefined);
         if(!file)throw Error('Select a file.');
-        const text=materialKind(file.name)==='text'||/\.(json|csv|tsv)$/i.test(file.name);
+        const text=selectedFileKind(file.name)==='text';
         if(text&&file.size>2*1024*1024)throw Error('Choose a text file up to 2 MB.');
         const duration=m.kind==='video'||m.kind==='audio'?await mediaDuration(file):0;
         const key=uid('file');

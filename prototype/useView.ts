@@ -1,10 +1,10 @@
-import {useState} from 'react';
+import {useSetting} from './LiveReport';
 import {storagePrefix} from './site';
 import {layoutKeys} from './codeGroups';
 
 export function useView<T extends string>(id:string,section:string,choices:readonly T[]){
   const key=storagePrefix+'qv-view:'+id+':'+section;
-  const [view,setView]=useState<T>(()=>{
+  const [view,setView]=useSetting<T>(section,()=>{
     try{const saved=localStorage.getItem(key) as T;if(choices.includes(saved))return saved}catch{}
     return choices[0];
   });

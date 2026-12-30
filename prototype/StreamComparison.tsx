@@ -1,3 +1,4 @@
+import {useSetting} from './LiveReport';
 import React,{useState} from 'react';
 import {ChevronRight,ArrowDownToLine} from 'lucide-react';
 import {AddFigure} from './AddFigure';
@@ -46,10 +47,10 @@ function Differences({data,tasks,metric}:{data:PairedData;tasks:TaskPair[];metri
 }
 
 export function StreamComparison({study,data,by,order,mode,open}:Props){
-  const [sort,setSort]=useState('Time order'),[scale,setScale]=useState('Seconds');
-  const [gaps,setGaps]=useState(true),[detail,expand]=useState('');
-  const [taskMetric,setTaskMetric]=useState<PairMetric>('Count');
-  const [metric,setMetric]=useState<PairMetric>('Count'),[edge,setEdge]=useState<PairMetric>('Transitions');
+  const [sort,setSort]=useSetting('tracks.sort','Time order'),[scale,setScale]=useSetting('tracks.scale','Seconds');
+  const [gaps,setGaps]=useSetting('tracks.gaps',true),[detail,expand]=useState('');
+  const [taskMetric,setTaskMetric]=useSetting<PairMetric>('tracks.taskMetric','Count');
+  const [metric,setMetric]=useSetting<PairMetric>('tracks.metric','Count'),[edge,setEdge]=useSetting<PairMetric>('tracks.edge','Transitions');
   const timeline=mode==='Timeline',stats=mode==='Statistics',edges=mode==='Transitions';
   const measure=edges?edge:stats?'Overview':metric;
   const groups=timelineSections(data.rows,by,study,order);
@@ -83,7 +84,7 @@ export function StreamComparison({study,data,by,order,mode,open}:Props){
         {!noRanges&&<label className="qx-control"><input type="checkbox" checked={gaps} onChange={e=>setGaps(e.target.checked)}/>Include uncoded</label>}
       </>:edges?<Switch value={edge} items={['Transitions','Probability']} change={setEdge} label="Transition measure"/>:
         !stats&&<Switch value={metric} items={options} change={setMetric} label="Code measure"/>}
-      <AddFigure title={title} note={[subtitle,count,details,method].join(' · ')} origins={()=>{
+      <AddFigure figure="streams" title={title} note={[subtitle,count,details,method].join(' · ')} origins={()=>{
         const source=markOrigins(study,tasks.flatMap(t=>t.lanes.flatMap((l,i)=>l.marks.map(m=>({...m,pair:labels[i]})))));
         return {...source,...rowOrigins(data.rows,source.clips)};
       }}/>

@@ -64,7 +64,7 @@ export function CodedTimeline({participantOrder,study,rows,codes,by,controls,sho
       <label className="qx-control qc-gaps"><input type="checkbox" checked={full}
         onChange={e=>{setRange(e.target.checked?'Full task':'Coded only');dismiss()}}/>Include uncoded</label>
       <span>{taskCount(bars.size)} <Help label="Stacked timeline">Time order keeps clips in sequence. Stripes show simultaneous codes. By code adds up the time for each code, counting overlaps once per code. Include uncoded shows gaps in gray. Seconds uses one scale across all groups. Proportion makes each row total 1.</Help></span>
-      <AddFigure title={title} note={order+' · '+range+' · '+scale+(byCode?' · Overlaps counted once per code':' · Overlaps counted once')} disabled={!bars.size} origins={()=>{
+      <AddFigure figure="stacked" title={title} note={order+' · '+range+' · '+scale+(byCode?' · Overlaps counted once per code':' · Overlaps counted once')} disabled={!bars.size} origins={()=>{
         const source=markOrigins(study,included);
         return {...source,...rowOrigins(displayed,source.clips)};
       }}/>

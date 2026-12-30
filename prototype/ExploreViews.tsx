@@ -1,3 +1,4 @@
+import {useSetting} from './LiveReport';
 import React,{useState,useMemo} from 'react';
 import {Download} from 'lucide-react';
 import {type Study,type Code,type Row,download,toCsv} from './model';
@@ -26,7 +27,7 @@ export function Options<T extends string>({label,items,value,on}:{label:string;i
 }
 export function Export({study,marks,title,note,rows,source}:{source?:Row[];study:Study;marks:Entry[];title:string;note:string;rows:Row[]}){
   if(!rows.length)return null;
-  return <div className="ex-actions"><AddFigure origins={()=>{const origins=markOrigins(study,marks);return source?{...origins,...rowOrigins(source,origins.clips)}:origins}} title={title} note={note} rows={rows}/>
+  return <div className="ex-actions"><AddFigure figure="explore" origins={()=>{const origins=markOrigins(study,marks);return source?{...origins,...rowOrigins(source,origins.clips)}:origins}} title={title} note={note} rows={rows}/>
     <button className="qv-icon-button" aria-label={'Download '+title} onClick={()=>download(title+'.csv',toCsv(rows),'text/csv')}><Download size={16}/></button></div>;
 }
 export function useDrill(p:Scope,scope:string){
@@ -62,7 +63,7 @@ export function HeatTable({columns,labels,cell,caption}:{columns:string[];labels
     <tbody>{labels.map((y,i)=><tr key={i}><th scope="row">{y}</th>{columns.map((_,j)=><td key={j}>{cell(i,j)}</td>)}</tr>)}</tbody></table></div>;
 }
 export function Cooccurrence(p:Scope&{sequence:Study;preview:boolean;book:string;change:(v:string)=>void}){
-  const [mode,set]=useState<Proximity>('Same task'),[seconds,time]=useState(5),[other,choose]=useState('');
+  const [mode,set]=useSetting<Proximity>('pattern.mode','Same task'),[seconds,time]=useSetting('pattern.seconds',5),[other,choose]=useSetting('pattern.other','');
   const left=usedCodes(p.study),book=p.book||left[0]&&bookOf(left[0]);
   const books=booksOf(p.sequence.codes.filter(c=>!c.deletedAt&&!c.archived&&!c.textOnly&&!c.variantOf));
   const rightBook=books.includes(other)?other:book,cross=rightBook!==book;
@@ -111,7 +112,7 @@ export function Cooccurrence(p:Scope&{sequence:Study;preview:boolean;book:string
 }
 
 export function Temporal(p:Scope&{controls:React.ReactNode;codes:Code[]}){
-  const [bins,set]=useState(5),[metric,change]=useState('Starts');
+  const [bins,set]=useSetting('pattern.bins',5),[metric,change]=useSetting('pattern.metric','Starts');
   const coverage=metric==='Coverage',marks=entries(p.study);
   const {show,detail}=useDrill(p,metric+bins);
   const codes=p.codes.filter(c=>!coverage||c.kind!=='point');

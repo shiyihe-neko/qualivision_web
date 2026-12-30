@@ -1,7 +1,7 @@
 import React from 'react';
 import type {Row,AnalysisResult} from './model';
 
-export type AddResult=(result:Omit<AnalysisResult,'scope'|'created'|'id'>)=>void;
+export type AddResult=(result:Omit<AnalysisResult,'scope'|'created'|'id'>,figure?:string,settings?:Record<string,unknown>)=>void;
 export function ResultTable({rows}:{rows:Row[]}){
   const columns=[...new Set(rows.flatMap(Object.keys))];
   return <div className="qa-scroll qs-table"><table>

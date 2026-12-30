@@ -2,24 +2,26 @@ import Help from './Help';
 import {projectWithMeasures,readMeasures} from './projectMeasures';
 import StudioBrand from './StudioBrand';
 import {upgradeCodebooks} from './codebookMigration';
-import {independentCodes} from './codeUsage';
+import {projectBackup,type Intent} from './projectHistory';
 import {pages} from './site';
 import {createSample} from './samples';
 import React, {useState} from 'react';
 import {ArrowRight, ArrowUpFromLine, X} from 'lucide-react';
-import {isStudy, Study, newStudy, type Dataset} from './model';
+import {Study, newStudy, type Dataset} from './model';
 import {upgradeMaterials} from './materials';
-import {migrateSampleToEnglish} from './sampleMigration';
+import {readLocalArchive,type BackupFile} from './projectArchive';
+import {storeMissingFile} from './fileStore';
 
-export async function projectFromFile(file:File){
-  const parsed=JSON.parse(await file.text());
-  if(!isStudy(parsed))throw Error('Choose a QualiVision JSON backup with valid project links.');
-  const study=independentCodes(upgradeCodebooks(upgradeMaterials(migrateSampleToEnglish(parsed))));
-  if(!isStudy(study))throw Error('The backup could not be upgraded safely.');
-  return study;
+
+export async function projectFromFile(file:File):Promise<{study:Study;from?:string;files?:BackupFile[]}>{
+  if(/\.zip$/i.test(file.name))return readLocalArchive(file);
+  return projectBackup(JSON.parse(await file.text()));
+}
+export async function restoreBackupFiles(value:Awaited<ReturnType<typeof projectFromFile>>){
+  if(value.files)for(const {key,file} of value.files)await storeMissingFile(key,file);
 }
 
-type Props={onCreate:(study:Study)=>void;onClose?:()=>void};
+type Props={onCreate:(study:Study,intent?:Intent)=>void;onClose?:()=>void};
 export function ProjectForm({onCreate,onClose}:Props){
   const [name,setName]=useState('');
   const input=React.useRef<HTMLInputElement>(null);
@@ -74,12 +76,12 @@ export function ProjectForm({onCreate,onClose}:Props){
   </form>;
 }
 
-export function ProjectStart({onCreate,unavailable}:{onCreate:Props['onCreate'];unavailable:boolean}){
+export function ProjectStart({onCreate,unavailable,recovery}:{onCreate:Props['onCreate'];unavailable:boolean;recovery?:React.ReactNode}){
   const [error,setError]=useState('');
   return <div className="qv-app studio">
     <header className="app-header">
       <StudioBrand/>
-      <small className="version-label">v0.7.74</small><div className="spacer"/>
+      <small className="version-label">v0.7.75</small><div className="spacer"/>
       {!pages&&<a className="qv-text-button" href="/v0.5.1/">Open v0.5.1 ↗</a>}
     </header>
     <main className="project-start">
@@ -89,16 +91,17 @@ export function ProjectStart({onCreate,unavailable}:{onCreate:Props['onCreate'];
           <ProjectForm onCreate={onCreate}/>
           <footer>
             <label className="qv-file-link"><ArrowUpFromLine size={15}/>Restore project backup
-              <input type="file" aria-label="Restore project backup" accept=".json" hidden onChange={e=>{
+              <input type="file" aria-label="Restore project backup" accept=".json,.zip" hidden onChange={e=>{
                 const f=e.target.files?.[0];e.target.value='';
-                if(f)void projectFromFile(f).then(onCreate).catch(()=>setError('Choose a valid QualiVision JSON backup.'));
+                if(f)void projectFromFile(f).then(async value=>{await restoreBackupFiles(value);onCreate(value.study,{kind:'import',from:value.from})}).catch(e=>setError(e instanceof Error?e.message:'Choose a valid QualiVision backup.'));
               }}/>
             </label>
             <button className="qv-text-button" style={{marginTop:12}} onClick={()=>onCreate(upgradeCodebooks(upgradeMaterials({...createSample('tasks'),materials:[]})))}>Try a sample project</button>
-            <small style={{marginTop:16,color:'#506774',textAlign:'center'}}>Projects save in this browser. Export JSON for a backup and keep your recordings separately.</small>
+            <small style={{marginTop:16,color:'#506774',textAlign:'center'}}>Projects save in this browser. Use Back up to download project data, with optional originals.</small>
             {error&&<p role="alert">{error}</p>}
           </footer>
         </>}
+        {recovery}
       </section>
     </main>
   </div>

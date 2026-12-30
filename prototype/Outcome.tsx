@@ -29,10 +29,12 @@ export function SingleResult({study,value,chart=false,large=false}:{study:Study;
   const src = useFileSource(m?.fileKey,m?.src);
   const colors = value?.colors ?? [];
   const dataFile=/\.(json|csv|tsv)$/i.test(m?originalFilename(m):'');
+  const showFile=!!m&&!(chart&&colors.length);
+  const showColors=!!colors.length&&(chart||m?.kind!=='image'||!src);
   return <div className={'result'+(large?' full':'')}>
-    {m && (m.kind === 'text' ? <div className={'result-text'+(dataFile?' result-data':'')}>{m.text}</div> : !src ? <span title={m.label}>Re-upload {compactFileName(m.label)}</span> :
+    {showFile && m && (m.kind === 'text' ? <div className={'result-text'+(dataFile?' result-data':'')}>{m.text}</div> : !src ? <span title={m.label}>Re-upload {compactFileName(m.label)}</span> :
       m.kind === 'image' ? <img alt={m.label} src={src}/> : large ? <object data={src} type="application/pdf"><a href={src} download={m.label}>Open PDF</a></object> : <span title={m.label}>{compactFileName(m.label)} · PDF</span>)}
-    {!!colors.length && <div className={chart?'swatches bars':'swatches'} role="img" aria-label={colors.join(', ')}>
+    {showColors && <div className={chart?'swatches bars':'swatches'} role="img" aria-label={colors.join(', ')}>
       {colors.map((color,i)=><div key={i} style={{backgroundColor:color,height:chart?relativeLuminance(color)*100+'%':'100%'}} title={chart?color+' · Relative luminance '+relativeLuminance(color).toFixed(3):color}/>)}
     </div>}
     {large && !!colors.length && <div className="hex-list">{colors.map((c,i)=><span key={i}>{c}</span>)}</div>}
@@ -156,7 +158,7 @@ export function EditOutcome({study,o,setStudy,close,initialScope='trial'}:CasePr
     <button type="button" aria-label="Close" disabled={busy} className="qv-modal-close" onClick={close}><X size={18}/></button>
     <div className="outcome-heading"><h2>{heading}</h2><span className="outcome-context" title={o.participantId}>{shortName}</span></div>
     <fieldset disabled={busy}>
-      <input hidden ref={fileInput} type="file" aria-label="Outcome file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.bmp,.pdf,.txt,.md,.json,.csv,.tsv,.srt,.vtt"
+      <input hidden ref={fileInput} type="file" aria-label="Outcome file" accept=".png,.jpg,.jpeg,.webp,.gif,.svg,.bmp,.pdf,.txt,.md,.json,.csv,.tsv,.srt,.vtt,.py,.r,.js,.ts,.sql,.sh"
         onChange={e=>{chooseFile(e.target.files);e.target.value=''}}/>
       {supplemental&&attached&&<div className="outcome-linked-file" title={attached.label}><FileIcon size={18}/>{compactFileName(attached.label)}</div>}
       {!supplemental&&!writing&&(empty||currentName)&&<div className="outcome-drop" data-dragging={dragging} data-selected={!!currentName}

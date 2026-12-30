@@ -35,7 +35,7 @@ export default function RemoveParticipant({study,participantId,remove,blocked}:P
           {preview.next.analysisResults?.length!==study.analysisResults?.length&&
             <p>Saved results that include this participant will also be removed from reports, including shared charts.</p>}
           {!!(preview.checkResults||study.report?.findings.length)&&<p>Check written findings and results without participant IDs separately.</p>}
-          <p>Original files, browser media storage and existing backups stay unchanged. You can undo until the next project edit or reload.</p>
+          <p>Earlier versions, backups and original media may still contain this participant’s data. You can undo until the next project edit or reload.</p>
         </>}
       </div>
       <footer><button className="qv-button" autoFocus onClick={close}>Cancel</button>

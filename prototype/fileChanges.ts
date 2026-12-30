@@ -4,7 +4,7 @@ import {normalizeRelations} from './clipRelations';
 import {detachRecordingVersions} from './streamVersions';
 import {resetReviews} from './streamReviews';
 import {isStudy,Material,Observation,Outcome,Recording,Study,uid} from './model';
-import {materialKind,participantMaterials} from './materials';
+import {selectedFileKind,participantMaterials} from './materials';
 import {replaceRecording,replaceText} from './workspaceData';
 import {parsePalette} from './outcomes';
 
@@ -219,7 +219,7 @@ export function changeRecording(study:Study,id:string,destination?:string):FileC
 }
 
 export function replaceFile(study:Study,m:Material,key:string,fileName:string,duration:number,text?:string):FileChange{
-  const kind=/\.(csv|tsv|json)$/i.test(fileName)?'text':materialKind(fileName);
+  const kind=selectedFileKind(fileName);
   if(m.role==='primary'){
     if(kind!=='video'&&kind!=='audio')throw Error('Choose a recording.');
     const result=replaceRecording(study,m.id,key,fileName,duration,kind);

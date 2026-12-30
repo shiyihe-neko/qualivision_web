@@ -2,7 +2,7 @@ import {participantLabel,participantLabels,taskLabel} from './model';
 import React,{useMemo,useState} from 'react';
 import {Layers,ListChecks,Tags,Users} from 'lucide-react';
 import {conditionName} from './taskContext';
-import {runCounts} from './comparison';
+import {runCounts,selectedRuns} from './comparison';
 import {filterFeedback,type FilterAxis} from './analysisData';
 import type {Row,Study} from './model';
 import {AnalysisPicker} from './AnalysisPicker';
@@ -12,9 +12,10 @@ export function useAnalysisSelection(){
   const [clusterId,setClusterId]=useState('');
   const [participantIds,setParticipants]=useState<string[]>([]);
   const [taskNames,setTasks]=useState<string[]>([]);
+  const [requireAllTasks,setRequireAllTasks]=useState(false);
   const [conditionNames,setConditions]=useState<string[]>([]);
-  const reset=()=>{setParticipants([]);setTasks([]);setConditions([])};
-  return {clusterId,setClusterId,participantIds,setParticipants,taskNames,setTasks,conditionNames,setConditions,reset};
+  const reset=()=>{setParticipants([]);setTasks([]);setConditions([]);setRequireAllTasks(false)};
+  return {clusterId,setClusterId,participantIds,setParticipants,taskNames,setTasks,requireAllTasks,setRequireAllTasks,conditionNames,setConditions,reset};
 }
 export type AnalysisFilters=ReturnType<typeof useAnalysisSelection>;
 type Props={
@@ -39,7 +40,8 @@ export function AnalysisSelection({study,taskMatch,candidateRows,filters,filterT
       .map(o=>({participant:o.participantId,condition:o.condition,task:o.task}));
   },[candidateRows,study,filterTags,clipMatches]);
   const eligible=taskMatch?.eligibleRows??runs;
-  const match=taskNames.length>1?taskMatch:undefined;
+  const match=taskNames.length>1?(taskMatch??{requireAll:filters.requireAllTasks,change:filters.setRequireAllTasks}):undefined;
+  const noCompleteTasks=!!match?.requireAll&&!selectedRuns(runs,participantIds,taskNames,conditionNames,true).length;
   const feedback=useMemo(()=>filterFeedback(study,filters,filterTags,clipMatches),
     [study,participantIds,taskNames,conditionNames,filterTags,clipMatches]);
   const reset:Record<FilterAxis,()=>void>={
@@ -76,8 +78,9 @@ export function AnalysisSelection({study,taskMatch,candidateRows,filters,filterT
       options={tags.map(id=>({id,label:id}))} value={filterTags} change={setFilterTags}/>}
     {children}
   </div>
-  {conflict?<div className="qa-filter-feedback" role="status">
-    <span>{conflictMessage??(mismatch?'No selected participants have tasks in the selected conditions.':'No matches for these filters.')}</span>
+  {conflict||noCompleteTasks?<div className="qa-filter-feedback" role="status">
+    <span>{conflictMessage??(noCompleteTasks?'No matches for all '+taskNames.length+' tasks in the same condition.':mismatch?'No selected participants have tasks in the selected conditions.':'No matches for these filters.')}</span>
+    {noCompleteTasks&&<button className="qv-text-button" onClick={()=>match!.change(false)}>Match any task</button>}
     {feedback.recover.map(axis=><button key={axis} className="qv-text-button" onClick={reset[axis]}>
       Clear {axis==='codes'?'clip codes':axis}
     </button>)}

@@ -1,6 +1,7 @@
 import {storagePrefix} from './site';
 import {useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
-import {isStudy, Study} from './model';
+import {prepareSave,parseStored,upgradeProject,type Library,type Journal,type Revision} from './projectHistory';
+export type {Library} from './projectHistory';
 
 const drafts=new Set<symbol>();
 const subscribers=new Set<()=>void>();
@@ -20,11 +21,10 @@ export function useDraftWarning(dirty:boolean){
 export function useHasDraft(){
   return useSyncExternalStore(subscribe,()=>drafts.size>0);
 }
-export type Library = {active:string;projects:Study[]};
 export const STORAGE=storagePrefix+'qualivision_general_library_v1';
-const prefix='qv-idb:';
-const changed='Another tab changed this library. Export your edits before reloading.';
-const failure='Not saved. Export a backup before leaving.';
+const prefix='qv-idb:',recovery='qv:last-readable-library';
+export const changed='Another tab changed this library. Export your edits before reloading.';
+const failure='Not saved. Check browser storage and export JSON before leaving.';
 const unreadable='Cannot read local projects. Local saving paused.';
 
 function openSnapshots(){
@@ -35,54 +35,107 @@ function openSnapshots(){
     request.onerror=request.onblocked=()=>reject(Error(failure));
   });
 }
-async function snapshot(id:string,action:'read'|'delete'|'write',json?:string){
+async function snapshots<T>(mode:IDBTransactionMode,run:(store:IDBObjectStore)=>()=>T){
   const db=await openSnapshots();
   try{
-    return await new Promise<string|undefined>((resolve,reject)=>{
-      const tx=db.transaction('snapshots',action==='read'?'readonly':'readwrite');
-      const store=tx.objectStore('snapshots');
-      const read=action==='read'?store.get(id):undefined;
-      if(action==='write')store.put(json,id);
-      if(action==='delete')store.delete(id);
-      tx.oncomplete=()=>resolve(read?.result);
-      tx.onabort=()=>reject(Error(failure));
+    return await new Promise<T>((resolve,reject)=>{
+      const tx=db.transaction('snapshots',mode);
+      tx.onabort=()=>reject(tx.error??Error(failure));
+      try{
+        const value=run(tx.objectStore('snapshots'));
+        tx.oncomplete=()=>resolve(value());
+      }catch(e){tx.abort();reject(e)}
     });
   }finally{db.close()}
+}
+function read<T=string>(key:string){
+  return snapshots('readonly',store=>{
+    const request=store.get(key);
+    return ()=>request.result as T|undefined;
+  });
+}
+export const readRecovery=()=>read(recovery);
+// Large histories often repeat embedded charts and text. Leave the live library
+// uncompressed so the existing loader can still read its pointer.
+async function pack(json:string){
+  if(json.length<64000||typeof CompressionStream==='undefined'||typeof DecompressionStream==='undefined')return json;
+  return new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+}
+export async function readVersion(rev:Revision){
+  const body=await read<string|Blob>(rev.id);
+  const json=body instanceof Blob?await new Response(body.stream().pipeThrough(new DecompressionStream('gzip'))).text():body;
+  if(!json)throw Error('This backup is unavailable.');
+  const raw=JSON.parse(json);
+  if(raw?.id!==rev.project)throw Error(unreadable);
+  return {json,study:upgradeProject(raw)};
 }
 export async function readLibrary(){
   const token=localStorage.getItem(STORAGE);
   if(!token?.startsWith(prefix))return {token,json:token};
-  const json=await snapshot(token,'read');
+  const json=await read(token);
   if(!json)throw Error(unreadable);
   return {token,json};
 }
-
-// Keep the last readable library until the replacement transaction has committed.
-async function persist(token:string|null,json:string){
-  const check=()=>{if(localStorage.getItem(STORAGE)!==token)throw Error(changed)};
-  check();
-  if(!token?.startsWith(prefix)){
-    try{localStorage.setItem(STORAGE,json);return json}
-    catch(e){if(!(e instanceof DOMException&&e.name==='QuotaExceededError'))throw e}
+function localActor(){
+  const key=STORAGE+':actor';
+  let id=localStorage.getItem(key);
+  if(!id){
+    id=crypto.randomUUID();
+    try{localStorage.setItem(key,id)}catch{/* A full legacy library may leave no localStorage space. */}
   }
-  const id=prefix+crypto.randomUUID();
-  await snapshot(id,'write',json);
-  try{check();localStorage.setItem(STORAGE,id)}
-  catch(e){void snapshot(id,'delete').catch(()=>{});throw e}
-  if(token?.startsWith(prefix))void snapshot(token,'delete').catch(()=>{});
   return id;
+}
+type Saved={token:string|null;json:string|null;journals:Journal[]};
+export async function commitLibrary(base:Pick<Saved,'token'|'json'>,library:Library):Promise<Saved>{
+  const check=()=>{if(localStorage.getItem(STORAGE)!==base.token)throw Error(changed)};
+  async function commit(){
+    check();
+    const {json,journals,additions,remove}=prepareSave(base.json,library,localActor());
+    if(json===base.json)return {...base,journals};
+    const token=prefix+crypto.randomUUID();
+    const packed=new Map<string,string|Blob>();
+    for(const [id,data] of additions)packed.set(id,await pack(data));
+    // Stage all payloads together. Until publication, old readers still see the original library.
+    await snapshots('readwrite',store=>{
+      check();
+      if(base.json!==null)store.put(base.json,recovery);
+      else{const prev=store.getKey(recovery);prev.onsuccess=()=>{if(prev.result===undefined)store.put(json,recovery)}}
+      for(const [id,data] of packed)store.add(data,id);
+      store.add(json,token);
+      return ()=>undefined;
+    });
+    try{
+      check();
+      localStorage.setItem(STORAGE,token);
+    }catch(e){
+      await drop([token,...additions.keys()]);
+      throw e;
+    }
+    // Pruning is never on the critical path. Only delete payloads no longer referenced.
+    if(base.token?.startsWith(prefix))remove.push(base.token);
+    if(remove.length)await drop(remove);
+    return {token,json,journals};
+  }
+  return globalThis.navigator?.locks? navigator.locks.request(STORAGE,commit):commit();
+}
+async function drop(keys:string[]){
+  await snapshots('readwrite',store=>{
+    for(const key of keys)store.delete(key);
+    return ()=>undefined;
+  }).catch(()=>{});
 }
 
 export function useLibrarySave(library:Library,initial:{token:string|null;readOnly:boolean;library:Library;json:string|null}){
-  const lastJSON=useRef(initial.json);
-  const lastToken=useRef(initial.token), lastLibrary=useRef<Library>(), pending=useRef<Library>();
-  const busy=useRef(false), dirty=useRef(false);
+  const base=useRef<Saved>({json:initial.json,token:initial.token,journals:[]});
+  const lastLibrary=useRef<Library>(),queue=useRef<Library[]>([]);
+  const busy=useRef(false),dirty=useRef(false);
   const [error,setError]=useState(initial.readOnly?unreadable:'');
-  const [saved,setSaved]=useState<{library:Library;time:string}>();
+  const [saved,setSaved]=useState<{library:Library;time:string;journals:Journal[]}>();
+  const [retryCount,retry]=useState(0);
   useEffect(()=>{
     const warn=(e:BeforeUnloadEvent)=>{if(dirty.current||drafts.size){e.preventDefault();e.returnValue=true}};
     const conflict=(e:StorageEvent)=>{
-      if((e.key===null||e.key===STORAGE)&&localStorage.getItem(STORAGE)!==lastToken.current)setError(changed);
+      if((e.key===null||e.key===STORAGE)&&localStorage.getItem(STORAGE)!==base.current.token)setError(changed);
     };
     window.addEventListener('beforeunload',warn);
     window.addEventListener('storage',conflict);
@@ -92,27 +145,32 @@ export function useLibrarySave(library:Library,initial:{token:string|null;readOn
     if(initial.readOnly){dirty.current=library.projects!==initial.library.projects;return}
     if(lastLibrary.current===library)return;
     lastLibrary.current=library;
-    pending.current=library;
+    const pending=queue.current;
+    if(pending.length&&!pending.at(-1)?.intent&&!library.intent)pending.pop();
+    pending.push(library);
     dirty.current=true;
     if(busy.current)return;
     async function flush(){
       busy.current=true;
-      while(pending.current){
-        const latest=pending.current;
-        pending.current=undefined;
+      while(pending.length){
+        const latest=pending.shift()!;
         try{
-          const json=JSON.stringify(latest);
-          if(!latest.projects.every(isStudy))throw Error(failure);
-          if(json!==lastJSON.current){lastToken.current=await persist(lastToken.current,json);lastJSON.current=json}
-          else if(localStorage.getItem(STORAGE)!==lastToken.current)throw Error(changed);
-          dirty.current=!!pending.current;
-          setSaved({library:latest,time:new Date().toLocaleTimeString()});
+          const result=await commitLibrary(base.current,latest);
+          base.current=result;
+          dirty.current=!!pending.length;
+          setSaved({library:latest,time:new Date().toLocaleTimeString(),journals:result.journals});
           setError('');
-        }catch(e){setError(e instanceof Error&&e.message===changed?changed:failure)}
+        }catch(e){
+          if(!saved&&base.current.json)try{
+            setSaved({library:initial.library,time:'',journals:parseStored(base.current.json).journals??[]});
+          }catch{}
+          setError(e instanceof Error&&e.message===changed?changed:failure);
+        }
       }
       busy.current=false;
     }
     void flush();
-  },[library,initial]);
-  return {error, time:saved?.library===library?saved.time:''};
+  },[library,initial,retryCount]);
+  return {error,time:saved?.library===library?saved.time:'',journals:saved?.journals??[],
+    retry:()=>{lastLibrary.current=undefined;retry(n=>n+1)}};
 }

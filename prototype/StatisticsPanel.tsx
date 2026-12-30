@@ -1,7 +1,8 @@
+import {useSetting,RefreshAction,ReportRuntime} from './LiveReport';
 import {outsideCluster} from './clusterGroups';
 import Help from './Help';
 import {measureOrigins} from './reporting';
-import React,{useState} from 'react';
+import React,{useState,useEffect} from 'react';
 import {FilePlus2,Download} from 'lucide-react';
 import {download,toCsv,type Row,type Study} from './model';
 import {compareGroups,correlation,describeGroup,strata} from './statistics';
@@ -10,12 +11,13 @@ import {ResultTable,type AddResult} from './ResultTable';
 const fmt=(v?:number|null)=>v==null?'—':Number(v.toPrecision(5));
 const prob=(p:number)=>p<.001?'< 0.001':p.toFixed(3);
 type Props={tab:string;setTab:(t:string)=>void;children:React.ReactNode;video:Study;rows:Row[];by:string;dimension:string;metric:string;metrics:Record<string,string>;
-  add:AddResult;groups:Record<string,string>;choose:(value:string)=>void;controls:React.ReactNode};
-export function Statistics({tab,setTab,children,video,rows,by,dimension,metric,metrics,add,groups,choose,controls}:Props){
+  add:AddResult;groups:Record<string,string>;choose:(value:string)=>void;controls:React.ReactNode;start:React.ReactNode;request?:{id:number;left:string;right:string;second:string}};
+export function Statistics({tab,setTab,children,video,rows,by,dimension,metric,metrics,add,groups,choose,controls,start,request}:Props){
 
-  const [unit,setUnit]=useState('participant');
-  const [second,setSecond]=useState('duration_seconds');
-  const [left,setLeft]=useState(''),[right,setRight]=useState('');
+  const [unit,setUnit]=useSetting('stats.unit','participant');
+  const [second,setSecond]=useSetting('stats.second','duration_seconds');
+  const [left,setLeft]=useSetting('stats.left',''),[right,setRight]=useSetting('stats.right','');
+  useEffect(()=>{if(request){setLeft(request.left);setRight(request.right);if(request.second)setSecond(request.second)}},[request?.id]);
   const split=strata(rows,by),name=metrics[metric]||metric;
   const clustered=by.startsWith('cluster_');
   const levels=[...split.keys()].filter(k=>(!clustered||k!==outsideCluster)&&!['Unspecified','No group assigned',''].includes(k)&&split.get(k)!.some(r=>Number.isFinite(r[metric])));
@@ -23,9 +25,12 @@ export function Statistics({tab,setTab,children,video,rows,by,dimension,metric,m
   const y=second!==metric&&metrics[second]?second:Object.keys(metrics).find(k=>k!==metric);
   const roster=!video.observations.length;
   const participant=roster||unit==='participant';
+  const saved=React.useContext(ReportRuntime)?.replay?.settings;
   function actions(title:string,rows:Row[],note:string,sample:Row[],keys=[metric]){
+    if(saved&&(tab==='Group comparison'&&(saved['stats.left']!==a||saved['stats.right']!==b)||
+        tab==='Correlation'&&saved['stats.second']!==y))return null;
     return <div className="qs-actions">
-      <button className="qv-button" onClick={()=>add({title,rows,note,origins:measureOrigins(sample,video,keys),restricted:rows.some(r=>'Participant' in r)||!title.startsWith('Descriptive')})}><FilePlus2 size={14}/>Add to report</button>
+      <RefreshAction figure="statistics" run={()=>add({title,rows,note,origins:measureOrigins(sample,video,keys),restricted:rows.some(r=>'Participant' in r)||!title.startsWith('Descriptive')},'statistics',{'stats.left':a,'stats.right':b,'stats.second':y})}><FilePlus2 size={14}/>Add to report</RefreshAction>
       <button className="qv-icon-button" aria-label="Export statistics" onClick={()=>download('statistics.csv',toCsv(rows),'text/csv')}><Download size={15}/></button>
     </div>;
   }
@@ -103,14 +108,15 @@ export function Statistics({tab,setTab,children,video,rows,by,dimension,metric,m
       {by==='participant'?<div className="qs-hint">Correlation needs several participants in each group. <button className="qv-text-button" onClick={()=>choose('overall')}>Use Overall</button></div>:<ResultTable rows={table}/>}
     </>;
   }
-  return <section className="qs-work">
-    <div className="qs-line"><div className="qa-options">{[['Descriptive','Summary'],['Relationships','Codes vs. scores & time'],['Group comparison','Group comparison'],['Matrix','Correlation'],['Clustering','Clustering']].map(([t,label])=>
-      <button key={t} aria-pressed={tab===t||t==='Matrix'&&tab==='Correlation'} onClick={()=>setTab(t)}>{label}</button>)}</div>{controls}</div>
+  return <><div hidden={tab!=='Start'}>{start}</div>{tab!=='Start'&&<section className="qs-work">
+    <div className="st-result-title"><button className="qv-text-button" onClick={()=>setTab('Start')}>← Data &amp; comparisons</button>
+      <select aria-label="Analysis view" value={tab} onChange={e=>setTab(e.target.value)}>{[['Descriptive','Summary'],['Relationships','Codes vs. scores & time'],['Group comparison','Compare groups'],['Matrix','Correlation matrix'],['Correlation','Two measures'],['Clustering','Similar patterns']].filter(([t])=>t===tab||t!=='Relationships'&&t!=='Group comparison'&&t!=='Matrix'&&t!=='Correlation'||t==='Relationships'&&video.assignments.length>0&&Object.keys(metrics).length>0||t==='Group comparison'&&Object.keys(groups).some(k=>['condition','task','group'].includes(k)||k.startsWith('cluster_'))||['Matrix','Correlation'].includes(t)&&Object.keys(metrics).length>1).map(([t,label])=><option key={t} value={t}>{label}</option>)}</select></div>
+    <div className="qs-line">{controls}</div>
     {(tab==='Matrix'||tab==='Correlation')&&<div className="qa-options ex-correlation" role="group" aria-label="Correlation view">
       <button aria-pressed={tab==='Matrix'} onClick={()=>setTab('Matrix')}>Matrix</button>
       <button aria-pressed={tab==='Correlation'} onClick={()=>setTab('Correlation')}>Two measures</button>
     </div>}
     {['Relationships','Matrix','Clustering'].includes(tab)?children:!rows.some(r=>Number.isFinite(r[metric]))?<div className="qa-empty">No valid values. Try another measure or broaden the selection.</div>:
       tab==='Descriptive'?descriptive():tab==='Group comparison'?contrast():correlations()}
-  </section>;
+  </section>}</>;
 }

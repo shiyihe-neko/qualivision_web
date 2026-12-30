@@ -37,8 +37,8 @@ interface Props extends Omit<CaseProps,'o'> {
   onImport:()=>void;
 }
 const hints:Record<string,string> = {
-  'Min contrast':'Lowest contrast ratio against white, using sRGB relative luminance',
-  'Min RGB gap':'Smallest Euclidean distance between sRGB triples (0–255 per channel), not perceptual ΔE',
+  'Min contrast':'Calculated by QualiVision from palette colors: lowest contrast ratio against white, using sRGB relative luminance. Not an imported score.',
+  'Min RGB gap':'Calculated by QualiVision from palette colors: smallest Euclidean distance between sRGB triples (0–255 per channel), not perceptual ΔE. Not an imported score.',
 };
 const unique=(items:string[])=>[...new Set(items)];
 function TaskDuration({o}:Pick<CaseProps,'o'>) {
@@ -60,7 +60,7 @@ function Metrics({metrics,o,fields}:{metrics:TaskMetrics;o:Study['observations']
     const width=scale?Math.abs(value)/scale*100:0;
     const hint=(hints[field]??field)+(range?' · Scale '+range.min+unit+' to '+range.max+unit:'');
     return <div key={field} title={hint}>
-      <dt>{field.split(' · ').pop()}</dt><dd>{value==null?'—':value+unit}</dd>
+      <dt>{field==='Min contrast'?'Min contrast on white':field.split(' · ').pop()}</dt><dd>{value==null?'—':value+unit}</dd>
       {value!=null&&range&&<div className="om-measure" aria-hidden="true">
         <i style={{left:(value<0?baseline-width:baseline)+'%',width:width+'%'}}/>
         {range.min<0&&<b style={{left:baseline+'%'}}/>}
@@ -188,9 +188,8 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
   const changeCodes=(ids:string[])=>{setCodes(ids);if(ids.length<2)setMatchMode('any')};
   const clearCodes=()=>changeCodes([]);
   const clipMatches=useMemo(()=>matchingOutcomeClips(study,selectedCodes,matchMode),[study,selectedCodes,matchMode]);
-  const [allTasks,setAllTasks]=useState(false);
+  const {requireAllTasks:allTasks,setRequireAllTasks:setAllTasks}=analysisFilters;
   const requireAll=taskNames.length>1&&allTasks;
-  useEffect(()=>{if(taskNames.length<2)setAllTasks(false)},[taskNames.length]);
   const narrowed=!!(participantIds.length||taskNames.length||conditionNames.length||filterTags.length||clipMatches);
   const resetFilters=()=>{analysisFilters.reset();setFilterTags([]);clearCodes();setAllTasks(false)};
   const partition=study.clusterSets?.find(s=>s.id===analysisFilters.clusterId);
@@ -200,8 +199,8 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
   const [editing,setEditing]=useState(''), [chart,setChart]=useState(false);
   const measurements=useMemo(()=>new Map(observations.map(o=>[o.id,measures(study,o)])),[study,observations]);
   const allFields=useMemo(()=>unique([...measurements.values()].flatMap(v=>Object.keys(v))),[measurements]);
-  const [hidden,setHidden]=useState<string[]>(()=>allFields.filter(k=>k.includes(' · ')));
-  const fields=allFields.filter(k=>!hidden.includes(k));
+  const [chosenFields,setFields]=useState<string[]>([]);
+  const fields=allFields.filter(k=>chosenFields.includes(k));
   const byId=new Map(observations.map(o=>[o.id,o]));
   const selected=selection.filter(id=>byId.has(id));
   const cases=(focusIds.length?focusIds:detail).flatMap(id=>byId.get(id)??[]);
@@ -225,7 +224,7 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
   const previews=usePreviews(study,cases.length?cases:visible,true);
   const matrixTasks=members?[...visible].sort((a,b)=>compareClusterNames(groupOf(a),groupOf(b))):group==='order'?[...visible].sort((a,b)=>groupOf(a).localeCompare(groupOf(b),'en',{numeric:true})):visible;
   const edit=observations.find(o=>o.id===editing);
-  useEffect(()=>{setDetail([])},[participantIds,taskNames,conditionNames,filterTags,partition]);
+  useEffect(()=>{setDetail([])},[participantIds,taskNames,conditionNames,filterTags,partition,requireAll]);
   const [scroll,setScroll]=useState(0);
   function focus(ids:string[]){setScroll(window.scrollY);setDetail(ids);window.scrollTo(0,0)}
   function back(){clearFocus();setDetail([]);requestAnimationFrame(()=>window.scrollTo(0,scroll))}
@@ -297,8 +296,8 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
                 ...(observations.some(o=>o.order)?[{id:'order',label:'Execution order'}]:[])
               ]}/>
             {!!allFields.length&&<AnalysisPicker label="Task metrics" icon={SlidersHorizontal} multiple
-              note="Show in the matrix" summary="Task metrics" options={allFields.map(id=>({id,label:id,hint:hints[id]}))}
-              value={fields} change={next=>setHidden(allFields.filter(k=>!next.includes(k)))}/>}
+              note="Choose measures to show" summary="Task metrics" options={allFields.map(id=>({id,label:id==='Min contrast'?'Min contrast on white':id,hint:hints[id],section:hints[id]?'Calculated from palette':'Linked data'}))}
+              value={fields} change={setFields}/>}
             {observations.some(o=>o.outcome?.colors.length)&&<div className="switcher">{[false,true].map(b=><button key={String(b)} title={b?'Relative luminance':'Swatches'} aria-label={b?'Relative luminance':'Swatches'} aria-pressed={chart===b} onClick={()=>setChart(b)}>{b?<ChartColumn size={16}/>:<GalleryHorizontal size={16}/>}</button>)}</div>}
             <div className="qa-compare-actions">
               {!!outside&&<small>{outside} hidden selection{outside===1?'':'s'} excluded</small>}
@@ -307,10 +306,6 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
             </div>
           </div>
         </AnalysisSelection>
-        {requireAll&&!visible.length&&!!base.length&&<div className="qa-code-match" role="status">
-          No matches for all {taskNames.length} tasks in the same condition.
-          <button className="qv-text-button" onClick={()=>setAllTasks(false)}>Switch to OR</button>
-        </div>}
         {clipMatches&&<div className="qa-code-match" role="status">
           <b>{selectedLabels.join(matchMode==='any'?' or ':' and ')}</b>
           {matchMode!=='any'&&' · '+matchLabels[matchMode]} · {taskCount(visible.length)} · {matchCount} matching {matchCount===1?'clip':'clips'}

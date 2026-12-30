@@ -3,6 +3,70 @@ import assert from 'node:assert/strict';
 import {createSample} from '../prototype/samples';
 import {type Study,newStudy,isStudy,parseCsv,toCsv,validateDataset} from '../prototype/model';
 import {observationRows,participantMeasures,summarize,unionDuration} from '../prototype/analysisData';
+import {missingTranscripts,transcriptionEstimate} from '../prototype/transcriptionInventory';
+import {statisticsSources,statisticQuestion,availableStatMetrics,type StatVariable} from '../prototype/statisticsData';
+test('statistics catalogue has no manufactured sources for an empty project or untimed text-only coding',()=>{
+ const s=newStudy('Interviews');assert.deepEqual(statisticsSources(s,[],[],'Coding'),[]);
+ s.codes=[{id:'theme',label:'Local theme',definition:'',color:'#123456',kind:'interval',textOnly:true,archived:false,version:1}];
+ assert.deepEqual(statisticsSources(s,[],s.codes,'Interview themes'),[]);
+ assert.deepEqual(availableStatMetrics([{observed_seconds:null,mark_count:null}],{observed_seconds:'Time',mark_count:'Count'}),{});
+});
+test('numeric-only statistics discovers arbitrary column names, preserves zero, and does not invent tasks or times',()=>{
+ const s=newStudy('Sensors');s.participants=[{id:'sensor-A',name:'Sensor A',group:'Rack west'},{id:'sensor-B',name:'Sensor B',group:'Rack east'}];
+ s.datasets=[{id:'instrument-readings',name:'Instrument measurements',grain:'participant',key:'device_id',importedAt:'2026-12-30',rows:[{device_id:'sensor-A',temperature:0,flag:'ok'},{device_id:'sensor-B',temperature:22,flag:'review'}]}];
+ const rows=participantMeasures(s,s.datasets[0],[]),sources=statisticsSources(s,rows,[],'');
+ assert.deepEqual(sources.map(v=>v.label),['Instrument measurements']);assert.deepEqual(sources[0].variables.map(v=>v.key),['external_temperature']);assert.equal(sources[0].rows[0].external_temperature,0);assert.equal(sources[0].detail,'2 matched participants');
+});
+test('untimed tasks with numeric results offer actual imported values without coded or duration measures',()=>{
+ const s=createSample('tasks');s.evidence=[];s.assignments=[];s.codes=[];s.observations=s.observations.map(o=>({...o,start:0,end:0,reviewed:false}));
+ const rows=observationRows(s,filters,'all','performance'),sources=statisticsSources(s,rows,[],'');
+ assert.ok(sources.length);assert.ok(sources.every(source=>source.id!=='coding'));
+ assert.ok(sources.every(source=>source.variables.every(v=>v.id.startsWith('external_'))));
+});
+test('task duration without coding is labelled task measures, and unmatched tables do not fabricate values',()=>{
+ const s=createSample('tasks');s.assignments=[];s.evidence=[];s.codes=[];
+ const rows=observationRows(s,{...filters,preview:true},'all','');
+ const sources=statisticsSources(s,rows,[],'Nonexistent coding');
+ assert.equal(sources[0].label,'Task measures');assert.deepEqual(sources[0].variables.map(v=>v.id),['observed_seconds']);
+ const filtered=statisticsSources(s,[{participant:'not-in-table',observation_id:'not-in-table',observed_seconds:null}],[],'');
+ assert.ok(filtered.every(source=>source.variables.length===0));assert.ok(filtered.every(source=>source.detail==='No numeric values in this selection'));
+});
+test('catalogue joins each selected table independently and never treats uncoded tasks as zero code counts',()=>{
+ const s=createSample('tasks');s.datasets.push({id:'other',name:'Other measures',grain:'participant',key:'participant_id',rows:[{participant_id:'P01',custom_index:123}],importedAt:'2026-12-30'});
+ const rows=observationRows(s,{...filters,preview:true},'all','performance');rows[0].coding_included=false;
+ const sources=statisticsSources(s,rows,s.codes,'Main');
+ const coding=sources.find(v=>v.id==='coding')!;assert.equal(coding.rows[0]['code:explore'],null);assert.equal(coding.rows[1]['code:explore'],1);
+ const other=sources.find(v=>v.id==='other')!;assert.equal(other.rows[0].external_custom_index,123);assert.equal(other.rows[0].external_score,undefined);assert.equal(other.detail,'1 matched participant');
+});
+test('analysis questions require actual participant samples and variation rather than a selection count alone',()=>{
+ const x:StatVariable={id:'x',key:'x',kind:'measure',label:'User-defined x'},y:StatVariable={id:'y',key:'y',kind:'measure',label:'User-defined y'};
+ const rows=[{participant:'a',group:'West',x:0,y:1},{participant:'b',group:'West',x:1,y:3},{participant:'c',group:'East',x:3,y:7},{participant:'d',group:'East',x:5,y:11}];
+ assert.equal(statisticQuestion('Descriptive',[x],rows,'overall',[]).enabled,true);assert.equal(statisticQuestion('Group comparison',[x],rows,'group',['West','East']).enabled,true);
+ assert.equal(statisticQuestion('Group comparison',[x],rows.slice(0,3),'group',['West','East']).enabled,false);
+ assert.equal(statisticQuestion('Matrix',[x,y],rows,'overall',[]).enabled,true);assert.equal(statisticQuestion('Matrix',[x,y],rows.slice(0,2),'overall',[]).enabled,false);
+ assert.equal(statisticQuestion('Clustering',[x],rows,'overall',[]).enabled,true);
+ const constant=rows.map(r=>({...r,x:0}));assert.equal(statisticQuestion('Matrix',[x,y],constant,'overall',[]).enabled,false);assert.equal(statisticQuestion('Clustering',[x],constant,'overall',[]).enabled,false);
+ assert.equal(statisticQuestion('Group comparison',[x,y],rows,'group',['West','East']).enabled,false);
+});
+test('transcript preparation counts only recordings without a linked nonempty transcript',()=>{
+ const s=createSample('tasks');const before=missingTranscripts(s);assert.ok(before.length);
+ const item=before[0];s.materials=[{id:'test-linked-transcript',participantId:item.session.participantId,sessionId:item.session.id,recordingId:item.recording.id,kind:'text',role:'transcript',label:'Uploaded transcript',path:'test.srt',src:'',text:'text',transcriptOrigin:'uploaded'}];
+ assert.equal(missingTranscripts(s).length,before.length-1);
+ s.materials[0].text=' ';assert.equal(missingTranscripts(s).length,before.length);
+ s.materials[0].text='text';s.materials[0].recordingId=undefined;s.materials[0].role='reference';assert.equal(missingTranscripts(s).length,before.length);
+ assert.deepEqual(missingTranscripts(newStudy('No media')),[]);
+});
+test('transcription estimates require matching model, nonnegative rates and explicit provenance',()=>{
+ const q={model:'mock',currency:'USD',costPerMinute:0.0032,secondsPerMinute:[1,2] as [number,number],basis:'Service measurement'};
+ const estimate=transcriptionEstimate(q,'mock',5400)!;assert.ok(Math.abs(estimate.cost-0.288)<1e-12);assert.deepEqual(estimate.range,[90,180]);
+ assert.equal(transcriptionEstimate(q,'other-model',5400),undefined);assert.equal(transcriptionEstimate({...q,costPerMinute:-1},'mock',5400),undefined);assert.equal(transcriptionEstimate({...q,secondsPerMinute:[3,2]},'mock',5400),undefined);assert.equal(transcriptionEstimate({...q,basis:''},'mock',5400),undefined);assert.equal(transcriptionEstimate(q,'mock',NaN),undefined);
+});
+test('transcription lifecycle decisions round trip in project backups and Sheets without storing media or credentials',()=>{
+ const s=projectBackup(createSample('tasks')).study;s.aiReviews=(['requested','received','accepted','edited','declined','failed','canceled'] as const).map((decision,i)=>({interaction:'test-'+i,model:'mock',at:'2026-12-30T06:00:00Z',recordingId:s.sessions[0].recordings[0].id,operation:'transcribe-v1',decision,estimate:{currency:'USD',cost:0,basis:'Local mock'}} as const));
+ assert.ok(isStudy(s));assert.deepEqual(projectBackup(s).study.aiReviews,s.aiReviews);
+ const rev=prepareSave(null,{active:s.id,projects:[s]},'browser').journals[0].entries[0];
+ assert.deepEqual(tableProject(projectTables(s,rev)).study.aiReviews,s.aiReviews);
+});
 const filters={participant:'',task:'',condition:''};
 test('both samples preserve valid evidence and unequal observation counts',()=>{
  for(const template of ['tasks','sessions'] as const){const study=createSample(template);assert.ok(isStudy(study));assert.ok(isStudy(JSON.parse(JSON.stringify(study))));}
@@ -1388,6 +1452,9 @@ test('coder tracks persist independently and do not borrow results for tasks nei
   marks[1]=writeVersionMark(s,o.id,stream,[],{codeId:'reflect',start:first.start,end:first.end,recordingIds:first.recordingIds??[]});
   const task={marks,observationId:o.id,reviewed:true,fill:false,at:'2026-12-19'};
   const {study,saved}=savePair(s,stream,['Alex','Sam'],task,undefined,false,'coders');
+  const origin=prepareSave(null,{active:s.id,projects:[s]},'browser');
+  const change=prepareSave(origin.json,{active:s.id,projects:[study]},'browser');
+  assert.deepEqual(change.journals[0].entries[0].tracks,[{pair:saved.id,task:o.id,stream,labels:['Alex','Sam']}]);
   assert.ok(isStudy(JSON.parse(JSON.stringify(study))));
   assert.equal(versionOptions(study).filter(x=>x.pair.kind==='coders').length,2);
   assert.deepEqual(taskMarks(study,o.id,stream),original);
@@ -5515,6 +5582,46 @@ test('saved paired timelines keep reviewed zeros, ignore unmatched tasks and nev
 });
 
 import {cooccurrences,phases,featureTable,profiles,hierarchyTree,cutTree,groupAverages} from '../prototype/exploration';
+test('parent variables in pattern analysis agree with summary counts and union coverage including child codes',()=>{
+ const s=createSample('tasks');
+ s.assignments.push({...s.assignments[0],id:'another-child-label',codeId:'reflect'});
+ const parent=s.codes.find(c=>c.id==='strategy')!;
+ const rows=observationRows(s,{...filters,preview:true},parent.id,'performance');
+ for(const behavior of ['Count','Duration','Presence'] as const){
+  const table=featureTable(s,rows,[parent],behavior),key=table.fields[0].id;
+  for(const [i,r] of table.records.entries())assert.equal(r[key],behavior==='Count'?rows[i].mark_count:behavior==='Duration'?rows[i].duration_seconds:1);
+  assert.deepEqual(table.fields[0].codes,['strategy','explore','reflect']);
+ }
+});
+test('all-task cohorts keep the same participant-condition subset across analyses without using repeat attempts as missing tasks',()=>{
+ const rows=[
+  {participant:'a',condition:'one',task:'cvd',observation_id:'a-cvd'},
+  {participant:'a',condition:'one',task:'theme',observation_id:'a-theme'},
+  {participant:'a',condition:'one',task:'theme',observation_id:'a-theme-2'},
+  {participant:'b',condition:'one',task:'theme',observation_id:'b-theme'},
+  {participant:'b',condition:'one',task:'theme',observation_id:'b-theme-2'},
+  {participant:'b',condition:'two',task:'cvd',observation_id:'b-cvd-2'},
+ ];
+ assert.equal(selectedRuns(rows,[],['cvd','theme']).length,6);
+ assert.deepEqual(selectedRuns(rows,[],['cvd','theme'],[],true).map(r=>r.observation_id),['a-cvd','a-theme','a-theme-2']);
+ assert.deepEqual(selectedRuns(rows,['b'],['cvd','theme'],[],true),[]);
+ assert.equal(selectedRuns(rows,[],[],[],true).length,6);
+ assert.equal(selectedRuns(rows,[],['theme'],[],true).length,4);
+ assert.equal(selectedRuns(rows,[],['cvd','theme','missing'],[],true).length,0);
+});
+test('clustering is invariant to very small and very large units and rejects nonfinite or ragged profiles',()=>{
+ const data=[[1,7],[2,3],[6,9],[9,1]];
+ const tree=hierarchyTree(data)!;
+ for(const factor of [1e-200,1e-14,1e150]){
+  const scaled=hierarchyTree(data.map(row=>row.map(v=>v*factor)))!;
+  assert.ok(scaled);
+  assert.deepEqual(cutTree(scaled.root,2).map(g=>g.leaves),cutTree(tree.root,2).map(g=>g.leaves));
+  assert.ok(Math.abs(scaled.root.height-tree.root.height)<1e-10);
+ }
+ assert.equal(hierarchyTree([[1],[NaN]]),null);
+ assert.equal(hierarchyTree([[1],[2,3]]),null);
+ assert.equal(hierarchyTree([[1e-100],[1e-100]]),null);
+});
 function explorationFixture(){
  const s=createSample('tasks');
  const [a,b]=s.observations;
@@ -5659,4 +5766,562 @@ test('choosing clustering variables excludes unselected codes and treats missing
  const numeric=featureTable(study,input,[],'Transitions');
  assert.equal(numeric.fields.length,0);
  assert.deepEqual(profiles(study,numeric.records,[score],false).samples.map(s=>s.values),[[0]]);
+});
+
+import {IDBFactory} from 'fake-indexeddb';
+import {STORAGE,readLibrary,commitLibrary,readVersion,readRecovery,changed as tabChanged} from '../prototype/libraryStorage';
+import {prepareSave,loadLibrary,parseStored,projectBackup,keepRevisions,type Decision} from '../prototype/projectHistory';
+import {uploadVersion,readDriveBackup,acceptReviewedSheet,listBackups,readDriveRevision,listRevisions,DriveConflict,type DriveFile} from '../prototype/driveBackup';
+
+test('history upgrades the original library once, respects project IDs and refuses unknown versions',()=>{
+ const a=createSample('tasks'),b=newStudy('Other');
+ const original=JSON.stringify({projects:[a,b],active:a.id});
+ const first=prepareSave(original,loadLibrary(original),'browser');
+ assert.equal(first.journals.length,2);
+ for(const [i,p] of [a,b].entries()){
+   const rev=first.journals[i].entries.at(-1)!;
+   assert.equal(rev.kind,'baseline');
+   assert.deepEqual(JSON.parse(first.additions.get(rev.id)!),JSON.parse(JSON.stringify(p)));
+ }
+ const second=prepareSave(first.json,loadLibrary(first.json),'browser');
+ assert.equal(second.json,first.json);
+ assert.equal(second.additions.size,0);
+ const switched=prepareSave(second.json,{...loadLibrary(second.json),active:b.id},'browser');
+ assert.equal(switched.additions.size,0);
+ assert.throws(()=>loadLibrary(''));
+ assert.throws(()=>loadLibrary(JSON.stringify({active:a.id,projects:[a,a]})));
+ assert.throws(()=>loadLibrary(JSON.stringify({...parseStored(first.json),storageVersion:2})));
+ assert.throws(()=>loadLibrary(JSON.stringify({...parseStored(first.json),appVersion:'99.0.0'})));
+ assert.throws(()=>loadLibrary(JSON.stringify({...parseStored(first.json),journals:[]})));
+ assert.throws(()=>prepareSave(first.json,{active:a.id,projects:[a]},'browser'));
+ assert.throws(()=>loadLibrary(JSON.stringify({active:a.id,projects:[{...a,schemaVersion:99}]})));
+});
+test('local revisions track import, AI decision and restore provenance without losing future edits',()=>{
+ const p=newStudy('Review'),lib={active:p.id,projects:[p]};
+ const initial=prepareSave(null,lib,'local-1'),first=initial.journals[0].entries[0];
+ const review:Decision={at:new Date().toISOString(),operation:'transcribe-v1',recordingId:'R',interaction:'request',decision:'declined',model:'demo'};
+ const ai=prepareSave(initial.json,{...lib,projects:[{...p,aiReviews:[review]}]},'local-2');
+ const aiRev=ai.journals[0].entries[0];
+ assert.equal(aiRev.parent,first.id);
+ assert.equal(aiRev.actor.id,'local-2');
+ assert.equal(aiRev.kind,'ai-review');
+ assert.deepEqual(aiRev.decision,review);
+ const restored=prepareSave(ai.json,{...lib,intent:{kind:'restore',from:first.id}},'local-2');
+ assert.equal(restored.journals[0].entries[0].from,first.id);
+ assert.equal(restored.journals[0].entries[0].parent,aiRev.id);
+ assert.equal(restored.journals[0].entries.length,3);
+ const replaced=prepareSave(restored.json,{...lib,intent:{kind:'import',from:'elsewhere'}},'local-1');
+ assert.equal(replaced.journals[0].entries[0].kind,'import');
+ assert.equal(replaced.journals[0].entries[0].from,'elsewhere');
+ assert.equal(isStudy({...p,aiReviews:[{...review,decision:'anything'}]}),false);
+});
+test('the history window keeps recent edits, daily anchors, named saves and upgrade snapshots',()=>{
+ const p=newStudy('History');
+ const seed=prepareSave(null,{active:p.id,projects:[p]},'browser').journals[0].entries[0];
+ const list=Array.from({length:100},(_,i)=>({...seed,id:'rev_'+i,at:new Date(Date.UTC(2026,11,29-Math.floor(i/10))).toISOString(),
+   kind:i===99?'baseline' as const:i===91?'checkpoint' as const:'edit' as const}));
+ const result=keepRevisions(list);
+ assert.deepEqual(result.slice(0,30),list.slice(0,30));
+ assert.ok([30,40,50,60,91,99].every(i=>result.includes(list[i])));
+ assert.ok(!result.includes(list[89]));
+});
+test('old inline and IndexedDB libraries survive quota failure, stale writers and a broken pointer',async()=>{
+ const db=new IDBFactory(),memory=new Map<string,string>();
+ let full=false;
+ const original=Object.getOwnPropertyDescriptors(globalThis);
+ Object.defineProperty(globalThis,'indexedDB',{configurable:true,value:db});
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+   getItem:(key:string)=>memory.get(key)??null,
+   setItem:(key:string,v:string)=>{if(full)throw new DOMException('full','QuotaExceededError');memory.set(key,v)}
+ }});
+ try{
+   const a=createSample('tasks'),b=newStudy('Second project');
+   a.subtitle='A'.repeat(70000); // Exercise compression and decompression on a legacy project.
+   const raw=JSON.stringify({active:a.id,projects:[a,b]});
+   memory.set(STORAGE,raw);
+   const old=await readLibrary();
+   full=true;
+   await assert.rejects(commitLibrary(old,loadLibrary(raw)),/full/);
+   assert.equal((await readLibrary()).json,raw);
+   full=false;
+   // The last release stored a pointer to a plain JSON library in this same store.
+   await new Promise<void>((resolve,reject)=>{
+     const open=db.open('qualivision_general_snapshots',1);
+     open.onerror=()=>reject(open.error);
+     open.onsuccess=()=>{
+       const tx=open.result.transaction('snapshots','readwrite');
+       tx.objectStore('snapshots').put(raw,'qv-idb:legacy');
+       tx.oncomplete=()=>{open.result.close();resolve()};
+       tx.onabort=()=>reject(tx.error);
+     };
+   });
+   memory.set(STORAGE,'qv-idb:legacy');
+   const legacy=await readLibrary();
+   assert.equal(legacy.json,raw);
+   const migrated=await commitLibrary(legacy,loadLibrary(raw));
+   assert.ok(migrated.token?.startsWith('qv-idb:'));
+   assert.equal(await readRecovery(),raw);
+   const copy=await readVersion(migrated.journals[0].entries.at(-1)!);
+   assert.deepEqual(JSON.parse(copy.json),JSON.parse(JSON.stringify(a)));
+   await assert.rejects(commitLibrary(old,loadLibrary(raw)),new RegExp(tabChanged));
+   const base=await readLibrary(),next=loadLibrary(base.json);
+   next.projects[0].title='A change';
+   const writes=await Promise.allSettled([commitLibrary(base,next),commitLibrary(base,{...next,intent:{kind:'checkpoint',label:'Other tab'}})]);
+   assert.equal(writes.filter(w=>w.status==='fulfilled').length,1);
+   const current=await readLibrary();
+   assert.equal(loadLibrary(current.json).projects[0].title,'A change');
+   assert.equal(loadLibrary(current.json).projects[1].title,b.title);
+   full=true;
+   await assert.rejects(commitLibrary(current,{...next,intent:{kind:'restore',from:'old'}}),/full/);
+   assert.deepEqual(await readLibrary(),current);
+   memory.set(STORAGE,'qv-idb:missing');
+   await assert.rejects(readLibrary(),/Cannot read/);
+   assert.equal(loadLibrary((await readRecovery())!).projects[0].title,'A change');
+ }finally{
+   for(const k of ['indexedDB','localStorage'])if(original[k])Object.defineProperty(globalThis,k,original[k]);else Reflect.deleteProperty(globalThis,k);
+ }
+});
+test('Drive revision browsing is read-only, paginated, newest first, and only pins by explicit request',async()=>{
+ const p=newStudy('Previous copy');
+ const revision=prepareSave(null,{active:p.id,projects:[p]},'browser').journals[0].entries[0];
+ const session={token:'test',account:'test',expires:Date.now()+100000};
+ const file={id:'qv',name:'File',modifiedTime:'2026-12-29',headRevisionId:'head',appProperties:{qvVersion:'1'}};
+ const saved=globalThis.fetch,requests:string[]=[];
+ let pinAllowed=true;
+ globalThis.fetch=async(input,init)=>{
+   const url=new URL(String(input));
+   requests.push((init?.method??'GET')+' '+url.pathname);
+   if(url.pathname.endsWith('/revisions'))return Response.json(url.searchParams.get('pageToken')==='more'
+     ?{revisions:[{id:'b',modifiedTime:'2026-12-26',keepForever:true},{id:'head',modifiedTime:file.modifiedTime}]}
+     :{nextPageToken:'more',revisions:[{id:'a',modifiedTime:'2026-12-25',keepForever:false}]});
+   if(init?.method==='PATCH'){
+     assert.deepEqual(JSON.parse(String(init.body)),{keepForever:true});
+     return Response.json({id:'a',keepForever:pinAllowed});
+   }
+   assert.equal(url.searchParams.get('alt'),'media');
+   return Response.json({format:'qualivision-backup-v1',revision,project:p});
+ };
+ try{
+   const rows=await listRevisions(session,file);
+   assert.deepEqual(rows.map(row=>row.id),['b','a']);
+   await assert.rejects(readDriveRevision(session,file,rows[1]),/Confirm/);
+   assert.equal(requests.length,2);
+   assert.equal((await readDriveRevision(session,file,rows[0])).study.title,p.title);
+   assert.ok(requests.every(r=>r.startsWith('GET')));
+   pinAllowed=false;await assert.rejects(readDriveRevision(session,file,rows[1],true),/could not keep/);
+   assert.equal(requests.length,4);
+   pinAllowed=true;
+   assert.equal((await readDriveRevision(session,file,rows[1],true)).from,revision.id);
+   assert.deepEqual(requests.slice(-2),['PATCH /drive/v3/files/qv/revisions/a','GET /drive/v3/files/qv/revisions/a']);
+   await assert.rejects(readDriveRevision(session,{...file,appProperties:{qvVersion:'1',qvProject:'another'}},rows[0]),/another project/);
+   await assert.rejects(readDriveRevision(session,file,{...rows[1],id:'../bad'},true),/Invalid Drive ID/);
+ }finally{globalThis.fetch=saved}
+});
+
+import {readTables,writeTables,tableProject,projectTables,type Workbook} from '../prototype/projectSheets';
+import JSZip from 'jszip';
+import {backupInventory,localArchive,readLocalArchive} from '../prototype/projectArchive';
+test('portable local backup restores project and all original bytes without Google or image outcomes',async()=>{
+ const study=createSample('tasks');study.id='archive-test';
+ study.sessions[0].recordings[0].fileKey='video-key';
+ study.materials=[{id:'script',participantId:'P01',kind:'text',role:'reference',label:'answer.txt',path:'notes/answer.txt',src:'',fileKey:'text-key',text:'A text outcome, with no image.'}];
+ study.observations[0].outcome={colors:[],note:'No image required',materialId:'script',evidenceIds:[]};
+ const data=new Map([['video-key',new Blob(['test original video bytes'],{type:'video/mp4'})],['text-key',new Blob(['original script'],{type:'text/plain'})]]);
+ const unchanged=JSON.stringify(study);
+ const archive=await localArchive(study,async key=>data.get(key));
+ const restored=await readLocalArchive(archive);
+ assert.deepEqual(restored.study,projectBackup(study).study);
+ assert.equal(restored.files.length,2);
+ for(const file of restored.files){assert.equal(await file.file.text(),await data.get(file.key)!.text());assert.equal(file.file.type,data.get(file.key)!.type)}
+ assert.equal(JSON.stringify(study),unchanged);
+ assert.equal(backupInventory(study).length,2);
+});
+test('local backups refuse unavailable originals, corrupt manifests and incomplete archives before restoring files',async()=>{
+ const study=createSample('tasks');study.sessions[0].recordings[0].fileKey='key';
+ await assert.rejects(()=>localArchive(study,async()=>undefined),/Original unavailable/);
+ const archive=await localArchive(study,async()=>new Blob(['bytes']));
+ const zip=await JSZip.loadAsync(await archive.arrayBuffer());
+ zip.remove('originals/00001.bin');
+ const incomplete=await zip.generateAsync({type:'uint8array'});
+ await assert.rejects(()=>readLocalArchive(new Blob([incomplete as BlobPart])),/missing/);
+ const tampered=await JSZip.loadAsync(await archive.arrayBuffer());
+ const manifest=JSON.parse(await tampered.file('manifest.json')!.async('string'));
+ manifest.files[0].entry='../outside';tampered.file('manifest.json',JSON.stringify(manifest));
+ const invalid=await tampered.generateAsync({type:'uint8array'});
+ await assert.rejects(()=>readLocalArchive(new Blob([invalid as BlobPart])),/Invalid original/);
+});
+function applySheetBatch(book:Workbook,batch:{requests:unknown[]}){
+  for(const req of batch.requests as any[]){
+    if(req.addSheet)book.sheets.push({properties:req.addSheet.properties});
+    if(req.updateSheetProperties){
+      const props=req.updateSheetProperties.properties;
+      book.sheets.find(s=>s.properties.sheetId===props.sheetId)!.properties=props;
+    }
+    if(req.updateCells){
+      const grid=req.updateCells;
+      const sheet=book.sheets.find(s=>s.properties.sheetId===grid.range.sheetId)!;
+      sheet.data=[{rowData:grid.rows}];
+    }
+  }
+}
+const emptyBook=():Workbook=>({sheets:[{properties:{sheetId:0,title:'Sheet1',gridProperties:{rowCount:1000,columnCount:26}}}]});
+test('native Sheets stores editable typed rows, linked task data and large text without formulas',()=>{
+ const p=createSample('tasks');
+ p.title='=Untrusted()';
+ p.subtitle='🦊测'.repeat(36000);
+ p.datasets=[{name:'Scores',grain:'participant',key:'participant_id',id:'d',importedAt:'2026-12-30',
+   rows:[{participant_id:p.participants[0].id,score:0,code:'001',checked:false,missing:null,value:'@qv:abc'}]}];
+ const rev=prepareSave(null,{active:p.id,projects:[p]},'browser').journals[0].entries[0];
+ const tables=projectTables(p,rev);
+ const book=emptyBook();
+ const batch=writeTables(book,new Map(),tables,p.title);
+ assert.ok(!JSON.stringify(batch).includes('formulaValue'));
+ assert.ok(JSON.stringify(batch).includes('"stringValue":"=Untrusted()"'));
+ applySheetBatch(book,batch);
+ const decoded=readTables(book);
+ assert.deepEqual(tableProject(decoded).study,projectBackup(JSON.parse(JSON.stringify(p))).study);
+ assert.equal(decoded.get('Participants')!.length,p.participants.length+1);
+ assert.equal(decoded.get('Coding')!.length,p.assignments.length+1);
+ const measures=decoded.get('Measures')!;
+ measures[1][measures[0].indexOf('score')]=95;
+ assert.equal(tableProject(decoded).study.datasets[0].rows[0].score,95);
+ const people=decoded.get('Participants')!;
+ people[1][people[0].indexOf('name')]='Edited in Sheets';
+ assert.equal(tableProject(decoded).study.participants[0].name,'Edited in Sheets');
+ decoded.delete('Tasks');
+ assert.throws(()=>tableProject(decoded));
+ const first=book.sheets[0].data![0].rowData![1].values![0];
+ first.userEnteredValue={formulaValue:'=1+2'};
+ assert.throws(()=>readTables(book),/formulas/);
+});
+test('Sheets updates one native workbook, catches external changes and preserves offline data',async()=>{
+ const project=newStudy('Sheet example');
+ const revision=prepareSave(null,{active:project.id,projects:[project]},'browser').journals[0].entries[0];
+ const session={token:'fake-token',account:'test',expires:Date.now()+100000};
+ const saved=globalThis.fetch,original=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ const memory=new Map<string,string>();
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+   getItem:(key:string)=>memory.get(key)??null,setItem:(key:string,value:string)=>memory.set(key,value)
+ }});
+ let calls=0,creates=0,writes=0,missing=false,quota=false;
+ let file:DriveFile|undefined;
+ const book=emptyBook();
+ globalThis.fetch=async(input,init)=>{
+   calls++;
+   const url=new URL(String(input)),q=url.searchParams.get('q');
+   assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer fake-token');
+   if(url.origin==='https://sheets.googleapis.com'){
+     if(url.pathname==='/v4/spreadsheets/file')return Response.json(book);
+     assert.equal(url.pathname,'/v4/spreadsheets/file:batchUpdate');
+     if(quota)return new Response(null,{status:429});
+     writes++;
+     assert.equal(init?.method,'POST');
+     assert.ok(!String(init.body).includes('fake-token'));
+     applySheetBatch(book,JSON.parse(String(init.body)));
+     return Response.json({spreadsheetId:'file'});
+   }
+   assert.equal(url.origin,'https://www.googleapis.com');
+   if(q)return Response.json({files:file?[file]:[]});
+   if(url.pathname==='/drive/v3/files/file')return missing?new Response(null,{status:404}):Response.json(file);
+   assert.equal(init?.method,'POST');
+   const data=JSON.parse(String(init.body));
+   assert.equal(data.mimeType,'application/vnd.google-apps.spreadsheet');
+   creates++;
+   file={...data,id:'file',modifiedTime:'2026-12-30'};
+   return Response.json(file);
+ };
+ try{
+   const upload=(p=project,confirm?:DriveFile)=>uploadVersion(session,p,revision,new AbortController().signal,confirm);
+   assert.equal(await upload(),'file');
+   const renamed={...project,title:'Renamed'};
+   await upload(renamed);
+   assert.equal((await readDriveBackup(session,file!)).study.title,'Renamed');
+   memory.clear();
+   await upload(renamed);
+   assert.equal(writes,2);
+   const title=book.sheets[0].data![0].rowData![1].values![readTables(book).get('Project')![0].indexOf('title')];
+   title.userEnteredValue={stringValue:'Sheet edit'};
+   let conflict:DriveFile|undefined;
+   await assert.rejects(upload(),e=>{if(!(e instanceof DriveConflict))return false;conflict=e.file;return true});
+   assert.equal((await readDriveBackup(session,file!)).study.title,'Sheet edit');
+   title.userEnteredValue={stringValue:'Another edit'};
+   await assert.rejects(upload(project,conflict),DriveConflict);
+   assert.equal(writes,2);
+   await assert.rejects(upload(),e=>{if(!(e instanceof DriveConflict))return false;conflict=e.file;return true});
+   await upload(project,conflict);
+   assert.equal(writes,3);
+   const attached={...project,participants:[{id:'p',name:'Person',group:'Group',tags:[]}],
+     materials:[{id:'doc',participantId:'p',kind:'pdf' as const,role:'reference' as const,fileKey:'key',path:'P1/doc.pdf',label:'doc.pdf',src:''}]};
+   const media={...originals(attached)[0],driveId:'pdf',link:driveLink('pdf'),bytes:100,revision:'r1'};
+   await upload(attached);
+   assert.deepEqual(tableProject(readTables(book)).originals,[]);
+   await uploadVersion(session,attached,revision,new AbortController().signal,undefined,async prior=>{
+     assert.deepEqual(prior,[]);return [media];
+   });
+   await upload({...attached,title:'Renamed'});
+   assert.deepEqual(tableProject(readTables(book)).originals,[media]);
+   const beforeMediaConflict=writes;
+   await assert.rejects(uploadVersion(session,attached,revision,new AbortController().signal,undefined,async prior=>{
+     const currentTitle=book.sheets[0].data![0].rowData![1].values![readTables(book).get('Project')![0].indexOf('title')];
+     currentTitle.userEnteredValue={stringValue:'Concurrent edit'};
+     return prior;
+   }),DriveConflict);
+   assert.equal(writes,beforeMediaConflict);
+   await assert.rejects(upload(project),e=>{if(!(e instanceof DriveConflict))return false;conflict=e.file;return true});
+   await upload(project,conflict);
+   assert.deepEqual(tableProject(readTables(book)).originals,[]);
+   quota=true;await assert.rejects(upload(renamed),/quota/);
+   assert.equal(renamed.title,'Renamed');
+   missing=true;await assert.rejects(upload(renamed),/unavailable/);
+   assert.equal(creates,1);
+   const before=calls;
+   await assert.rejects(listBackups({...session,expires:1}),/Reconnect/);
+   assert.equal(calls,before);
+ }finally{
+   globalThis.fetch=saved;
+   if(original)Object.defineProperty(globalThis,'localStorage',original);else Reflect.deleteProperty(globalThis,'localStorage');
+ }
+});
+test('restoring a reviewed live sheet advances the baseline without permitting later external edits to be overwritten',async()=>{
+ const project=newStudy('Restore and continue');
+ const revision=prepareSave(null,{active:project.id,projects:[project]},'browser').journals[0].entries[0];
+ const session={token:'fake-token',account:'test',expires:Date.now()+100000};
+ const savedFetch=globalThis.fetch,savedStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),memory=new Map<string,string>();
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>memory.get(k)??null,setItem:(k:string,v:string)=>memory.set(k,v)}});
+ const book=emptyBook();let file:DriveFile|undefined,writes=0;
+ globalThis.fetch=async(input,init)=>{
+  const url=new URL(String(input));
+  if(url.origin==='https://sheets.googleapis.com'){
+   if(url.pathname.endsWith(':batchUpdate')){writes++;applySheetBatch(book,JSON.parse(String(init?.body)));return Response.json({spreadsheetId:'file'})}
+   return Response.json(book);
+  }
+  if(url.searchParams.has('q'))return Response.json({files:file?[file]:[]});
+  if(init?.method==='POST')file={...JSON.parse(String(init.body)),id:'file',modifiedTime:'2026-12-29'};
+  return Response.json(file);
+ };
+ const write=(p:Study)=>uploadVersion(session,p,revision,new AbortController().signal);
+ const editTitle=(text:string)=>{const col=readTables(book).get('Project')![0].indexOf('title');book.sheets[0].data![0].rowData![1].values![col].userEnteredValue={stringValue:text}};
+ try{
+  await write(project);editTitle('Changed in Sheets');
+  const before=[...memory];const reviewed=await readDriveBackup(session,file!);
+  assert.deepEqual([...memory],before,'preview must not acknowledge or write the project');
+  const next={...reviewed.study,subtitle:'Local change after restoring'};
+  await assert.rejects(write(next),DriveConflict);
+  await assert.rejects(()=>acceptReviewedSheet(session,reviewed.baseline!,'wrong-project'),/matching/);
+  await acceptReviewedSheet(session,reviewed.baseline!,next.id);
+  await write(next);assert.equal(writes,2);
+  assert.equal(tableProject(readTables(book)).study.subtitle,next.subtitle);
+  editTitle('A later external edit');await assert.rejects(write({...next,subtitle:'Another local edit'}),DriveConflict);
+  assert.equal(writes,2);
+ }finally{
+  globalThis.fetch=savedFetch;
+  if(savedStorage)Object.defineProperty(globalThis,'localStorage',savedStorage);else Reflect.deleteProperty(globalThis,'localStorage');
+ }
+});
+test('native Google Sheets history exports a selected revision, without pinning or sending credentials to the export host',async()=>{
+ const p=newStudy('Earlier sheet');
+ const revision=prepareSave(null,{active:p.id,projects:[p]},'browser').journals[0].entries[0];
+ const zip=new JSZip(),names:string[]=[],rels:string[]=[];
+ for(const [name,rows] of projectTables(p,revision)){
+   const i=names.length+1;
+   names.push('<sheet name="'+name+'" r:id="r'+i+'"/>');
+   rels.push('<Relationship Id="r'+i+'" Target="worksheets/sheet'+i+'.xml"/>');
+   const body=rows.map((row,r)=>'<row>'+row.map((v,c)=>{
+     if(v===null)return '';
+     const ref=String.fromCharCode(c+65)+(r+1);
+     return typeof v==='number'?'<c r="'+ref+'"><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t>'+v+'</t></is></c>';
+   }).join('')+'</row>').join('');
+   zip.file('xl/worksheets/sheet'+i+'.xml','<worksheet><sheetData>'+body+'</sheetData></worksheet>');
+ }
+ zip.file('xl/workbook.xml','<workbook><sheets>'+names.join('')+'</sheets></workbook>');
+ zip.file('xl/_rels/workbook.xml.rels','<Relationships>'+rels.join('')+'</Relationships>');
+ const saved=globalThis.fetch;
+ let unsafe=false;
+ globalThis.fetch=async(url,init)=>{
+   if(String(url).includes('/files/file/download?')){
+     assert.equal(new URL(String(url)).searchParams.get('revisionId'),'20');
+     return Response.json({done:true,response:{downloadUri:unsafe?'https://invalid.example/':'https://test.googleusercontent.com/file'}});
+   }
+   assert.equal(String(url),'https://test.googleusercontent.com/file');
+   assert.equal(new Headers(init?.headers).get('Authorization'),null);
+   return new Response(await zip.generateAsync({type:'arraybuffer'}));
+ };
+ try{
+   const key=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.id))).toString('hex');
+   const read=()=>readDriveRevision({account:'test',expires:Date.now()+60000,token:'dummy'},
+     {id:'file',name:'test',mimeType:'application/vnd.google-apps.spreadsheet',modifiedTime:'now',appProperties:{qvVersion:'1',qvProject:key}},
+     {id:'20',modifiedTime:'earlier'});
+   assert.equal((await read()).study.title,p.title);
+   unsafe=true;await assert.rejects(read(),/address/);
+ }finally{globalThis.fetch=saved}
+});
+
+test('Sheets round trip keeps both readings, coder tracks, full scripts and participant scores independent of analysis selection',()=>{
+  const sample=projectBackup(createSample('tasks')).study,o=sample.observations[0];
+  const original=taskMarks(sample,o.id,'Main');
+  const alt=expandLegacy(chooseForClip(sample,original[0].tag.id,'reflect'));
+  const marks=startVersions(original,false);
+  marks[1]=writeVersionMark(alt,o.id,'Main',[],{codeId:'reflect',start:4,end:9,recordingIds:original[0].clip.recordingIds??[]});
+  const {study}=savePair(alt,'Main',['Alex','Sam'],{marks,observationId:o.id,reviewed:true,fill:false,at:'2026-12-19'},undefined,false,'coders');
+  const script='开场\r\n'+('🦊请说出你的想法。\n'.repeat(11000));
+  study.materials=[...(study.materials??[]),{id:'script',participantId:o.participantId,sessionId:o.sessionId,label:'Script',path:'script.md',kind:'text',role:'reference',src:'',text:script}];
+  study.datasets=[{name:'Scores',grain:'participant',key:'participant_id',id:'d',importedAt:'2026-12-30',
+    rows:[{participant_id:o.participantId,score:0,seconds:123.456},{participant_id:study.participants[1].id,score:null,seconds:9}]}];
+  const rev=prepareSave(null,{active:study.id,projects:[study]},'browser').journals[0].entries[0];
+  const book=emptyBook();
+  applySheetBatch(book,writeTables(book,new Map(),projectTables(study,rev),study.title));
+  const restored=tableProject(readTables(book)).study;
+  assert.deepEqual(restored.streamPairs,JSON.parse(JSON.stringify(study.streamPairs)));
+  assert.deepEqual(restored.assignments,JSON.parse(JSON.stringify(study.assignments)));
+  const [group,entries]=[...relations(restored)][0];
+  assert.deepEqual(entries.map(e=>e.code.id),[original[0].tag.codeId,'reflect']);
+  const chosen=resolveReadings(restored,[[group,entries[1].tag.id]]);
+  assert.ok(chosen.assignments.some(a=>a.id===entries[1].tag.id));
+  assert.ok(!chosen.assignments.some(a=>a.id===entries[0].tag.id));
+  assert.equal(restored.materials?.find(m=>m.id==='script')?.text,script);
+  assert.deepEqual(restored.datasets,study.datasets);
+});
+
+import {liveReference,sourcesAvailable,validRecipe,type ReportRecipe} from '../prototype/reportRecipe';
+test('live report items keep the analysis settings across Sheets and JSON, without generated results',()=>{
+  const study=projectBackup(createSample('tasks')).study;
+  const recipe:ReportRecipe={version:1,figure:'frequency',taskNames:[],conditionNames:[],tags:[],clusterId:'',
+    participantIds:[study.participants[0].id],settings:{mode:'Frequency',selectedCodeId:'explore',requestedBook:'Main',config:{duration:true}}};
+  const snapshot={id:'a',created:'2026-12-29',title:'Duration',scope:'old coverage',note:'old results',image:'data:image/png;base64,AAAA',rows:[{n:123}],
+    origins:{participants:['P01'],tasks:[],clips:['old-clip']},definition:'old definition'};
+  const item=liveReference(snapshot,recipe);
+  assert.deepEqual(item.rows,[]);
+  for(const value of ['old coverage','old results','old-clip','old definition','base64'])assert.ok(!JSON.stringify(item).includes(value));
+  assert.equal(study.analysisResults?.length??0,0);
+  const draft=attachFinding(study,'','Duration comparison',item);
+  const rev=prepareSave(null,{active:draft.id,projects:[draft]},'browser').journals[0].entries[0];
+  const copy=tableProject(projectTables(draft,rev)).study;
+  assert.deepEqual(copy.analysisResults?.[0].recipe,recipe);
+  const allTasksRecipe={...recipe,requireAllTasks:true};
+  const withAllTasks=attachFinding(study,'','All-task cohort',liveReference(snapshot,allTasksRecipe));
+  const savedAllTasks=projectBackup(withAllTasks).study.analysisResults?.[0].recipe;
+  assert.equal(savedAllTasks?.requireAllTasks,true);
+  assert.equal(validRecipe({...recipe,requireAllTasks:'AND'} as unknown as ReportRecipe),false);
+  assert.deepEqual(copy.report,draft.report);
+  assert.ok(sourcesAvailable(copy,recipe));
+  assert.ok(!sourcesAvailable(copy,{...recipe,settings:{datasetId:'removed'}}));
+  assert.ok(!sourcesAvailable(copy,{...recipe,settings:{readings:[['missing','alternative']]}}));
+  assert.equal(participantRemoval(copy,recipe.participantIds[0]).next.report?.findings[0].items.length,0);
+  assert.equal(validRecipe({...recipe,settings:{'pattern.unit':0}}),false);
+  assert.equal(validRecipe({...recipe,settings:{'pattern.bins':1e9}}),false);
+  assert.equal(projectBackup(attachFinding(study,'','Legacy',snapshot)).study.analysisResults?.[0].image,snapshot.image);
+});
+test('individual source scripts are stored as plain text, never auto-collected as text in folder scans',()=>{
+  for(const name of ['script.R','demo.py','task.js','analysis.sql','task.ts','run.sh']){
+    assert.equal(materialKind(name),'file');
+    const kind=outcomeFileKind({name,size:128});
+    assert.equal(kind,'text');
+    assert.equal(suggestedRole(name,kind),'reference');
+  }
+  assert.throws(()=>outcomeFileKind({name:'script.py',size:3*1024*1024}),/2 MB/);
+});
+
+import {originals,driveLink,matchFolder} from '../prototype/originals';
+import {uploadOriginals,downloadOriginals,uploadBlob} from '../prototype/driveOriginals';
+import {readFile,storeMissingFile} from '../prototype/fileStore';
+
+test('Originals uses paths by default, deduplicates reused recordings and validates optional Drive references',()=>{
+  const s=projectBackup(createSample('tasks')).study;
+  const rec=s.sessions[0].recordings[0];
+  Object.assign(rec,{fileKey:'recording',path:'P1/movie.mp4',src:''});
+  const common={participantId:s.participants[0].id,role:'reference' as const,src:''};
+  s.materials=[
+    {...common,id:'copy',kind:'video',fileKey:'recording',path:'P1/movie.mp4',label:'movie.mp4'},
+    {...common,id:'pic',kind:'image',fileKey:'image',path:'P1/photo.png',label:'photo.png'},
+    {...common,id:'doc',kind:'pdf',fileKey:'pdf',path:'P1/doc.pdf',label:'doc.pdf'},
+    {...common,id:'text',kind:'text',fileKey:'script',path:'P1/notes.txt',label:'notes.txt',text:'interview'}
+  ];
+  const rev=prepareSave(null,{active:s.id,projects:[s]},'browser').journals[0].entries[0];
+  const files=originals(s);
+  assert.deepEqual(files.map(f=>f.fileKey),['recording','image','pdf']);
+  const local=projectTables(s,rev);
+  assert.equal(local.get('Originals')!.length,4);
+  assert.deepEqual(tableProject(local).originals,[]);
+  assert.ok(!JSON.stringify([...local]).includes('drive.google.com'));
+  const ref={...files[0],driveId:'movie1',link:driveLink('movie1'),revision:'rev1',bytes:12345};
+  const cloud=projectTables(s,rev,[ref]);
+  assert.deepEqual(tableProject(cloud).originals,[ref]);
+  const grid=cloud.get('Originals')!;
+  grid[1][grid[0].indexOf('link')]='https://example.com/file';
+  assert.throws(()=>tableProject(cloud),/Invalid original/);
+  local.get('Originals')!.pop();
+  assert.throws(()=>tableProject(local),/Missing entries/);
+});
+test('Local folder recovery respects relative paths, skips ambiguous matches and never reuses a single file',()=>{
+  const f=(p:string)=>Object.assign(new File(['content'],p.split('/').at(-1)!),{webkitRelativePath:p});
+  const original={fileKey:'a',path:'Study/P1/task.mp4',kind:'video'};
+  const first=f('Renamed/P1/task.mp4'),second=f('Renamed/P2/task.mp4');
+  assert.equal(matchFolder([original],[first,second])[0].file,first);
+  assert.equal(matchFolder([{...original,path:'task.mp4'}],[first,second]).length,0);
+  assert.equal(matchFolder([original,{...original,fileKey:'b'}],[first]).length,0);
+  assert.equal(matchFolder([original],[second]).length,0);
+});
+test('Drive originals transfer once, check revisions, and restore missing files offline without replacing existing data',async()=>{
+  const saved=globalThis.fetch,idb=Object.getOwnPropertyDescriptor(globalThis,'indexedDB');
+  const store=new IDBFactory();
+  Object.defineProperty(globalThis,'indexedDB',{value:store,configurable:true});
+  const session={token:'token',account:'account',expires:Date.now()+60000},signal=new AbortController().signal;
+  const original={fileKey:'mock-upload',path:'P2/movie.mp4',kind:'video'};
+  const chunk=8*1024*1024;
+  const blob=new Blob([new Uint8Array(chunk),'end'],{type:'video/mp4'});
+  let file:any,uploads=0,downloads=0,changed=false,unsafe=false;
+  const ranges:string[]=[];
+  globalThis.fetch=async(input,init)=>{
+    const url=new URL(String(input)),headers=new Headers(init?.headers);
+    assert.equal(url.origin,'https://www.googleapis.com');
+    assert.equal(headers.get('Authorization'),'Bearer token');
+    if(url.searchParams.has('q'))return Response.json({files:file?[file]:[]});
+    if(url.pathname==='/drive/v3/files')return Response.json({id:'folder'});
+    if(url.searchParams.has('uploadType')){
+      uploads++;
+      const body=JSON.parse(String(init?.body));
+      file={...body,id:'movie',headRevisionId:'v1',size:String(blob.size),mimeType:blob.type};
+      return new Response(null,{headers:{Location:unsafe?'https://example.com/unsafe':'https://www.googleapis.com/upload/drive/v3/files?upload_id=abc'}});
+    }
+    if(init?.method==='PUT'){
+      ranges.push(headers.get('Content-Range')!);
+      if(ranges.length===1)return new Response(null,{status:308,headers:{Range:'bytes=0-'+(chunk-1)}});
+      assert.equal(await (init.body as Blob).text(),'end');
+      return Response.json(file);
+    }
+    assert.equal(url.pathname,'/drive/v3/files/movie');
+    if(url.searchParams.get('alt')==='media'){downloads++;return new Response(blob)}
+    return Response.json(changed?{...file,headRevisionId:'v2'}:file);
+  };
+  try{
+    await storeMissingFile(original.fileKey,blob);
+    const upload=()=>uploadOriginals(session,'study','Study',[original],[],signal,()=>{});
+    const links=await upload();
+    assert.equal(links[0].link,driveLink('movie'));
+    assert.deepEqual(ranges,['bytes 0-8388607/8388611','bytes 8388608-8388610/8388611']);
+    assert.deepEqual(await upload(),links);
+    assert.equal(uploads,1);
+    await new Promise<void>((resolve,reject)=>{
+      const db=store.open('qualivision_materials_v1',1);
+      db.onsuccess=()=>{
+        const tx=db.result.transaction('files','readwrite');
+        tx.objectStore('files').clear();tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);
+      };
+      db.onerror=()=>reject(db.error);
+    });
+    assert.equal(await readFile(original.fileKey),undefined);
+    const restore=()=>downloadOriginals(session,'study',links,signal,()=>{});
+    changed=true;await assert.rejects(restore(),/changed/);changed=false;
+    await assert.rejects(downloadOriginals(session,'other',links,signal,()=>{}),/another project/);
+    assert.equal(downloads,0);
+    await restore();await restore();
+    assert.equal(downloads,1);
+    await storeMissingFile(original.fileKey,new Blob(['different']));
+    assert.equal((await readFile(original.fileKey))?.size,blob.size);
+    unsafe=true;
+    await assert.rejects(uploadBlob(session,blob,{},signal,()=>{}),/Unexpected Drive/);
+  }finally{
+    globalThis.fetch=saved;
+    if(idb)Object.defineProperty(globalThis,'indexedDB',idb);else Reflect.deleteProperty(globalThis,'indexedDB');
+  }
 });

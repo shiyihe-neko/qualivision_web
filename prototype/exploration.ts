@@ -5,6 +5,7 @@ import {codedSpans} from './compareTimes';
 import {participantLabel,type Code,type Row,type Study} from './model';
 import {bookOf} from './codeGroups';
 import {strata} from './statistics';
+import {descendantIds} from './analysisData';
 
 export type Proximity='Overlap'|'Within'|'Same task';
 export type Feature={id:string;label:string;color?:string;codes:string[]};
@@ -91,7 +92,7 @@ export function featureTable(study:Study,rows:Row[],codes:Code[],behavior:Behavi
     }
     return {records,fields};
   }
-  const ids=new Set(codes.map(c=>c.id)),tasks=new Set(rows.map(r=>String(r.observation_id)));
+  const ids=new Set(codes.flatMap(c=>behavior==='Transitions'?[c.id]:[...descendantIds(study,c.id)])),tasks=new Set(rows.map(r=>String(r.observation_id)));
   const marks=behavior==='Transitions'?new Map<string,Entry[]>():indexMarks(entries(study).filter(m=>tasks.has(m.clip.observationId)&&ids.has(m.code.id)));
   const observations=new Map(study.observations.map(o=>[o.id,o]));
   const fields=new Map<string,Feature>();
@@ -108,11 +109,12 @@ export function featureTable(study:Study,rows:Row[],codes:Code[],behavior:Behavi
   }else for(const code of codes){
     if(behavior==='Duration'&&code.kind==='point')continue;
     const id=JSON.stringify([behavior,code.id]);
-    fields.set(id,{id,label:code.label,color:code.color,codes:[code.id]});
+    const included=descendantIds(study,code.id);
+    fields.set(id,{id,label:code.label,color:code.color,codes:[...included]});
     for(const [key,list] of marks){
-      const ms=list.filter(m=>m.code.id===code.id);
+      const ms=list.filter(m=>included.has(m.code.id));
       if(!ms.length)continue;
-      index.get(key)![id]=behavior==='Duration'?codedSpans(ms,observations.get(key)!).total:behavior==='Presence'?1:ms.length;
+      index.get(key)![id]=behavior==='Duration'?codedSpans(ms,observations.get(key)!).total:behavior==='Presence'?1:new Set(ms.map(m=>m.clip.id)).size;
     }
   }
   for(const r of records)for(const key of fields.keys())r[key]??=0;
@@ -138,10 +140,18 @@ export type Branch={id:number;leaves:number[];height:number;children?:[Branch,Br
 export function hierarchyTree(samples:number[][]){
   const n=samples.length;
   if(n<2||n>500||!samples[0].length)return null;
-  const centers=samples[0].map((_,i)=>avg(samples.map(r=>r[i])));
-  const scales=centers.map((m,i)=>Math.sqrt(avg(samples.map(r=>(r[i]-m)**2))));
-  if(!scales.some(s=>s>1e-12))return null;
-  const z=samples.map(r=>r.map((v,i)=>scales[i]>1e-12?(v-centers[i])/scales[i]:0));
+  if(!samples.every(row=>row.length===samples[0].length&&row.every(Number.isFinite)))return null;
+  // Normalize magnitudes before centering to avoid under/overflow. A change of
+  // units must not drop a nonconstant variable through an absolute cutoff.
+  const columns=samples[0].map((_,i)=>{
+    const peak=Math.max(...samples.map(row=>Math.abs(row[i])))||1;
+    const values=samples.map(row=>row[i]/peak),center=avg(values);
+    const differences=values.map(v=>v-center);
+    const scale=Math.hypot(...differences)/Math.sqrt(n);
+    return {differences,scale};
+  });
+  if(!columns.some(c=>c.scale>0))return null;
+  const z=samples.map((_,i)=>columns.map(c=>c.scale>0?c.differences[i]/c.scale:0));
   const active=new Map<number,Branch>(z.map((_,i)=>[i,{id:i,leaves:[i],height:0}]));
   const d=z.map(()=>new Float64Array(n));
   for(let i=0;i<n;i++)for(let j=0;j<i;j++)d[i][j]=d[j][i]=Math.sqrt(z[i].reduce((s,v,k)=>s+(v-z[j][k])**2,0));

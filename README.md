@@ -13,7 +13,7 @@ npm run dev -- --host 127.0.0.1
 
 Open the printed address, normally `http://127.0.0.1:5173/`.
 
-- [v0.7.74](http://127.0.0.1:5173/) starts with a project name. Add one participant or import folders, then create codes as needed. Tasks, conditions, and repeat visits can coexist. No template, CSV, or preset codebook is required.
+- [v0.7.75](http://127.0.0.1:5173/) starts with a project name. Add one participant or import folders, then create codes as needed. Tasks, conditions, and repeat visits can coexist. No template, CSV, or preset codebook is required.
 - [v0.5.1](http://127.0.0.1:5173/v0.5.1/) retains the three project templates and the original project library. The archived implementation is under `v0.5.1/prototype/`. Both apps are built and served together. Older Color Study and assignment demo links open the archive.
 - The two versions use different local project libraries and AI settings. The same origin still provides the original media by file ID. To work with an old project in v0.6, use **Export JSON** in v0.5.1 and **Restore project backup** in v0.6. Changes stay in that version. A v0.6 backup with an empty codebook or no template cannot be opened in v0.5.1.
 - `/legacy`: the original workspace. Its saved data uses a separate storage key.
@@ -21,10 +21,15 @@ Open the printed address, normally `http://127.0.0.1:5173/`.
 
 ## Saving and recovery
 
+- Media stays on this device by default. After enabling Sheets autosave, choose **Upload originals → Upload to Drive** to copy available video, audio, images and PDFs into your Drive. Repeat after adding files. The **Originals** tab holds paths and Drive references. Sharing the sheet does not grant access to originals.
+- On a new computer, choose **Restore from Google Sheets → Review** with the same account. Missing originals download for offline use unless you opt out. Later, **Version history → Google Sheets → Review → Get missing files only** retrieves linked files without reverting local work. For path-only projects, use **Version history → Locate folder**, check the matches and confirm.
+
 - Wait for **Saved locally** after committing changes. The time indicates the last successful local write or load. **Unsaved draft** marks work in progress. Save before changing tasks or tabs within the app. The browser may prompt on refresh or close when a coding draft or unsaved write remains.
-- The library normally uses localStorage. When a write exceeds its quota, QualiVision writes a snapshot to IndexedDB before switching the localStorage pointer. A failed write leaves the previous snapshot available. An outdated tab warns about conflicting changes. Export edits before refreshing a stale tab.
+- Open **Version history** next to the save status. Name a milestone, download a previous JSON or review a restore. Restoring adds a new version and leaves the previous state available. The list keeps 30 recent saves, an anchor on each of seven recent UTC days with changes, the last ten named/import/restore versions and four upgrade records. Rapid changes can share one save. Drafts are excluded.
+- **Export history** downloads a ZIP with a history index and individual project JSON files. Extract it and import a chosen file from `versions/` using **Restore project backup**. Importing a single file restores that state only. Store a copy outside this browser. Histories may retain deleted data.
+- Existing browser libraries are validated in place. QualiVision stages history and a new library in IndexedDB before switching the original localStorage pointer. A failed write leaves the prior pointer unchanged. A stale tab must export pending edits before reloading. See [upgrade and Drive runbook](docs/BACKUPS.md).
 - Use **Analysis → Custom → Save view** for settings and queries. Reloading a view recalculates results using current coding. Export result tables separately for a fixed record.
-- **Export JSON** downloads a dated copy of the current project, including text, notes, codes, revisions and saved views. Use **Restore project backup** to import it. Keep the original recordings and binary attachments separately. Browser storage and downloaded JSON can contain sensitive transcripts. This prototype does not encrypt them or back them up on a server.
+- **Back up** downloads project JSON, or a ZIP with available originals when selected. Use **Restore project backup** to import it. Keep an independent copy outside browser storage. Backups can contain sensitive transcripts and are not encrypted by QualiVision. Optional Google Sheets storage requires a configured deployment, a connected account and per-project consent. See [Google Sheets setup](docs/BACKUPS.md#google-sheets).
 
 ## Workspace
 
@@ -61,7 +66,7 @@ Use **File options** in either view to rename, replace or delete a file. The fil
 - **Code summary → Share** defaults to a flat pie of direct marks. A mark counts once per code and clip. In Sunburst, inner rings include all descendants. Zoom into a parent or select a leaf to inspect evidence. Stacked compares totals on a shared scale or fills each bar to 100%. Overlapping marks contribute their individual durations.
 - **Code timeline → Stacked** — Time order keeps clips in sequence and shows simultaneous codes in stripes. By code combines repeated intervals and counts overlaps once per code. Include uncoded adds gray gaps in sequence or as a single total. Seconds uses the longest displayed row as the shared scale across all groups. Proportion makes each row total 1. Select a color to review clips and outcomes.
 - In Compare outcomes, select two or more tasks and choose Any (OR) or All (AND) in the task menu. Any includes participants with at least one selected task. All requires every selected task in the same condition. A task counts even without an outcome file.
-- **Findings** organize the report. Write an interpretation, order the supporting figures and counterexamples, and choose which findings to include. Unassigned snapshots remain in the project until attached or removed.
+- **Findings** organize the report. Write an interpretation, order the supporting figures and counterexamples, and choose which findings to include. Unassigned items remain in the project until attached or removed.
 - **Agreement** uses independent reviewed coder tracks with marks on the same recording. Each full time bin records presence or absence of each code, including point events. The last incomplete bin is excluded. Shared absences contribute to agreement. Cohen’s κ is undefined if expected agreement equals one. Grouped agreement pools full-bin contingency counts before calculating κ.
 - **Statistics** starts with descriptive statistics. Participant mode gives each person one mean per group. Task mode counts each valid task separately, including repeated attempts. Missing counts refer to tasks. Compare two levels of task, condition or participant group after averaging valid tasks per person. When IDs overlap, a two-sided paired t-test uses only complete pairs. Disjoint samples use Welch’s t-test. The interval is a 95% confidence interval for the first mean minus the second. Check the design and assumptions before interpretation. Pearson correlation uses paired valid tasks, averaged per person within each group, with a two-sided test of zero correlation. Tests are exploratory and unadjusted for multiple comparisons.
 - **Code summary → Co-occurrence** counts distinct tasks containing each pair. Compare the same book or two books. Overlap uses intersecting intervals or simultaneous points. Within includes gaps up to the selected seconds.
@@ -69,10 +74,10 @@ Use **File options** in either view to rename, replace or delete a file. The fil
 - **Statistics → Correlation → Matrix** compares up to 32 measures. Each Pearson coefficient uses one mean per participant from tasks with both values. Open a cell to see the matched sample and scatter. **Two measures** retains the pairwise results.
 - **Statistics → Clustering** uses average linkage on Euclidean distances between column-standardized profiles. It accepts 2–500 participants or codes. Participant profiles average complete tasks. Task presence clusters codes by binary occurrence across tasks. The tree shares its groups with the scatter and **Joint display**. Group means weight people equally. For mixed units the top behavior uses frequency. Choose individual codes and quantitative measures under **Use**. Clear the codes to group by numeric measures alone. Unchecked numeric columns in Joint display only describe the groups. **Use as groups** saves participant IDs and group labels with the project. Select the named set in **Compare by**, **Split by** or **Group by**. Filters narrow the visible rows without reassigning people. Participants outside the saved set appear as **Not clustered** and are excluded from pairwise group tests. Comparisons on variables used to create the groups are exploratory.
 - **Custom charts** opens Chart Builder with live previews. Chart data downloads the source rows used for the preview. Choose a template or configure a bar, dot, line, scatter, histogram, box plot, heatmap or donut. Split by creates panels for dimensions not already encoded. Save view keeps the settings, while Add to report stores a fixed image with its scope. Advanced opens the generated Vega-Lite specification and a separate SQL editor. The chart dataset `code_runs` has one row per used code and eligible task, including zeros. Use `analysis_group` in the chart’s `observations` data for the selected comparison dimension. SQL reads filtered `observations`, eligible `coding` and the full linked `external_data` table. Visualize maps a label and numeric column from `query_result`. Saved views retain the analysis settings and editor text. Rerun queries after restoring a view.
-- **Add to report** attaches a snapshot to a new or existing finding. Later filter changes do not change it. Use the Evidence library to attach individual clips or text excerpts. Its CSV exports the filtered library separately.
+- **Add to report** keeps the chosen filters and chart settings. Report preview recalculates these figures from the current data. Review written interpretations after changes. Advanced SQL and Vega-Lite offer **Add snapshot** for fixed results. Use the Evidence library to attach individual clips or text excerpts. Its CSV exports the filtered library separately.
 - **New project** optionally accepts scores or times with participant_id. Include a task column for task-level rows, plus condition or trial as needed. Batch import reuses an empty slot only when the participant ID, task and condition identify a unique match.
 - **Data** accepts a CSV of numeric measures such as scores or time. Match by participant or task ID and check duplicates or unknown IDs before linking. Templates include the whole project by default. Check Use current filters for a subset. Choose a linked measure to open Statistics → Codes vs. scores & time.
-- **Evidence & reporting → Report preview** defaults to an offline Interactive HTML file. Open a finding or select a chart to inspect the linked clips, timestamps and chosen excerpts. New chart snapshots preserve their code and task context. Older clip references use current timestamps where available. Results without clip links say so. Word and PDF via print remain static.
+- **Evidence & reporting → Report preview** defaults to an offline Interactive HTML file. Open a finding or select a chart to inspect the linked clips, timestamps and chosen excerpts. Downloaded reports preserve the values and evidence available at export. Older saved snapshots stay fixed. Older clip references use current timestamps where available. Results without clip links say so. Word and PDF via print remain static.
 - **Export options** defaults to participant aliases and no media. Check quotes, labels, figures and notes for identifying information. Raw filters and queries require both original IDs and analysis details. Selected clips only re-encodes chosen intervals locally on supported browsers. Points have no interval. Full recordings includes everything in each chosen file, including metadata. Both require explicit permission confirmation. Extract the ZIP and keep report.html next to media/. Share via a restricted channel. Offline copies have no sign-in or revocation and never connect to the project database.
 - **Analysis → Timeline** starts with a row per code and remembers its layout independently of Workspace. It shows concurrent or separate time ranges for selected codes in one task and book, using the current clip choices.
 - **New code** creates a code in a codebook. **Manage codes** lets you edit codes and choose their parents.
@@ -185,7 +190,21 @@ The custom adapter implements `GET /health` and `POST /transcribe`. Requests inc
 npm run ai:mock
 ```
 
-Use `http://localhost:8787` and model `demo`. The development mock returns fixed text for protocol testing; **it performs no AI inference**.
+Use `http://localhost:8787` and model `mock`. The development mock returns fixed text for protocol testing; **it performs no AI inference**.
+
+After importing recordings, the optional missing-transcript prompt supports selecting recordings, uploading existing SRT/VTT files, or generating editable drafts. AI Data preparation must be enabled, and the user confirms the destination and selected media before a request. Drafts only become transcript materials after review. Requests, receipts, failures, cancellations and review decisions persist in `aiReviews`, including model, recording, provider/language when available and quoted cost provenance. These records round trip through local backups and the Sheets `AI reviews` tab. Research-session interaction logs remain separate.
+
+An adapter can optionally return a model-specific estimate in `GET /health`:
+
+```json
+{"status":"ok","transcriptionEstimate":{"model":"your-model","currency":"USD","costPerMinute":0.01,"secondsPerMinute":[3,10],"basis":"Your service rate date and measured processing conditions"}}
+```
+
+The numerical values above illustrate the protocol, not a provider quote. The UI multiplies the rate and measured processing range by selected recording minutes. Invalid estimates or a different model are rejected; unknown prices are shown explicitly and actual charges/queue times may differ. No media is sent for this estimate check. An Otter subscription is not an automatic API integration; supported transcript exports can be uploaded manually.
+
+### Independent local backups
+
+The header **Back up** downloads project records as JSON without Google. **Include original files** produces a ZIP containing the project, manifest and all cached originals, regardless of file type; total originals are limited to 500 MB for browser memory. Missing originals cause an explicit error rather than an incomplete full backup. **Restore project backup** accepts JSON or ZIP, validates records/manifest and checks file integrity before restoring. Links and local paths remain references; a data-only JSON does not embed media. Browser autosave journals can separately be exported through Version history → Export history.
 
 ## Development checks
 
@@ -199,9 +218,9 @@ The sample videos are included. To regenerate them, adapt the FFmpeg and font pa
 
 ## Current boundaries
 
-This is a single-user, local prototype. Cloud/spreadsheet sync, collaboration, arbitrary schema inference, group-interaction attribution, bulk reassignment after code splits/merges, and historical statistics are not implemented. Observations in the same session must not overlap; coding intervals may overlap.
+This is a single-user, local-first prototype. Each connected project uses one native Google spreadsheet. The app writes changed tables in an atomic batch, then reads them back. Select Review to bring spreadsheet edits into the local project. Earlier versions are read on demand through the Drive revisions API. Automatic merging, simultaneous collaboration, arbitrary schema inference, group-interaction attribution, bulk reassignment after code splits/merges, and historical statistics are not implemented. Observations in the same session must not overlap; coding intervals may overlap.
 
-Imported files are stored in IndexedDB and survive refresh in the same browser/origin. Clearing browser data removes that local copy. Project JSON backups include metadata, coding, and editable text, but exclude binary media and API keys. Keep original participant folders; another browser cannot resolve this browser's file references. Task recordings and unavailable reference files can be relinked. Portable binary project archives are not implemented yet.
+Imported files are stored in IndexedDB and survive refresh in the same browser/origin. Clearing browser data removes that local copy. Project JSON backups include metadata, coding, and editable text, but exclude binary media and API keys. Keep original participant folders. Another browser needs either a selected local folder or access to the linked Drive files. Task recordings and unavailable reference files can be relinked. Portable binary project archives are not implemented yet.
 
 ### Open question for the spreadsheet backend
 
@@ -209,7 +228,7 @@ How can a second coder open a shared clip without first importing the sender’s
 
 Today, **Copy local link** bookmarks a project ID and clip ID. The browser looks them up locally and jumps to the clip’s current start time. The link carries no project data, recordings or access permissions.
 
-When adding the spreadsheet backend, revisit shared clip links. An authorized coder should be able to open the same task and time range in a fresh browser. Decide how to grant access to the recording separately from the spreadsheet, and distinguish missing media, missing permissions and deleted clips. Keep existing local bookmarks working.
+Before enabling collaboration, revisit shared clip links. An authorized coder should be able to open the same task and time range in a fresh browser. Decide how to grant access to the recording separately from the spreadsheet, and distinguish missing media, missing permissions and deleted clips. Keep existing local bookmarks working.
 
 ## Interface language
 

@@ -24,18 +24,35 @@ export async function readFile(key: string): Promise<Blob | undefined> {
   return new Promise((resolve, reject) => { const request = connection.transaction('files').objectStore('files').get(key); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
 }
 const urls = new Map<string, Promise<string>>();
+const listeners=new Set<(key:string)=>void>();
+// Restores may reattach missing originals, never overwrite an existing local file.
+export async function storeMissingFile(key:string,file:Blob){
+  const connection=await db();
+  await new Promise<void>((resolve,reject)=>{
+    const tx=connection.transaction('files','readwrite'),files=tx.objectStore('files');
+    const check=files.getKey(key);
+    check.onsuccess=()=>{if(check.result===undefined)files.add(file,key)};
+    tx.oncomplete=()=>resolve();
+    tx.onabort=()=>reject(Error('Could not cache the original. Check available browser storage.'));
+  });
+  urls.delete(key);
+  listeners.forEach(refresh=>refresh(key));
+}
 export function fileSource(key: string) {
   if (!urls.has(key)) urls.set(key, readFile(key).then(blob => blob ? URL.createObjectURL(blob) : ''));
   return urls.get(key)!;
 }
 export function useRecordingSource(key: string | undefined, fallback = '') {
+  const [epoch,reload]=useState(0);
   const [read,setRead]=useState<{key:string;url:string;error?:boolean}>();
   useEffect(()=>{
     if(!key)return;
     let mounted=true;
+    const refresh=(id:string)=>{if(id===key)reload(n=>n+1)};
+    listeners.add(refresh);
     fileSource(key).then(url=>{if(mounted)setRead({key,url})}).catch(()=>{if(mounted)setRead({key,url:'',error:true})});
-    return ()=>{mounted=false};
-  },[key]);
+    return ()=>{mounted=false;listeners.delete(refresh)};
+  },[key,epoch]);
   const result=read?.key===key?read:undefined;
   return {source:result?.url||fallback,loading:!!key&&!result,error:result?.error};
 }
