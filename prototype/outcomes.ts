@@ -44,7 +44,7 @@ export function paletteMetrics(colors: string[]) {
   };
 }
 export function measures(s: Study, o: Observation) {
-  const values: Record<string, number> = { ...paletteMetrics(o.outcome?.colors ?? []) };
+  const values: Record<string, number> = {};
   for (const d of s.datasets) {
     const row = d.rows.find(r => String(r[d.key]) === (d.grain === 'participant' ? o.participantId : o.id));
     for (const [key,value] of Object.entries(row ?? {}))

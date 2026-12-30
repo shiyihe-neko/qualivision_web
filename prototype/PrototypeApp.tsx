@@ -174,7 +174,7 @@ function ProjectApp({initial}:{initial:Initial}){
   return <ResearchProvider study={study} key={JSON.stringify([study.id,generation])}><div className="qv-app studio">
     <header className="app-header">
       <StudioBrand/>
-      <small className="version-label">v0.7.75</small>
+      <small className="version-label">v0.7.76</small>
       <div className="study-select"><select aria-label="Current study" value={study.id} onChange={async e=>{
         const active=e.target.value;
         if(!await canLeave())return;

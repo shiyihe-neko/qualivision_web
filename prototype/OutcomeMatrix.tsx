@@ -16,7 +16,7 @@ export function usePreviews(study:Study,tasks:Observation[],localOnly=false){
 }
 
 type Previews=ReturnType<typeof usePreviews>;
-function FilePreview({study,item,large=false,original=false,chart}:{study:Study;item:PreviewItem;large?:boolean;original?:boolean;chart?:boolean}){
+function FilePreview({study,item,large=false,original=false}:{study:Study;item:PreviewItem;large?:boolean;original?:boolean}){
   const value=item.value;
   const text=item.kind==='Data'&&study.materials?.find(m=>m.id===value?.materialId)?.text;
   const fields=useMemo(()=>text?jsonPreview(text):undefined,[text]);
@@ -29,8 +29,8 @@ function FilePreview({study,item,large=false,original=false,chart}:{study:Study;
       {fields.length>limit&&<small>+{fields.length-limit} more</small>}
     </span>;
   }
-  return <SingleResult study={study} large={large} chart={chart}
-    value={!large&&item.kind==='Palette'&&value?{...value,materialId:undefined}:value}/>;
+  return <SingleResult study={study} large={large}
+    value={value}/>;
 }
 
 export function OutcomeDetail({study,task,previews}:{study:Study;task:Observation;previews:Previews}){
@@ -55,20 +55,20 @@ export function OutcomeDetail({study,task,previews}:{study:Study;task:Observatio
   </div>;
 }
 
-function Thumbnail({study,item,chart}:{study:Study;item:PreviewItem;chart?:boolean}){
+function Thumbnail({study,item}:{study:Study;item:PreviewItem}){
   const value=item.value;
   return <span className="om-thumbnail" title={item.label}>
-    <FilePreview {...{study,item,chart}}/>
+    <FilePreview {...{study,item}}/>
     {!value?.materialId&&!value?.colors.length&&<span className="om-note">{value?.note}</span>}
   </span>;
 }
 
 type Props={
   study:Study;tasks:Observation[];previews:Previews;selected:string[];toggle:(id:string)=>void;inspect:(id:string)=>void;
-  groupBy?:(o:Observation)=>string;transpose?:boolean;chart?:boolean;edit?:(id:string)=>void;
+  groupBy?:(o:Observation)=>string;transpose?:boolean;edit?:(id:string)=>void;
   footer:(o:Observation)=>React.ReactNode;
 };
-export function OutcomeMatrix({study,tasks,previews,selected,toggle,inspect,groupBy,transpose,chart,edit,footer}:Props){
+export function OutcomeMatrix({study,tasks,previews,selected,toggle,inspect,groupBy,transpose,edit,footer}:Props){
   const {position,collapsed,collapse}=previews;
   const scroll=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{scroll.current?.scrollTo(position.current)},[position]);
@@ -82,7 +82,7 @@ export function OutcomeMatrix({study,tasks,previews,selected,toggle,inspect,grou
       <div className="om-thumb">
         <input type="checkbox" aria-label={'Select '+name} checked={selected.includes(o.id)} onChange={()=>toggle(o.id)}/>
         <button className="om-inspect" aria-label={'Inspect '+name} title={name} onClick={()=>!items.length&&edit?edit(o.id):inspect(o.id)}>
-          {items.length?<span className="om-thumbnails">{items.map(item=><Thumbnail key={item.id} {...{study,item,chart}}/>)}</span>:
+          {items.length?<span className="om-thumbnails">{items.map(item=><Thumbnail key={item.id} {...{study,item}}/>)}</span>:
             <span className="om-missing">{edit?'+ Add outcome':'No outcome'}</span>}
           <Maximize2 size={13} aria-hidden="true"/>
         </button>

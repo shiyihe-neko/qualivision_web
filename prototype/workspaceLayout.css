@@ -167,6 +167,20 @@
 }
 .studio [data-wp=outcome][data-sized=true] .outcome-card>:is(p,.clip-list){flex:none}
 
+/* An unavailable original is a file status, not an empty image canvas. */
+.studio .result>span.result-file-status{
+  flex:none;height:auto;min-height:54px;max-height:none;justify-content:flex-start;
+  padding:10px 12px;gap:10px;text-align:left;overflow-wrap:anywhere
+}
+.result-file-status>svg{flex-shrink:0}
+.result-file-status>span{min-width:0;display:grid;gap:3px}
+.result-file-status b{font-weight:500}
+.result-file-status small{font-size:12px;color:var(--muted)}
+.outcome-card:has(.result-file-status){align-self:start}
+.studio [data-wp=outcome][data-sized=true] .outcome-group:only-child .outcome-card:has(.result-file-status)>:is(.outcome-image,.result){flex:none}
+.studio [data-wp=outcome][data-sized=true] .outcome-image:has(.result-file-status)>.result{height:auto}
+.studio [data-wp=outcome][data-sized=true] .outcome-group:only-child .outcome-card .result>span.result-file-status{flex:none;height:auto;min-height:54px}
+
 /* Keep timeline commands with the tracks and panel controls in the header. */
 .studio .wp-layout .tl-empty~.ws-timed .ws-compose textarea{height:var(--wp-note-height,auto);max-height:none;resize:none}
 .studio .wp-layout .tl-zoom{font-size:12px;padding:4px 14px;gap:5px;color:var(--muted)}

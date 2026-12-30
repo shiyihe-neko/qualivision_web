@@ -5,14 +5,14 @@ import {isShared} from './scopes';
 import {originalFilename} from './recordingEvidence';
 import {outcomesFor,hasOutcome,type OutcomeRow} from './workspaceData';
 
-const previewKinds=['Image','Palette','PDF','Text','Data'] as const;
+const previewKinds=['Image','PDF','Text','Data'] as const;
 type PreviewKind=typeof previewKinds[number];
 export type PreviewItem=OutcomeRow & {kind:PreviewKind};
 
 export function outcomePreviews(study:Study,task:Observation,localOnly=false):PreviewItem[]{
   return outcomesFor(study,task).filter(r=>hasOutcome(r.value)&&(!localOnly||!isShared(r.scope))).map(row=>{
     const m=study.materials?.find(m=>m.id===row.value?.materialId);
-    const kind:PreviewKind=m?.kind==='image'?'Image':row.value?.colors.length?'Palette':m?.kind==='pdf'?'PDF':
+    const kind:PreviewKind=m?.kind==='image'?'Image':m?.kind==='pdf'?'PDF':
       m&&/\.(json|csv|tsv)$/i.test(originalFilename(m))?'Data':'Text';
     return {...row,kind};
   }).sort((a,b)=>Number(isShared(a.scope))-Number(isShared(b.scope))||previewKinds.indexOf(a.kind)-previewKinds.indexOf(b.kind));

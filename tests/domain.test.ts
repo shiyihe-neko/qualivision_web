@@ -277,6 +277,15 @@ test('outcome duration uses the whole task range and stays separate from optiona
  assert.equal(taskDuration({start:4,end:4}),undefined);
  assert.equal(taskDuration({start:5,end:4}),undefined);
 });
+test('outcome measures use imported data without inferring palette scores',()=>{
+ const s=createSample('tasks');
+ const o={...s.observations[0],outcome:{colors:['#000000','#FFFFFF'],note:'',evidenceIds:[]}};
+ s.datasets=[];
+ assert.deepEqual(measures(s,o),{});
+ s.datasets=[{id:'results',name:'Results',grain:'observation',key:'task_id',importedAt:'',rows:[{task_id:o.id,score:0}]}];
+ assert.deepEqual(measures(s,o),{'Results · score':0});
+ assert.deepEqual(measures(s,{...o,outcome:undefined}),{'Results · score':0});
+});
 test('clip code matches exact task runs once, including clips without outcome links',()=>{
  const s=createSample('tasks');
  const [a,b]=s.observations;

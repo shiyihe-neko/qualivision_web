@@ -12,7 +12,7 @@ import {repeatedTasks,repeatLabel,taskCount} from './taskRepetitions';
 import {groupName} from './projectTables';
 import {AnalysisPicker} from './AnalysisPicker';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ArrowLeft, ArrowUpRight, Columns2, X, Pencil, Play, Clock, Tag, SlidersHorizontal, ChartColumn, GalleryHorizontal} from 'lucide-react';
+import {ArrowLeft, ArrowUpRight, Columns2, X, Pencil, Play, Clock, Tag, SlidersHorizontal} from 'lucide-react';
 import {matchesCondition} from './scopes';
 import {linkedClips,sharedOutcomes} from './workspaceData';
 import {clock, Study} from './model';
@@ -36,10 +36,6 @@ interface Props extends Omit<CaseProps,'o'> {
   clearFocus:()=>void;
   onImport:()=>void;
 }
-const hints:Record<string,string> = {
-  'Min contrast':'Calculated by QualiVision from palette colors: lowest contrast ratio against white, using sRGB relative luminance. Not an imported score.',
-  'Min RGB gap':'Calculated by QualiVision from palette colors: smallest Euclidean distance between sRGB triples (0–255 per channel), not perceptual ΔE. Not an imported score.',
-};
 const unique=(items:string[])=>[...new Set(items)];
 function TaskDuration({o}:Pick<CaseProps,'o'>) {
   const duration=taskDuration(o);
@@ -54,13 +50,13 @@ function Metrics({metrics,o,fields}:{metrics:TaskMetrics;o:Study['observations']
   const values=metrics.values.get(o.id)!;
   return <dl className="metrics">{fields.map(field=>{
     const value=values[field],range=metrics.ranges.get(field);
-    const unit=field==='Min contrast'?':1':'';
+    const unit='';
     const scale=range&&(range.max-range.min);
     const baseline=scale&&range?-range.min/scale*100:0;
     const width=scale?Math.abs(value)/scale*100:0;
-    const hint=(hints[field]??field)+(range?' · Scale '+range.min+unit+' to '+range.max+unit:'');
+    const hint=field+(range?' · Scale '+range.min+unit+' to '+range.max+unit:'');
     return <div key={field} title={hint}>
-      <dt>{field==='Min contrast'?'Min contrast on white':field.split(' · ').pop()}</dt><dd>{value==null?'—':value+unit}</dd>
+      <dt>{field.split(' · ').pop()}</dt><dd>{value==null?'—':value+unit}</dd>
       {value!=null&&range&&<div className="om-measure" aria-hidden="true">
         <i style={{left:(value<0?baseline-width:baseline)+'%',width:width+'%'}}/>
         {range.min<0&&<b style={{left:baseline+'%'}}/>}
@@ -196,7 +192,7 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
   const members=partition&&clusterMembers(partition);
   const [group,setGroup]=useState<'task'|'condition'|'participantId'|'order'|'group'>(hasCondition?'condition':hasGroup?'group':'participantId');
   const [selection,setSelection]=useState<string[]>([]),[detail,setDetail]=useState<string[]>([]);
-  const [editing,setEditing]=useState(''), [chart,setChart]=useState(false);
+  const [editing,setEditing]=useState('');
   const measurements=useMemo(()=>new Map(observations.map(o=>[o.id,measures(study,o)])),[study,observations]);
   const allFields=useMemo(()=>unique([...measurements.values()].flatMap(v=>Object.keys(v))),[measurements]);
   const [chosenFields,setFields]=useState<string[]>([]);
@@ -296,9 +292,8 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
                 ...(observations.some(o=>o.order)?[{id:'order',label:'Execution order'}]:[])
               ]}/>
             {!!allFields.length&&<AnalysisPicker label="Task metrics" icon={SlidersHorizontal} multiple
-              note="Choose measures to show" summary="Task metrics" options={allFields.map(id=>({id,label:id==='Min contrast'?'Min contrast on white':id,hint:hints[id],section:hints[id]?'Calculated from palette':'Linked data'}))}
+              note="Choose measures to show" summary="Task metrics" options={allFields.map(id=>({id,label:id,section:'Linked data'}))}
               value={fields} change={setFields}/>}
-            {observations.some(o=>o.outcome?.colors.length)&&<div className="switcher">{[false,true].map(b=><button key={String(b)} title={b?'Relative luminance':'Swatches'} aria-label={b?'Relative luminance':'Swatches'} aria-pressed={chart===b} onClick={()=>setChart(b)}>{b?<ChartColumn size={16}/>:<GalleryHorizontal size={16}/>}</button>)}</div>}
             <div className="qa-compare-actions">
               {!!outside&&<small>{outside} hidden selection{outside===1?'':'s'} excluded</small>}
               <button className="qv-icon-button" title="Clear selection" aria-label="Clear selection" disabled={!selected.length} onClick={()=>setSelection([])}><X size={16}/></button>
@@ -316,7 +311,7 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
       {sharedPanel}
       {!!shared.length&&!!visible.length&&<h2 className="local-heading">Task &amp; recording outcomes</h2>}
       {!visible.length&&!shared.length&&!narrowed&&<div className="qv-empty">No matching outcomes.</div>}
-      {!!visible.length&&<OutcomeMatrix study={study} tasks={matrixTasks} previews={previews} chart={chart}
+      {!!visible.length&&<OutcomeMatrix study={study} tasks={matrixTasks} previews={previews}
         groupBy={matrixGroup} transpose={!partition&&group==='task'}
         selected={selected} toggle={id=>setSelection(selected.includes(id)?selected.filter(x=>x!==id):[...selected,id])}
         inspect={id=>focus([id])} edit={setEditing} footer={o=>{

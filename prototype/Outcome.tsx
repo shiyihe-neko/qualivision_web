@@ -11,33 +11,33 @@ import {Ellipsis,Upload, File as FileIcon, ChevronDown, Maximize2, Minimize2, Fi
 import {Evidence,taskLabel,clock, Material, Observation, Outcome, Study, uid} from './model';
 import {linkableOutcomes,setClipLink,outcomesFor,hasOutcome,saveOutcome,setInterviewOutcome} from './workspaceData';
 import {confirmAction} from './dialogs';
-import {emptyOutcome, parsePalette, relativeLuminance} from './outcomes';
-import {storeFiles, useFileSource} from './fileStore';
+import {emptyOutcome, parsePalette} from './outcomes';
+import {storeFiles, useRecordingSource} from './fileStore';
 
 export type CaseProps = { study: Study; o: Observation; setStudy: React.Dispatch<React.SetStateAction<Study>> };
-export function Result({study,o,chart=false,large=false,localOnly=false}: Pick<CaseProps,'study'|'o'> & {chart?:boolean;large?:boolean;localOnly?:boolean}){
+export function Result({study,o,large=false,localOnly=false}: Pick<CaseProps,'study'|'o'> & {large?:boolean;localOnly?:boolean}){
   const results=outcomesFor(study,o).filter(r=>hasOutcome(r.value)&&(!localOnly||!isShared(r.scope)));
   if(!results.length)return <div className="no-result">No task outcome</div>;
   return <>{results.map(r=><div className="ws-single-result" key={r.id}>
     <small>{scopeNames[r.scope]} · {r.label}</small>
-    <SingleResult study={study} value={r.value} chart={chart} large={large}/>
+    <SingleResult study={study} value={r.value} large={large}/>
     {(!large||r.id!=='trial')&&r.value?.note&&<p>{r.value.note}</p>}
   </div>)}</>
 }
-export function SingleResult({study,value,chart=false,large=false}:{study:Study;value?:Outcome;chart?:boolean;large?:boolean}) {
+export function SingleResult({study,value,large=false}:{study:Study;value?:Outcome;large?:boolean}) {
   const m = study.materials?.find(x=>x.id===value?.materialId);
-  const src = useFileSource(m?.fileKey,m?.src);
+  const {source,loading} = useRecordingSource(m?.fileKey,m?.src);
+  const [failedSource,setFailedSource]=useState('');
+  const src=source===failedSource?'':source;
   const colors = value?.colors ?? [];
   const dataFile=/\.(json|csv|tsv)$/i.test(m?originalFilename(m):'');
-  const showFile=!!m&&!(chart&&colors.length);
-  const showColors=!!colors.length&&(chart||m?.kind!=='image'||!src);
+  const showFile=!!m;
   return <div className={'result'+(large?' full':'')}>
-    {showFile && m && (m.kind === 'text' ? <div className={'result-text'+(dataFile?' result-data':'')}>{m.text}</div> : !src ? <span title={m.label}>Re-upload {compactFileName(m.label)}</span> :
-      m.kind === 'image' ? <img alt={m.label} src={src}/> : large ? <object data={src} type="application/pdf"><a href={src} download={m.label}>Open PDF</a></object> : <span title={m.label}>{compactFileName(m.label)} · PDF</span>)}
-    {showColors && <div className={chart?'swatches bars':'swatches'} role="img" aria-label={colors.join(', ')}>
-      {colors.map((color,i)=><div key={i} style={{backgroundColor:color,height:chart?relativeLuminance(color)*100+'%':'100%'}} title={chart?color+' · Relative luminance '+relativeLuminance(color).toFixed(3):color}/>)}
-    </div>}
-    {large && !!colors.length && <div className="hex-list">{colors.map((c,i)=><span key={i}>{c}</span>)}</div>}
+    {showFile && m && (m.kind === 'text' ? <div className={'result-text'+(dataFile?' result-data':'')}>{m.text}</div> : !src ? <span className="result-file-status" title={m.path||m.label}>
+      <FileIcon size={17}/><span><b>{compactFileName(originalFilename(m))}</b><small>{loading?'Loading original…':'Original not linked in this browser'}</small></span>
+    </span> :
+      m.kind === 'image' ? <img alt={m.label} src={src} onError={()=>setFailedSource(source)}/> : large ? <object data={src} type="application/pdf"><a href={src} download={m.label}>Open PDF</a></object> : <span title={m.label}>{compactFileName(m.label)} · PDF</span>)}
+    {!m && !!colors.length && <div className="result-text result-data">{colors.join('\n')}</div>}
     {!colors.length && !m && !value?.note && <div className="no-result"><FileImage size={20}/>No outcome</div>}
   </div>
 }
@@ -64,7 +64,6 @@ export function EditOutcome({study,o,setStudy,close,initialScope='trial'}:CasePr
   const [error,setError]=useState(''), [busy,setBusy]=useState(false);
   const [writing,setWriting]=useState(!initial.materialId&&!initial.colors.length&&!!initial.note);
   const [draft,setDraft]=useState('');
-  const [asColors,setAsColors]=useState(false);
   const kind=upload&&outcomeFileKind(upload);
   const materialId=upload||writing?'':material;
   const attached=study.materials?.find(m=>m.id===materialId);
@@ -99,7 +98,6 @@ export function EditOutcome({study,o,setStudy,close,initialScope='trial'}:CasePr
   const fixedRole=attached?.materialRole??(writing?'text':includeColors?'palette':'submission');
   const fixedLabel=fixedRole==='text'?'Text':roleNames[fixedRole];
   const empty=!writing&&!currentName&&!includeColors;
-  const paletteText=writing&&!editing&&/^\s*#[a-f\d]{6}(?:[\s,;]+#[a-f\d]{6})*\s*$/i.test(content);
   function resetFile(){
     setUpload(undefined);setMaterial(initial.materialId??'');setError('');
     if(!editing&&(!manualScope||hasOutcome(selected?.value)))setTarget(initialScope);
@@ -123,7 +121,7 @@ export function EditOutcome({study,o,setStudy,close,initialScope='trial'}:CasePr
     if(!ready||busy)return;
     setBusy(true);setError('');
     try {
-      const colors=includeColors?parsePalette(hex):paletteText&&asColors?parsePalette(content):[];
+      const colors=includeColors?parsePalette(hex):[];
       const key=upload?uid('file'):'';
       const text=kind==='text'?await upload?.text():undefined;
       const replacement=upload&&previous?replaceFile(study,previous,key,upload.name,0,text):undefined;
@@ -197,7 +195,6 @@ export function EditOutcome({study,o,setStudy,close,initialScope='trial'}:CasePr
       {includeColors&&<label className="qv-field">HEX colors<textarea rows={3} value={hex} onChange={e=>{setHex(e.target.value);setError('')}}/></label>}
       {writing&&<label className="qv-field">Outcome text<textarea rows={4} autoFocus placeholder="Write or paste text" value={content}
         onChange={e=>(editing&&!replacing?setNote:setDraft)(e.target.value)}/></label>}
-      {paletteText&&<label className="outcome-color-option"><input type="checkbox" checked={asColors} onChange={e=>setAsColors(e.target.checked)}/>Show as color swatches</label>}
       {!writing&&<label className="qv-field">Note<textarea rows={2} placeholder="Optional" value={fileNote} onChange={e=>(replacing?setReplacementNote:setNote)(e.target.value)}/></label>}
       {error&&<div className="qv-error" role="alert">{error}</div>}
       <footer>
