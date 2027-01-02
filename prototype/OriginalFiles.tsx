@@ -87,7 +87,7 @@ export function RestoreFiles({session,study,links,blocked,back,apply,label,curre
     {error&&<p role="alert">{error}</p>}
     <div className="vh-tools">
       {busy?<><span role="status">{status}</span><button className="qv-button" onClick={()=>controller.current?.abort()}>Cancel</button></>:
-        <><button className="qv-text-button" onClick={back}>Back</button>
+        <><button className="qv-text-button" disabled={blocked} onClick={back}>Back</button>
         {session&&!!shared.length&&<button className="qv-button" disabled={blocked} onClick={()=>void restore(true)}>Get missing files only ({shared.length})</button>}
         <button className="qv-button qv-primary" disabled={blocked} onClick={()=>void restore()}>{label}</button></>}
     </div>

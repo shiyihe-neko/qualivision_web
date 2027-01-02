@@ -2,6 +2,7 @@ import {build,loadEnv} from 'vite';
 import react from '@vitejs/plugin-react';
 import {resolve} from 'node:path';
 import {mkdir,copyFile,readFile,writeFile} from 'node:fs/promises';
+import {buildIdentity} from './build-identity.mjs';
 
 // Publish only the standalone studio and generated example recordings.
 // The original app, archived builds, user libraries and development files stay local.
@@ -9,7 +10,8 @@ const outDir='dist-pages';
 const driveClient=loadEnv('production',process.cwd(),'VITE_GOOGLE_CLIENT_ID').VITE_GOOGLE_CLIENT_ID;
 await build({
   configFile:false,envFile:false,publicDir:false,base:'./',
-  define:{__STUDIO_PAGES__:'true','import.meta.env.VITE_GOOGLE_CLIENT_ID':JSON.stringify(driveClient||'')},
+  define:{__STUDIO_PAGES__:'true',__QV_BUILD_ID__:JSON.stringify(buildIdentity(process.cwd())),
+    'import.meta.env.VITE_GOOGLE_CLIENT_ID':JSON.stringify(driveClient||'')},
   plugins:[{name:'studio-entry',enforce:'pre',load(id){
     if(id===resolve('index.tsx'))return `
       import React from 'react';

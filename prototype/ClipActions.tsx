@@ -1,4 +1,5 @@
 import React,{useState} from 'react';
+import {useExperiment} from './experimentContext';
 import {createPortal} from 'react-dom';
 import {ArrowUpRight,Play} from 'lucide-react';
 import {participantLabel,type Study,type Evidence,type Observation} from './model';
@@ -40,13 +41,14 @@ export function ClipPreview({study,task,clip,open,preferred,close,assignmentId}:
 export function ClipActions(props:Props){
   const {study,task,clip,open,preferred,label,description}=props;
   const [playing,play]=useState(false);
+  const experiment=useExperiment();
   const jump=()=>{
     const recordings=study.sessions.find(s=>s.id===task.sessionId)?.recordings??[];
     open(task.id,clip.start,preferredSources(codedIds(recordings,clip),preferred));
   };
   return <>
     <ClipButtons label={label??clipRange(clip)} description={description??[participantLabel(study,task.participantId),conditionTask(task,study),clipRange(clip)].join(' · ')}
-      play={()=>play(true)} jump={jump}/>
+      play={()=>{experiment.event('coding','Opened source',clip.id);play(true)}} jump={jump}/>
     {playing&&<ClipPreview {...props} close={()=>play(false)}/>}
   </>;
 }

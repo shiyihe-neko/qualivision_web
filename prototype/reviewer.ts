@@ -1,7 +1,13 @@
+import {inspectionStatus,inspectionRecordItem} from './evidenceInspection';
+import {reportAliasMap} from './reportAliases';
 import type {AnalysisResult,Recording,ReviewMark,Study} from './model';
-import {reportContent,type ReportOptions} from './reporting';
+import {reportContent,type ReportContent,type ReportOptions} from './reporting';
 import {timeLabel} from './clipEditing';
 import {codedIds} from './recordingEvidence';
+import {comparePlans,type PlanComparison} from './planImpact';
+import {pairedMetrics,type PairMetric} from './pairedStreams';
+import {queryFromRecipe} from './analysisEngine';
+import {markOrigins} from './reporting';
 
 // Local file references never enter the rendered report.
 export type SourceFile={recording:Recording;start:number;end?:number;label:string;fullLabel:string;key:string;file:string};
@@ -9,6 +15,7 @@ export type ReviewRow={person:string;task:string;trial?:number;code:string;strea
 export type MediaMode='none'|'clips'|'full';
 export type MediaLink={url:string;audio:boolean;start?:number;end?:number};
 export type Trace={rows:ReviewRow[];legacy:boolean;missing:number};
+export type SavedReadings={labels:[string,string];values:import('./model').Row[];sides:[Trace,Trace];basis:string};
 function merge(parts:Trace[],keys:WeakMap<ReviewRow,string>):Trace{
   const rows=new Map<string,ReviewRow>(),named=new Set<string>();
   for(const p of parts)for(const r of p.rows){
@@ -22,16 +29,16 @@ function merge(parts:Trace[],keys:WeakMap<ReviewRow,string>):Trace{
   return {rows:[...rows.values()],legacy:parts.some(p=>p.legacy),missing:parts.reduce((n,p)=>n+p.missing,0)};
 }
 const range=(m:{start:number;end?:number})=>timeLabel(m.start)+(m.end===undefined?'':'–'+timeLabel(m.end));
-export function prepareReview(study:Study,options:ReportOptions){
+export function prepareReview(study:Study,options:ReportOptions,sourceStudy:Study=study){
   const selected:AnalysisResult[]=[];
-  const doc=reportContent(study,options,a=>selected.push(a));
-  const aliases=new Map<string,string>();
+  const doc:ReportContent=reportContent(study,options,a=>selected.push(a));
+  const aliases=reportAliasMap(study,selected.flatMap(a=>[...a.origins?.participants??[],a.evidence?.participant??'']).filter(Boolean));
   let nextAlias=1;
   function person(id:string){
     if(!id||options.identifiers)return id;
     if(!aliases.has(id)){
       let candidate:string;
-      do{candidate='R'+String(nextAlias++).padStart(2,'0')}while(identities.has(candidate.toLowerCase()));
+      do{candidate='R'+String(nextAlias++).padStart(2,'0')}while(identities.has(candidate.toLowerCase())||[...aliases.values()].includes(candidate));
       aliases.set(id,candidate);
     }
     return aliases.get(id)!;
@@ -45,6 +52,7 @@ export function prepareReview(study:Study,options:ReportOptions){
   const clean=(s:string)=>options.identifiers||!pattern?s:s.replace(pattern,t=>person(identities.get(t.toLowerCase())??t));
   const clips=new Map(study.evidence.map(e=>[e.id,e])),runs=new Map(study.observations.map(o=>[o.id,o]));
   const sessions=new Map(study.sessions.map(s=>[s.id,s]));
+  for(const check of study.evidenceInspections??[])if(inspectionStatus(study,check)==='current'){const clip=inspectionRecordItem(study,check).clip;if(clip)clips.set(clip.id,clip)}
   const keys=new WeakMap<ReviewRow,string>();
   const files:SourceFile[]=[],indices=new Map<string,number>();
   const definitions=new Map<string,{code:string;stream:string;definition:string}>();
@@ -114,7 +122,18 @@ export function prepareReview(study:Study,options:ReportOptions){
         item.definition=[...new Set(a.origins.marks.filter(m=>m.code&&m.definition).map(m=>clean(m.code+' — '+m.definition)))].join('\n');
       }
       const zones=data.rows.length?a.origins?.zones?.map(z=>({...z,value:clean(z.value)})).filter(z=>data.rows.some(r=>r[z.field]===z.value)):[];
-      return {...data,zones,unavailable:options.evidence&&!a.evidence&&!data.rows.length
+      const recipe=sourceStudy.analysisResults?.find(r=>r.id===a.id)?.recipe;
+      let comparison:SavedReadings|undefined;
+      if(recipe?.figure==='streams'&&recipe.settings.planComparison){
+        const paired=comparePlans(sourceStudy,recipe.settings.planComparison as PlanComparison,queryFromRecipe(recipe)),tasks=[...paired.pairs.values()];
+        const p=recipe.settings,metric=(p.mode==='Statistics'||p.mode==='Timeline'?'Overview':p.mode==='Transitions'?p['tracks.edge']??'Transitions':p['tracks.metric']??'Count') as PairMetric;
+        const metrics=pairedMetrics(tasks,paired.codes,metric);
+        const sides=([0,1] as const).map(side=>trace({...a,evidence:undefined,origins:markOrigins(sourceStudy,tasks.flatMap(t=>t.lanes[side].marks.map(m=>({...m,pair:paired.labels[side]}))))},item.counter)) as [Trace,Trace];
+        comparison={labels:paired.labels.map(clean) as [string,string],sides,values:metrics.map(r=>({Measure:clean(r.name),Unit:r.unit.trim(),A:r.values[0],B:r.values[1],
+          'B − A':r.values[0]===null||r.values[1]===null?null:r.values[1]!-r.values[0]!,'Difference unit':r.unit==='%'?'pp':r.unit.trim()})),
+          basis:clean(`${tasks.length} matched tasks · ${new Set(tasks.map(t=>t.task.participantId)).size} participants · ${paired.denominatorLabel}. Both readings use the same original sample and eligible time. Coverage pools valid eligible seconds; code share uses code assignments. Missing denominators remain missing. Only saved readings can be inspected here.`)};
+      }
+      return {...data,zones,comparison,unavailable:options.evidence&&!a.evidence&&!data.rows.length
         ?(!a.origins?'This older figure has no saved evidence links.':a.origins.clips.length?'The linked clips are unavailable.':'This result has no clip-level links.') :''};
     });
     return {items,all:merge(items,keys)};

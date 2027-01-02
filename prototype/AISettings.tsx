@@ -1,7 +1,11 @@
+import {ProposalHistory} from './ProposalAssist';
+import {ExperimentSettings} from './ExperimentSettings';
+import {researchTiming} from './experiment';
+import {AIActivityHistory} from './AIActivity';
 import React,{useEffect,useState} from 'react';
 import {ArrowLeftRight,BookOpen,ChartNoAxesCombined,ChevronDown,ChevronRight,FileText,FlaskConical,History,Mic,PlugZap,ShieldCheck,Sparkles,Tags} from 'lucide-react';
 import {adapterUrl,CONFIG_KEY,defaults,getAIKey,loadAIConfig,setAIKey} from './aiClient';
-import {effective,eventRows,levelIds,levels,stageIds,stages,type Level,type ResearchRun} from './assistance';
+import {effective,eventRows,levelIds,levels,stageIds,stages,toggleAssistance,onDemandPlan,type Level,type ResearchRun} from './assistance';
 import {useResearch} from './Research';
 import {download,toCsv} from './model';
 import {confirmAction} from './dialogs';
@@ -11,29 +15,34 @@ const icons={preparation:Mic,codebook:BookOpen,coding:Tags,comparison:ArrowLeftR
 const descriptions={off:'No assistance.',demand:'Wait for me to ask.',proactive:'Offer a suggestion that I can open or dismiss.',automatic:'Show a draft immediately for review.'};
 const locations={preparation:'Participants',codebook:'Codebook',coding:'Workspace',comparison:'Compare',analysis:'Analysis',reporting:'Evidence & reporting'};
 export default function AISettings({notify}:{notify:(s:string)=>void}){
-  const {plan,change,active,error}=useResearch();
+  const {plan,change,active,error,study,openEvidence}=useResearch();
   const [showLog,show]=useState(false);
   const enabled=stageIds.filter(s=>plan.levels[s]!=='off');
   const practicing=!!active?.examples;
   const live=effective(plan,'preparation')!=='off'&&!practicing;
   return <div className="ai-settings">
-    <header><h1>AI & research</h1><span>Stage settings save automatically for this project on this browser.</span></header>
+    <header><h1>AI & research</h1><span>AI creates drafts. You decide what to keep and publish.</span></header>
     {error&&<p role="alert">{error}</p>}
     <div className="ai-layout">
       <section className="qv-panel">
         <div className="ai-heading">
           <Sparkles size={18}/><h2>AI assistance</h2>
           <button type="button" className="ai-switch" role="switch" aria-label="AI assistance" aria-checked={plan.enabled}
-            onClick={()=>change({...plan,enabled:!plan.enabled})}>{plan.enabled?'On':'Off'}<i/></button>
+            onClick={()=>change(toggleAssistance(plan,!plan.enabled))}>{plan.enabled?'On':'Off'}<i/></button>
         </div>
-        <p className="ai-summary" role="status">{!plan.enabled?'AI is off. Choose levels now and turn it on when you’re ready.':
-          !enabled.length?'Choose a level below to enable a stage.':practicing?'Practice uses local examples only. No files are sent.':
-          live?'Use Workspace → Transcript to request a draft. Confirm each file before sending.':'To try these stages, select Practice with examples and start a session.'}</p>
+        <p className="ai-summary" role="status">{!plan.enabled?'Turn on AI when you want help.':
+          !enabled.length?'Choose a stage in Advanced.':practicing?'Practice uses local examples only. No files are sent.':
+          live?'Use Ask AI for a draft, or Workspace → Transcript for transcription.':'Use Ask AI in enabled stages for a draft.'}</p>
+        <p className="ai-policy">Requests are confirmed before sending. Drafts stay separate until you review them; AI never publishes a report.</p>
+        <details className="ai-advanced"><summary><ChevronRight size={14}/>Advanced</summary>
+        <AIActivityHistory study={study} open={openEvidence}/>
+        <div className="ai-body"><p>Adjust assistance by stage. These preferences stay in this browser for this project.</p>
+        <button className="qv-text-button" onClick={()=>change(onDemandPlan(plan))}>Use on demand for all stages</button></div>
         <div className="ai-stages">{stageIds.map(id=>{
           const Icon=icons[id],mode=plan.levels[id];
           return <label key={id}>
             <Icon size={17}/><span><b>{stages[id][0]}</b>
-              <small>{practicing?locations[id]+' · '+descriptions[mode]:stages[id][1]}{!practicing&&id!=='preparation'&&mode!=='off'&&<em>Practice only</em>}</small></span>
+              <small>{practicing?locations[id]+' · '+descriptions[mode]:stages[id][1]}{!practicing&&id!=='preparation'&&mode!=='off'&&<em>Compatible proposal service required</em>}</small></span>
             <select aria-label={stages[id][0]+' assistance'} className={mode!=='off'?'chosen':''} value={mode}
               onChange={e=>change({...plan,levels:{...plan.levels,[id]:e.target.value as Level}})}>
               {levelIds.map(k=><option key={k} value={k}>{levels[k]}</option>)}
@@ -42,13 +51,15 @@ export default function AISettings({notify}:{notify:(s:string)=>void}){
         })}</div>
         <details className="ai-help"><summary><ChevronRight size={14}/>How do these levels work?</summary>
           {levelIds.map(k=><p key={k}><b>{levels[k]}</b> · {descriptions[k]}</p>)}
-          <p>Practice demonstrates all four levels. Live transcription always requires confirmation. Automatic suggestions never run in the background.</p>
+          <p>Practice demonstrates all four levels. Live transcription always requires confirmation. Live proposals require confirmation before sending and human review before changing project data.</p>
         </details>
-        <div className="ai-foot"><ShieldCheck size={16}/>Only transcription connects to a model. Try the other stages with practice examples in Research mode.</div>
+        <Connection notify={notify}/>
+        <ResearchPanel showLog={showLog} show={show}/>
+        </details>
+        <div className="ai-foot"><ShieldCheck size={16}/>Configure a compatible service in Advanced. Your existing coding and reports stay under your control.</div>
       </section>
       <div className="ai-side">
-        <ResearchPanel showLog={showLog} show={show}/>
-        <Connection notify={notify}/>
+        <ProposalHistory/>
       </div>
     </div>
     {showLog&&<LogPanel close={()=>show(false)}/>}
@@ -70,6 +81,7 @@ function ResearchPanel({showLog,show}:{showLog:boolean;show:(s:boolean)=>void}){
         <label className="ai-check"><input type="checkbox" checked={examples} onChange={e=>practice(e.target.checked)}/>
           <span>Practice with examples<small>Try all stages locally. No model calls or changes from example decisions.</small></span></label></>}
       {(active?.examples??examples)&&!enabled.length&&<p className="ai-warn">Turn on AI assistance and choose a level for at least one stage to practice.</p>}
+      <ExperimentSettings/>
       <div className="ai-actions">
         {active?<button className="qv-button ai-stop" onClick={stop}>Stop session</button>:
           <button className="qv-button qv-primary" disabled={examples&&!enabled.length} onClick={()=>start(condition,examples)}>Start session</button>}
@@ -101,7 +113,7 @@ function Connection({notify}:{notify:(s:string)=>void}){
       const next={...config,endpoint:adapterUrl(config.endpoint),model:config.model.trim()};
       if(!next.model){message('Enter the model name provided by your service.');return}
       localStorage.setItem(CONFIG_KEY,JSON.stringify(next));setAIKey(next.endpoint,key);save(next);edit(next);
-      message('Connection saved.');notify('Transcription settings saved.');
+      message('Connection saved.');notify('AI service settings saved.');
       track('settings','Changed setup',{source:'transcription',model:next.model});
     }catch{message('Check the service address and browser storage.')}
   }
@@ -113,7 +125,7 @@ function Connection({notify}:{notify:(s:string)=>void}){
     }catch{message('Could not remove this connection. Check browser storage.')}
   }
   return <details className="qv-panel ai-connection">
-    <summary className="ai-heading"><PlugZap size={17}/><h2>Transcription service</h2><span>{saved.model?'Configured':'Not set up'}</span><ChevronDown size={15}/></summary>
+    <summary className="ai-heading"><PlugZap size={17}/><h2>AI service</h2><span>{saved.model?'Configured':'Not set up'}</span><ChevronDown size={15}/></summary>
     <div className="ai-body">
       <p>Use a compatible service for live transcription. This connection is shared across projects in this browser.</p>
       <fieldset disabled={testing}>
@@ -128,7 +140,7 @@ function Connection({notify}:{notify:(s:string)=>void}){
         {status&&<p role="status">{status}</p>}
       </fieldset>
       <details className="ai-help"><summary>Service requirements</summary>
-        <p>A compatible HTTP adapter must accept GET /health and POST /transcribe. Testing sends the key if provided, without media.</p>
+        <p>A compatible HTTP adapter must accept GET /health and POST /transcribe. Proposals use POST /propose with the documented structured response. Testing sends the key if provided, without media.</p>
         <p>After confirmation, the service receives the original file (up to 20 MB), file name, recording and session IDs, model and language. Check its data policy before use.</p>
       </details>
     </div>
@@ -160,6 +172,7 @@ function LogPanel({close}:{close:()=>void}){
         </select>
         <button className="qv-button" onClick={()=>download(title+'.csv',toCsv(rows),'text/csv')}>Export CSV</button>
         <button className="qv-button" onClick={()=>download(title+'.json',JSON.stringify(filtered,null,2),'application/json')}>Export JSON</button>
+        <button className="qv-button" onClick={()=>download(title+'-timing.csv',toCsv(filtered.map(r=>({session:r.id,...researchTiming(r)}))),'text/csv')}>Export timing summary</button>
         {!active&&<button className="qv-text-button" onClick={remove}>Delete {selected?'session':'all logs'}</button>}
       </div>
       <div className="ai-table"><table><thead><tr><th>Time</th><th>Condition</th><th>Stage</th><th>Level</th><th>Interaction</th><th>Source</th></tr></thead>

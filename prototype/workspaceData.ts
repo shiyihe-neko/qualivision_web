@@ -1,3 +1,4 @@
+import {upgradeSources,appendSourceVersion,flagRecordingReferences,replaceTextSource} from './sourceVersions';
 import {normalizeRelations} from './clipRelations';
 import {detachRecordingVersions} from './streamVersions';
 import {resetReviews} from './streamReviews';
@@ -116,57 +117,23 @@ export function addWorkspaceNote(s:Study,o:Pick<Observation,'participantId'> & P
   return {...s,workspaceNotes:[...(s.workspaceNotes??[]),note]};
 }
 export function replaceRecording(study:Study,id:string,fileKey:string,label:string,duration:number,kind:'audio'|'video'){
-  const next=structuredClone(study);
+  const next=structuredClone(upgradeSources(study));
   const session=next.sessions.find(s=>s.recordings.some(r=>r.id===id));
   if(!session||!Number.isFinite(duration)||duration<=0)throw Error('Choose a playable recording with a known duration.');
-  const only=session.recordings.length===1;
-  const trials=next.observations.filter(o=>o.sessionId===session.id);
-  const ids=new Set(trials.map(o=>o.id));
-  const versionImpact=detachRecordingVersions(next,ids,id);
-  const singleFull=only&&trials.length===1&&trials[0].start===0&&trials[0].end===session.duration;
-  if(!singleFull&&only&&trials.some(o=>o.end>duration))throw Error('This file is shorter than the existing task boundaries. Import it as a new session.');
   const source=session.recordings.find(r=>r.id===id)!;
-  Object.assign(source,{src:'',fileKey,path:label,label,duration,kind,offset:0});
-  const clearCuts=only&&trials.some(task=>task.workspaceCuts?.length);
-  if(clearCuts)for(const task of trials)delete task.workspaceCuts;
-  if(singleFull)trials[0].end=duration;
-  if(only)session.duration=duration;
-  const affected=(items?:string[])=>!items?.length||items.includes(id);
-  const removed=new Set<string>();
-  next.evidence=next.evidence.filter(e=>{
-    if(!ids.has(e.observationId)||!affected(e.recordingIds))return true;
-    const rest=(e.recordingIds??session.recordings.map(r=>r.id)).filter(x=>x!==id);
-    if(!rest.length){removed.add(e.id);return false}
-    if(e.excerpt?.recordingId===id)delete e.excerpt;
-    e.recordingIds=rest;e.mediaTimes=e.mediaTimes?.filter(t=>t.recordingId!==id);
-    return true;
-  });
-  next.assignments=next.assignments.filter(a=>!removed.has(a.evidenceId));
-  next.assignments=normalizeRelations(next).assignments;
-  next.workspaceNotes=(next.workspaceNotes??[]).filter(n=>{
-    if(!n.observationId||!ids.has(n.observationId)||!n.recordingIds?.includes(id))return true;
-    n.recordingIds=n.recordingIds.filter(r=>r!==id);
-    return n.recordingIds.length>0;
-  });
-  for(const o of trials){
-    resetReviews(o);
-    if(o.cameraOutcomes)delete o.cameraOutcomes[id];
-    if(only){delete o.outcome;delete o.additionalSubmissions}
-    else for(const v of [o.outcome,...(o.additionalSubmissions??[]).map(x=>x.value),...Object.values(o.cameraOutcomes??{})]){
-      if(v)v.evidenceIds=v.evidenceIds.filter(k=>!removed.has(k));
-    }
-  }
-  const linked=(m:Material)=>m.sessionId===session.id&&(m.recordingId===id||m.scopeRecordingId===id||(only&&!!m.transcriptSessionId));
-  const transcripts=next.materials?.filter(linked)??[];
-  next.materials=next.materials?.filter(m=>!linked(m)).map(m=>m.sessionId===session.id&&m.id===id?
-    {...m,src:'',fileKey,label,path:label,kind,duration,annotations:undefined}:m);
-  next.transcripts=next.transcripts.filter(t=>t.sessionId!==session.id||(t.recordingId!==id&&(!only||!!t.recordingId)));
+  const trials=next.observations.filter(o=>o.sessionId===session.id),ids=new Set(trials.map(o=>o.id));
+  const lastTranscript=Math.max(0,...next.transcripts.filter(t=>t.sessionId===session.id&&(!t.recordingId||t.recordingId===id)).map(t=>t.end));
+  const lastTime=Math.max(lastTranscript,...trials.map(o=>o.end+source.offset),...next.evidence.filter(e=>ids.has(e.observationId)).flatMap(e=>(e.mediaTimes??[]).filter(t=>t.recordingId===id).map(t=>t.end??t.start)));
+  if(duration<lastTime)throw Error('This recording is shorter than existing task or source references. Keep this source and add the shorter file separately.');
+  const previous=source.sourceRevision!;
+  Object.assign(source,{src:'',fileKey,path:label,label,duration,kind});
+  appendSourceVersion(next,source,'replace',previous);
+  flagRecordingReferences(next,source,previous);
+  for(const m of next.materials??[])if(m.id===id)Object.assign(m,{src:'',fileKey,path:label,label,duration,kind,sourceId:source.sourceId,sourceRevision:source.sourceRevision});
+  for(const o of trials)resetReviews(o);
   if(!isStudy(next))throw Error('This change would invalidate study links. The original recording was kept.');
-  const results=study.observations.filter(o=>ids.has(o.id)).reduce((n,o)=>n+Number(hasOutcome(o.cameraOutcomes?.[id]))+
-    (only?Number(hasOutcome(o.outcome))+(o.additionalSubmissions?.length??0):0),0);
-  const scriptCount=transcripts.length+Number(study.transcripts.length>next.transcripts.length&&!transcripts.some(m=>m.transcriptSessionId));
-  const summary='Replace '+study.sessions.find(x=>x.id===session.id)!.recordings.find(r=>r.id===id)!.label+' with '+label+'? This clears '+removed.size+' single-source clips, '+((study.workspaceNotes?.length??0)-next.workspaceNotes.length)+' timed notes, '+scriptCount+' recording files with their annotations, and '+results+' linked outcomes. Shared clips keep their other sources. Participant notes and shared participant outcomes stay. All '+trials.length+' affected tasks return to review.'+(clearCuts?' Workspace playback exclusions will be cleared.':'')+versionImpact;
-  return {next,summary};
+  const count=next.evidence.filter(e=>e.sourceAnchors?.some(a=>a.sourceId===source.sourceId&&a.review)).length;
+  return {next,summary:'Replace '+study.sessions.find(s=>s.id===session.id)!.recordings.find(r=>r.id===id)!.label+' with '+label+'?\nKeep all coding, alternatives, transcript excerpts, notes, outcomes and task boundaries. '+count+' clips and linked transcripts need source review. Their original references remain available.'};
 }
 
 export function replaceText(s:Study,m:Material,label:string,text:string):Study{
@@ -177,9 +144,9 @@ export function replaceText(s:Study,m:Material,label:string,text:string):Study{
     const r=session.recordings.find(x=>x.id===m.recordingId)!;
     validateRecordingCues(cues,r.duration??session.duration+r.offset);
   }
-  const next=structuredClone(s);
-  if(m.transcriptSessionId)next.transcripts=next.transcripts.filter(t=>t.sessionId!==m.transcriptSessionId||t.recordingId!==m.recordingId);
-  next.materials=[...(next.materials??[]).filter(x=>x.id!==m.id),{...m,label,path:label,text,src:'',fileKey:undefined,annotations:[],passageTimes:undefined,transcriptSessionId:undefined,transcriptOrigin:'uploaded',textMode:isTaskScript(m)&&hasTranscriptTimes(text)?'timed':'static'}];
+  const next=replaceTextSource(s,m,label,text);
+  const item=next.materials!.find(x=>x.id===m.id)!;
+  item.textMode=isTaskScript(m)&&hasTranscriptTimes(text)?'timed':'static';
   if(!isStudy(next))throw Error('Check the new file and its links.');
   return next;
 }

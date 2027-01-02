@@ -1,10 +1,10 @@
 import type {Code,Evidence,Row,Study} from './model';
 import type {Builder} from './chartBuilder';
 import {entries} from './clipRelations';
-import {metricIncludesClip} from './analysisData';
+import {metricIncludesClip,descendantIds} from './analysisData';
 
 export type ChartMark={clip:Evidence;code:Code};
-export type ChartSelection={title:string;items:ChartMark[][];taskIds?:string[];contextOnly?:boolean};
+export type ChartSelection={rows?:Row[];fields?:Record<string,string>;title:string;items:ChartMark[][];taskIds?:string[];contextOnly?:boolean};
 
 // A match can be an ordered transition. Never group by display name or task name.
 export function comparisonCases(study:Study,selection:ChartSelection){
@@ -39,17 +39,18 @@ export function builderSelection(b:Builder,split:boolean,datum:Row,rows:Row[]){
 }
 
 export function measureSelection(study:Study,rows:Row[],keys:string[],title:string):ChartSelection{
-  const taskIds=[...new Set(rows.map(r=>String(r.observation_id)))];
+  const taskIds=[...new Set(rows.flatMap(r=>r.observation_id?[String(r.observation_id)]:[]))];
   const codes=new Map<string,Set<string>>();
   for(const r of rows){
     const id=String(r.observation_id);
     if(!codes.has(id))codes.set(id,new Set());
     if(r.code_id)codes.get(id)!.add(String(r.code_id));
   }
+  const selectedCodes=new Set(keys.filter(k=>k.startsWith('code:')).flatMap(k=>[...descendantIds(study,k.slice(5))]));
   const contextOnly=!metricIncludesClip(keys,true)&&!metricIncludesClip(keys,false);
   const items=entries(study).filter(({clip,code})=>{
     const ids=codes.get(clip.observationId);
-    return ids&&(!ids.size||ids.has(code.id))&&(contextOnly||metricIncludesClip(keys,clip.end===undefined));
+    return ids&&(!selectedCodes.size||selectedCodes.has(code.id))&&(!ids.size||ids.has(code.id))&&(contextOnly||metricIncludesClip(keys,clip.end===undefined));
   }).map(m=>[m]);
-  return {title,taskIds,items,contextOnly};
+  return {title,taskIds,items,contextOnly,rows,fields:Object.fromEntries(keys.map(key=>[key,key.startsWith('external_')?key.slice(9):key]))};
 }

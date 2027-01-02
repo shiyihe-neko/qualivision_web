@@ -1,3 +1,8 @@
+import {sameCommandState,equalCommandValue} from './projectCommands';
+import {codeChangeImpact,commitCodeChange} from './codeChangeImpact';
+import {CodeChangePreview} from './CodeChangePreview';
+import {useExperiment,withExperiment} from './experimentContext';
+import {renameCodebook} from './identityRegistry';
 import './codeEditor.css';
 import {CombineCodes,combinable} from './CombineCodes';
 import {RelationshipHistory} from './RelationshipHistory';
@@ -125,6 +130,11 @@ export default function Codebook({ study, setStudy, openEvidence, notify }: Prop
     <section className="qv-panel cu-nav" aria-label="Codebook">
       <header className="ce-library">
         <strong>Codebooks</strong>
+        <button className="qv-icon-button" title={'Rename codebook · '+book} aria-label="Rename codebook" onClick={async()=>{
+          const name=await requestText('Change the display name. Codes, evidence and analysis links stay connected.',{title:'Rename codebook',field:'Name',initial:book,submit:'Rename'});
+          if(name===null)return;
+          try{const next=renameCodebook(study,code.bookId??book,name);setStudy(s=>s===study?next:s);notify('Codebook renamed. References kept.')}catch(e){notify((e as Error).message)}
+        }}><Pencil size={15}/></button>
         {inBook.some(c=>!c.archived)&&<button className="qv-icon-button" aria-label="Duplicate codebook" title={'Duplicate codebook · '+book} onClick={()=>duplicate(true)}><Copy size={15}/></button>}
       </header>
       <nav className="cu-books" aria-label="Codebooks">
@@ -189,7 +199,7 @@ export default function Codebook({ study, setStudy, openEvidence, notify }: Prop
       </div>
       {code.definition&&<p className="cu-definition">{code.definition}</p>}
       {mergedInto&&<div className="merge-undo"><span>Previously merged into “{mergedInto.targetLabel}”. Restoring this code only reopens its definition.</span></div>}
-      {undoMerge?.after===study&&<div className="merge-undo" role="status">
+      {undoMerge&&sameCommandState(undoMerge.after,study)&&<div className="merge-undo" role="status">
         <span>Merged {undoMerge.source} into {undoMerge.target}. You can undo this before the next edit or leaving Codebook.</span>
         <button className="qv-text-button" onClick={()=>{setStudy(undoMerge.before);remember(undefined);setTab('usage');notify('Merge undone')}}><RotateCcw size={14}/>Undo merge</button>
       </div>}
@@ -208,7 +218,7 @@ export default function Codebook({ study, setStudy, openEvidence, notify }: Prop
       <RecodeNotice area="codebook"/>
       {tab==='relations'?<div className="rel-section"><RelationshipHistory key={code.id} study={study} code={code} open={openEvidence}/></div>
       :tab==='hierarchy'?<CodeHierarchy key={book} study={study} codes={inBook} selected={code} pick={navigate} edit={()=>manage(true)}
-        undoCode={lastMove?.study===study&&bookOf(lastMove.code)===book?lastMove.code:undefined}
+        undoCode={lastMove&&sameCommandState(lastMove.study,study)&&bookOf(lastMove.code)===book?lastMove.code:undefined}
         commit={(next,undoCode)=>{rememberMove(undoCode?{study:next,code:undoCode}:undefined);setStudy(next)}}/>
       :tab==='history'?<RevisionHistory key={JSON.stringify([code.id,code.version,historyTarget?.version])} study={study} code={code}
         usage={uses} inspect={openUses} restore={snapshot=>{setRestore(snapshot);beginEdit(code)}}
@@ -228,6 +238,8 @@ export default function Codebook({ study, setStudy, openEvidence, notify }: Prop
 
 type EditorProps=Pick<Props,'study'|'setStudy'|'notify'>&{book?:string};
 function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fromText}:EditorProps & {restore?:Code;fromText?:boolean;current?:Code;close:(saved?:Code)=>void;choose?:(id:string)=>void}){
+  const experiment=useExperiment();
+  const [editingBase]=useState(current);
   const [draft,setDraft]=useState<Code>(()=>{
     if(current&&restore)return restoreDraft(study,current,restore);
     if(current)return {...current};
@@ -255,7 +267,12 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
   const unchanged=current&&!versionDiff(current,{...draft,label:draft.label.trim()}).length;
   useDraftWarning((!!reason.trim())||(current?JSON.stringify(current)!==JSON.stringify(draft):!!(draft.label.trim()||draft.definition.trim()||creatingBook&&bookName)));
   const [error,setError]=useState('');
-  const canSave=!!draft.label.trim()&&!!bookName&&!bookError&&!unchanged;
+  const codeChangedElsewhere=!!editingBase&&!equalCommandValue(editingBase,current);
+  const canSave=!!draft.label.trim()&&!!bookName&&!bookError&&!unchanged&&!codeChangedElsewhere;
+  const impact=React.useMemo(()=>{
+    if(!current||!canSave||!experiment.features.impactPreview)return undefined;
+    try{return withExperiment(experiment,'impactPreview',()=>codeChangeImpact(study,current,draft))}catch{return undefined}
+  },[study,current,draft,canSave,experiment.features.impactPreview]);
   const save = () => {
     if (!canSave) return;
     const before = study.codes.find(c => c.id === draft.id) ?? null;
@@ -263,7 +280,14 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
     if(after.parentId&&!study.codes.some(c=>c.id===after.parentId&&bookOf(c)===bookOf(after)&&(!c.textOnly||after.textOnly))){setError('Choose a compatible parent code.');return}
     if (after.parentId && descendantIds(study, after.id).has(after.parentId)) { setError("Parent-child relationships cannot form a cycle."); return; }
     const note=reason.trim()||(before?'':fromText?'Created while coding text':'Code created');
-    setStudy(p => reviseStreams(p,{ ...p, codes: before ? p.codes.map(c => c.id === after.id ? after : c) : [...p.codes, after], revisions: [...p.revisions, { id: uid('revision'), codeId: after.id, at: new Date().toISOString(), reason: note, before, after }] }));
+    if(before){
+      if(!impact){setError('Check the proposed code settings before saving.');return}
+      // Preview freshness is checked again inside the root project command.
+      setStudy(p=>commitCodeChange(p,current!,draft,note,impact.token));
+    }else setStudy(p=>{
+      if(p.codes.some(c=>c.id===after.id))throw Error('This code was created elsewhere. Reopen it before saving.');
+      return reviseStreams(p,{...p,codes:[...p.codes,after],revisions:[...p.revisions,{id:uid('revision'),codeId:after.id,at:new Date().toISOString(),reason:note,before:null,after}]});
+    });
     close(after);
   };
   const [swatches]=useState(()=>[...new Set([draft.color,...colorChoices(study.codes,draft),'#7659cd','#0070c9','#128478','#d87816','#c74277','#51597e'])].slice(0,7));
@@ -336,7 +360,9 @@ function CodeEditor({book,restore,study,setStudy,notify,current,close,choose,fro
         </select></label>
       </div>
       {bookError&&<div role="alert">{bookError}</div>}
-      {current&&<ChangeImpact study={study} code={current} uses={currentUses} draft={draft}/>}
+      {codeChangedElsewhere&&<div role="alert">This code changed elsewhere. Your draft is kept here; reopen the code to edit its current version.</div>}
+      {current&&!impact&&<ChangeImpact study={study} code={current} uses={currentUses} draft={draft}/>}
+      {current&&impact&&<CodeChangePreview study={study} code={current} impact={impact}/>}
       {reasonField}
       {error&&<div role="alert">{error}</div>}
     </div>

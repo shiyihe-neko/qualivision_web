@@ -1,9 +1,16 @@
+import {measureValueKey} from './identityRegistry';
 import { Code, Observation, Outcome, Study } from './model';
 
 import {streamKey} from './codeGroups';
 export const streamOf = streamKey;
 export const streamsOf = (s: Study) => [...new Set(s.codes.filter(c=>!c.textOnly).map(streamOf))];
 export const emptyOutcome = (): Outcome => ({ colors: [], evidenceIds: [], note: '' });
+// Compatibility for an older importer-generated caption. Keep the stored
+// provenance and all other (including user-authored) notes unchanged.
+export function outcomeDisplayNote(value?:Outcome){
+  const imported='Original submitted colors and PNG. Metrics are imported unchanged from Scientific_Result_all.csv.';
+  return value?.materialId&&value.note===imported?'':value?.note??'';
+}
 export function parsePalette(input: string) {
   const colors = input.split(/[\s,;]+/).filter(Boolean);
   if (colors.some(c => !/^#?[\da-f]{6}$/i.test(c))) throw new Error('Use six-digit HEX values, e.g. #3468AB.');
@@ -43,12 +50,12 @@ export function paletteMetrics(colors: string[]) {
     ...(distances.length ? { 'Min RGB gap': +Math.min(...distances).toFixed(1) } : {}),
   };
 }
-export function measures(s: Study, o: Observation) {
+export function measures(s: Study, o: Observation,stable=false) {
   const values: Record<string, number> = {};
   for (const d of s.datasets) {
     const row = d.rows.find(r => String(r[d.key]) === (d.grain === 'participant' ? o.participantId : o.id));
     for (const [key,value] of Object.entries(row ?? {}))
-      if (key !== d.key && typeof value === 'number') values[d.name + ' · ' + key] = value;
+      if (key !== d.key && typeof value === 'number') values[stable?measureValueKey(d,key):d.name + ' · ' + key] = value;
   }
   return values;
 }

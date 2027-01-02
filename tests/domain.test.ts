@@ -1,3 +1,21 @@
+import './evidenceInspection.test';
+import './p0Research.test';
+import './comparisonInputs.test';
+import './measureImport.test';
+import './definitionSentence.test';
+import './reportChecks.test';
+import './aiProvenance.test';
+import './liveFieldsCompatibility.test';
+import './reportAliases.test';
+import './directoryBackup.test';
+import './aiProposals.test';
+import './reportVersions.test';
+import './statisticsCatalogue.test';
+import './planImpact.test';
+import './transcriptionReview.test';
+import './analysisDependencies.test';
+import './projectCommands.test';
+import './identitySources.test';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createSample} from '../prototype/samples';
@@ -454,48 +472,39 @@ test('participant outcome follows the person, camera outcomes stay inside a task
  assert.equal(outcomesFor(s,s.observations[3]).filter(x=>x.value).length,0);
  assert.ok(isStudy(JSON.parse(JSON.stringify(s))));
 });
-test('replacing a single recording removes its evidence, scripts, task outcomes and timed notes only',()=>{
+test('replacing a single recording retains evidence, scripts, task outcomes and timed notes for source review',()=>{
  let s=colorStudy();const o=s.observations[0],r=s.sessions[0].recordings[0];
- s=addWorkspaceNote(s,o,'participant memo');
- s=addWorkspaceNote(s,o,'watch here',[r.id],2,4);
+ s=addWorkspaceNote(s,o,'participant memo');s=addWorkspaceNote(s,o,'watch here',[r.id],2,4);
  assert.throws(()=>addWorkspaceNote(s,o,'bad',['other'],2));
  s=saveOutcome(s,o,'participant',{colors:[],note:'keep',evidenceIds:[]});
- const {next}=replaceRecording(s,r.id,'new','v2.mp4',16,'video');
- assert.equal(next.observations[0].end,16);
- assert.equal(next.observations[0].outcome,undefined);
- assert.ok(!next.evidence.some(e=>e.observationId===o.id));
- assert.ok(!next.transcripts.some(t=>t.recordingId===r.id));
- assert.deepEqual(next.observations[1],s.observations[1]);
- assert.equal(next.participants[0].sharedOutcome?.note,'keep');
- assert.deepEqual(next.workspaceNotes?.map(n=>n.text),['participant memo']);
- assert.equal(s.workspaceNotes?.length,2);assert.ok(s.observations[0].outcome);
- assert.ok(isStudy(next));
+ assert.throws(()=>replaceRecording(s,r.id,'short','short.mp4',16,'video'),/shorter/);
+ const {next}=replaceRecording(s,r.id,'new','v2.mp4',s.sessions[0].duration,'video');
+ assert.equal(next.observations[0].end,o.end);assert.deepEqual(next.observations[0].outcome,o.outcome);
+ assert.equal(next.evidence.length,s.evidence.length);assert.deepEqual(next.assignments,s.assignments);
+ assert.deepEqual(next.transcripts,s.transcripts);assert.equal(next.participants[0].sharedOutcome?.note,'keep');
+ assert.deepEqual(next.workspaceNotes?.map(n=>n.text),['participant memo','watch here']);
+ assert.ok(next.evidence.find(e=>e.observationId===o.id)?.sourceAnchors?.some(a=>a.review==='required'));
+ assert.equal(s.workspaceNotes?.length,2);assert.ok(isStudy(next));
 });
-test('replacing one camera removes its results but retains evidence and notes for surviving views',()=>{
+test('replacing one camera preserves both source bindings and flags only changed recording references',()=>{
  let s=upgradeMaterials(createSample('tasks'));const o=s.observations[0],[r,a]=s.sessions[0].recordings;
  const result={colors:['#111111'],note:'ok',evidenceIds:[]};
  for(const key of ['trial',r.id,a.id])s=saveOutcome(s,o,key,result);
- s=addWorkspaceNote(s,o,'two cameras',[r.id,a.id],5);
- s=addWorkspaceNote(s,o,'one camera',[r.id],6);
+ s=addWorkspaceNote(s,o,'two cameras',[r.id,a.id],5);s=addWorkspaceNote(s,o,'one camera',[r.id],6);
  const {next}=replaceRecording(s,r.id,'v2','v2.mp4',96,'video');
- assert.equal(next.workspaceNotes?.length,1);
- assert.deepEqual(next.workspaceNotes?.[0].recordingIds,[a.id]);
- assert.deepEqual(next.evidence[0].recordingIds,[a.id]);
- assert.ok(next.observations[0].cameraOutcomes?.[a.id]);
- assert.ok(next.observations[0].outcome);
- assert.ok(!next.observations[0].cameraOutcomes?.[r.id]);
- assert.equal(next.observations[1].reviewed,false);assert.equal(next.observations[2].reviewed,true);
- assert.ok(isStudy(next));
+ assert.equal(next.workspaceNotes?.length,2);assert.deepEqual(next.workspaceNotes?.[0].recordingIds,[r.id,a.id]);
+ assert.deepEqual(next.evidence[0].recordingIds,s.evidence[0].recordingIds);
+ const anchors=next.evidence[0].sourceAnchors!;assert.equal(anchors.filter(x=>x.review).length,1);
+ assert.ok(next.observations[0].cameraOutcomes?.[a.id]);assert.ok(next.observations[0].cameraOutcomes?.[r.id]);
+ assert.ok(next.observations[0].outcome);assert.equal(next.observations[1].reviewed,false);assert.equal(next.observations[2].reviewed,true);assert.ok(isStudy(next));
 });
-test('script replacement clears its text codes without deleting video codes',()=>{
+test('script replacement preserves text codes and video coding while marking the former source for review',()=>{
  const s=colorStudy();const m=taskTranscriptMaterials(s,'P01')[0];
  const coded=patchMaterial(s,m,{annotations:[{id:'a1',codeId:s.codes[0].id,codeVersion:1,quote:'Start',text:''}]});
- assert.ok(isStudy(coded));
- const next=replaceText(coded,m,'new.txt','Updated');
- assert.equal(next.materials?.find(x=>x.id===m.id)?.annotations?.length,0);
- assert.deepEqual(next.evidence,s.evidence);assert.deepEqual(next.assignments,s.assignments);
- assert.equal(next.transcripts.some(t=>t.recordingId===m.recordingId),false);
- assert.throws(()=>replaceText(coded,m,'bad.srt','No timestamps'));
+ const next=replaceText(coded,m,'new.txt','Updated'),note=next.materials?.find(x=>x.id===m.id)?.annotations?.[0];
+ assert.equal(note?.id,'a1');assert.equal(note?.quote,'Start');assert.equal(note?.anchor?.review,'required');
+ assert.deepEqual(next.evidence.map(({sourceAnchors,...e})=>e),s.evidence);assert.deepEqual(next.assignments,s.assignments);
+ assert.equal(next.transcripts.some(t=>t.recordingId===m.recordingId),false);assert.throws(()=>replaceText(coded,m,'bad.srt','No timestamps'));assert.ok(isStudy(next));
 });
 test('one batch supports a primary recording, extra angle, interview and shared outcome',()=>{
  const b=mixedBatch();b.sources=b.sources.slice(0,2);const [video,text]=b.sources;
@@ -673,7 +682,7 @@ test('online rows accept independent scope, role, outcome and an optional record
   assert.throws(()=>parse('P01','','','unknown','interview','yes','exit.txt',url));
   assert.throws(()=>parse('P01','','','participant','interview','maybe','exit.txt',url));
 });
-test('recording scope requires a unique view, stays independent of timed text and clears only that view on replacement',()=>{
+test('recording scope requires a unique view, stays independent of timed text and retains its references on replacement',()=>{
   const video={...scopeFile('main','task','A','Theme'),kind:'video' as const,duration:60,relative:'main.mp4',
     ...toSlot({scope:'task',materialRole:'recording',asOutcome:false},'task:Theme')};
   const camera={...video,id:'second',relative:'top.mp4',...toSlot({scope:'task',materialRole:'camera',asOutcome:false},'task:Theme')};
@@ -687,7 +696,8 @@ test('recording scope requires a unique view, stays independent of timed text an
   const other=replaceRecording(s,'main','new-file','other.mp4',60,'video').next;
   assert.equal(other.materials!.some(x=>x.id==='script'),true);
   const next=replaceRecording(s,'second','new-file','new.mp4',60,'video').next;
-  assert.equal(next.materials!.some(x=>x.id==='script'),false);
+  assert.equal(next.materials!.some(x=>x.id==='script'),true);
+  assert.equal(next.materials!.find(x=>x.id==='script')!.recordingAnchor?.review,'required');
   assert.equal(next.materials!.some(x=>x.id==='general'),true);
   const invalid=structuredClone(s);invalid.materials!.find(x=>x.id==='script')!.scopeRecordingId='missing';
   assert.equal(isStudy(invalid),false);
@@ -769,7 +779,7 @@ test('unique extension matching is opt-in and never matches ambiguous siblings o
   assert.equal(propose(group,a,false,'',undefined,true).changes.length,0);
   assert.equal(propose(folderStudy([b]),b,false,'',saveRules([a,group.sources.at(-1)!]),true).changes.length,0);
 });
-test('extra submissions survive single-session import and are cleared on replacing their sole recording',()=>{
+test('extra submissions survive import and replacing their sole recording',()=>{
   const items=['final.png','final-2.png','final-3.png'].map(label=>({
     ...item({id:label,path:label,label,kind:'image',role:'reference',duration:0}),
     assignment:{scope:'task' as const,materialRole:'submission' as const,asOutcome:true}
@@ -777,8 +787,8 @@ test('extra submissions survive single-session import and are cleared on replaci
   const s=commitSession(newStudy('One'),[{...item(),assignment:{scope:'task',materialRole:'recording',asOutcome:false}},...items],[],'Design','A');
   assert.equal(s.observations[0].additionalSubmissions?.length,2);
   const after=replaceRecording(s,'import-video','new','new.mp4',80,'video').next;
-  assert.equal(after.observations[0].additionalSubmissions,undefined);
-  assert.equal(outcomesFor(after,after.observations[0]).filter(r=>r.value).length,0);
+  assert.deepEqual(after.observations[0].additionalSubmissions,s.observations[0].additionalSubmissions);
+  assert.equal(outcomesFor(after,after.observations[0]).filter(r=>r.value).length,3);
   assert.ok(isStudy(after));
 });
 
@@ -964,10 +974,11 @@ test('single-file replacement retains outcome assignment and other files, reject
   s=saveOutcome(s,o,'trial',{materialId:m.id,note:'old',evidenceIds:[s.evidence[0].id],colors:[]});
   const {next}=replaceFile(s,m,'fresh','updated.json',0,'{"new":true}');
   assert.equal(next.observations[0].outcome?.materialId,m.id);
-  assert.equal(next.observations[0].outcome?.note,'');
-  assert.deepEqual(next.evidence,s.evidence);
+  assert.equal(next.observations[0].outcome?.note,'old');
+  assert.deepEqual(next.evidence.map(({sourceAnchors,...e})=>e),s.evidence);
   assert.equal(next.materials?.find(x=>x.id===m.id)?.text,'{"new":true}');
-  assert.deepEqual(next.materials?.find(x=>x.id===m.id)?.annotations,[]);
+  assert.equal(next.materials?.find(x=>x.id===m.id)?.annotations?.[0].id,'note');
+  assert.equal(next.materials?.find(x=>x.id===m.id)?.annotations?.[0].anchor?.review,'required');
   assert.throws(()=>replaceFile(s,m,'k','image.png',0));
   const transcript=participantMaterials(s,o.participantId).find(x=>x.recordingId)!;
   assert.throws(()=>replaceFile(s,transcript,'k','wrong.srt',0,'1\n00:00:00,000 --> 00:50:00,000\nx'));
@@ -1025,7 +1036,7 @@ test('legacy completion preserves other codebooks across a code revision and rec
   assert.ok(checked.observations[0].reviewed);
   assert.deepEqual(checked.observations[0].streamReviews?.filter(r=>r.stream==='Behavior').map(r=>r.versions.find(v=>v.id==='Explore')?.version),[1,2]);
   assert.deepEqual(checked.evidence,s.evidence);
-  const replaced=replaceRecording(checked,s.sessions[0].recordings[0].id,'other','other.mp4',16,'video').next;
+  const replaced=replaceRecording(checked,s.sessions[0].recordings[0].id,'other','other.mp4',checked.sessions[0].duration,'video').next;
   assert.deepEqual(progress(replaced,replaced.observations[0]).done,[]);
   assert.ok(checked.observations[0].reviewed);
 });
@@ -4220,11 +4231,11 @@ test('file and outcome names stay aligned through rename, replace, reload and de
   const deleted=removeFile(saved,files[0]).next;
   assert.ok(!deleted.observations[0].outcome);
   assert.ok(!participantMaterials(deleted,o.participantId).some(x=>x.id===m.id));
-  assert.deepEqual(deleted.evidence,study.evidence);
+  assert.deepEqual(deleted.evidence.map(({sourceAnchors,...e})=>e),study.evidence);
   assert.deepEqual(deleted.assignments,study.assignments);
 });
 
-test('supplemental outcomes keep their scope and clear stale clip links when replaced or deleted',()=>{
+test('supplemental outcomes keep scope and clip links across replacement; explicit deletion clears links',()=>{
   const study=upgradeMaterials(createSample('tasks')),o=study.observations[0];
   const file=sourceMaterial(study,o,{scope:'condition',materialRole:'submission',asOutcome:true},
     {id:'shared-file',kind:'text',label:'result.txt',text:'result'});
@@ -4237,7 +4248,7 @@ test('supplemental outcomes keep their scope and clear stale clip links when rep
   assert.equal(row.scope,'condition');
   assert.ok(!outcomesFor(next,next.observations.find(x=>x.participantId!==o.participantId)!).some(r=>r.value?.materialId===file.id));
   const revised=replaceFile(next,next.materials!.find(m=>m.id===file.id)!,'new-key','new.txt',0,'updated').next;
-  assert.deepEqual(revised.evidence[0].linkedMaterialIds,[]);
+  assert.deepEqual(revised.evidence[0].linkedMaterialIds,[file.id]);
   assert.equal(outcomesFor(revised,revised.observations[0]).find(r=>r.value?.materialId===file.id)?.label,'new.txt');
   const removed=removeFile(next,file).next;
   assert.deepEqual(removed.evidence[0].linkedMaterialIds,[]);
@@ -5095,8 +5106,9 @@ test('one upload flow offers preservation for original recordings and separately
   for(const [name,duration,revised] of [['source.mp4',r.duration!,true],['source.mp4',r.duration!+1,false],['different.mp4',r.duration!,false]] as const){
     const result=reviewUpload(s,m,'new',name,duration,undefined,revised);
     assert.equal(result.original,false);
-    assert.ok(result.change.next.evidence.length<s.evidence.length);
-    assert.match(result.change.summary,/clears/);
+    assert.equal(result.change.next.evidence.length,s.evidence.length);
+    assert.ok(result.change.next.evidence.some(e=>e.sourceAnchors?.some(a=>a.review)));
+    assert.match(result.change.summary,/Keep all coding/);
   }
 });
 test('task CSV retains the filtered order, task IDs and file details',()=>{
@@ -6004,6 +6016,7 @@ test('native Sheets stores editable typed rows, linked task data and large text 
  assert.throws(()=>readTables(book),/formulas/);
 });
 test('Sheets updates one native workbook, catches external changes and preserves offline data',async()=>{
+ const savedIDB=globalThis.indexedDB;globalThis.indexedDB=new IDBFactory();
  const project=newStudy('Sheet example');
  const revision=prepareSave(null,{active:project.id,projects:[project]},'browser').journals[0].entries[0];
  const session={token:'fake-token',account:'test',expires:Date.now()+100000};
@@ -6087,11 +6100,13 @@ test('Sheets updates one native workbook, catches external changes and preserves
    await assert.rejects(listBackups({...session,expires:1}),/Reconnect/);
    assert.equal(calls,before);
  }finally{
+   globalThis.indexedDB=savedIDB;
    globalThis.fetch=saved;
    if(original)Object.defineProperty(globalThis,'localStorage',original);else Reflect.deleteProperty(globalThis,'localStorage');
  }
 });
 test('restoring a reviewed live sheet advances the baseline without permitting later external edits to be overwritten',async()=>{
+ const savedIDB=globalThis.indexedDB;globalThis.indexedDB=new IDBFactory();
  const project=newStudy('Restore and continue');
  const revision=prepareSave(null,{active:project.id,projects:[project]},'browser').journals[0].entries[0];
  const session={token:'fake-token',account:'test',expires:Date.now()+100000};
@@ -6123,44 +6138,63 @@ test('restoring a reviewed live sheet advances the baseline without permitting l
   editTitle('A later external edit');await assert.rejects(write({...next,subtitle:'Another local edit'}),DriveConflict);
   assert.equal(writes,2);
  }finally{
+   globalThis.indexedDB=savedIDB;
   globalThis.fetch=savedFetch;
   if(savedStorage)Object.defineProperty(globalThis,'localStorage',savedStorage);else Reflect.deleteProperty(globalThis,'localStorage');
  }
 });
-test('native Google Sheets history exports a selected revision, without pinning or sending credentials to the export host',async()=>{
- const p=newStudy('Earlier sheet');
- const revision=prepareSave(null,{active:p.id,projects:[p]},'browser').journals[0].entries[0];
+async function revisionExcel(tables:ReturnType<typeof projectTables>){
  const zip=new JSZip(),names:string[]=[],rels:string[]=[];
- for(const [name,rows] of projectTables(p,revision)){
+ const escape=(v:unknown)=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+ for(const [name,rows] of tables){
    const i=names.length+1;
-   names.push('<sheet name="'+name+'" r:id="r'+i+'"/>');
+   names.push('<sheet name="'+escape(name)+'" r:id="r'+i+'"/>');
    rels.push('<Relationship Id="r'+i+'" Target="worksheets/sheet'+i+'.xml"/>');
    const body=rows.map((row,r)=>'<row>'+row.map((v,c)=>{
      if(v===null)return '';
      const ref=String.fromCharCode(c+65)+(r+1);
-     return typeof v==='number'?'<c r="'+ref+'"><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t>'+v+'</t></is></c>';
+     return typeof v==='number'?'<c r="'+ref+'"><v>'+v+'</v></c>':typeof v==='boolean'?'<c r="'+ref+'" t="b"><v>'+(v?1:0)+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t>'+escape(v)+'</t></is></c>';
    }).join('')+'</row>').join('');
    zip.file('xl/worksheets/sheet'+i+'.xml','<worksheet><sheetData>'+body+'</sheetData></worksheet>');
  }
  zip.file('xl/workbook.xml','<workbook><sheets>'+names.join('')+'</sheets></workbook>');
  zip.file('xl/_rels/workbook.xml.rels','<Relationships>'+rels.join('')+'</Relationships>');
+ return zip.generateAsync({type:'arraybuffer'});
+}
+test('Google historical workbooks ignore cleared managed-tab formatting but reject real undeclared content',async()=>{
+ const {workbookRevision}=await import('../prototype/sheetRevision');
+ const s=projectBackup(createSample('tasks')).study,revision=prepareSave(null,{active:s.id,projects:[s]},'test').journals[0].entries[0];
+ const tables=projectTables(s,revision);assert.equal(tables.has('Alternative books'),false);
+ tables.set('Alternative books',[[],[]]);const bytes=await revisionExcel(tables),zip=await JSZip.loadAsync(bytes);
+ const index=[...tables.keys()].indexOf('Alternative books')+1;
+ zip.file('xl/worksheets/sheet'+index+'.xml','<worksheet><sheetData><row r="1"><c r="A1" s="2"/></row><row r="2"><c r="H2" s="2"/></row></sheetData></worksheet>');
+ assert.deepEqual((await workbookRevision(await zip.generateAsync({type:'arraybuffer'}))).study,JSON.parse(JSON.stringify(s)));
+ tables.set('Alternative books',[['id'],['unexpected-content']]);await assert.rejects(workbookRevision(await revisionExcel(tables)),/Reserved sheet name/);
+});
+test('native Google Sheets history exports a selected revision, without pinning or sending credentials to the signed content host',async()=>{
+ const p=newStudy('Earlier sheet');
+ const revision=prepareSave(null,{active:p.id,projects:[p]},'browser').journals[0].entries[0];
+ const bytes=await revisionExcel(projectTables(p,revision));
+ const book=emptyBook();applySheetBatch(book,writeTables(book,new Map(),projectTables({...p,title:'Latest sheet'},revision),p.title));
  const saved=globalThis.fetch;
  let unsafe=false;
  globalThis.fetch=async(url,init)=>{
+   if(String(url).startsWith('https://sheets.googleapis.com/'))return Response.json(book);
    if(String(url).includes('/files/file/download?')){
      assert.equal(new URL(String(url)).searchParams.get('revisionId'),'20');
      return Response.json({done:true,response:{downloadUri:unsafe?'https://invalid.example/':'https://test.googleusercontent.com/file'}});
    }
    assert.equal(String(url),'https://test.googleusercontent.com/file');
    assert.equal(new Headers(init?.headers).get('Authorization'),null);
-   return new Response(await zip.generateAsync({type:'arraybuffer'}));
+   assert.equal(init?.redirect,'follow');assert.equal(init?.credentials,'omit');
+   return new Response(bytes);
  };
  try{
    const key=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.id))).toString('hex');
    const read=()=>readDriveRevision({account:'test',expires:Date.now()+60000,token:'dummy'},
      {id:'file',name:'test',mimeType:'application/vnd.google-apps.spreadsheet',modifiedTime:'now',appProperties:{qvVersion:'1',qvProject:key}},
      {id:'20',modifiedTime:'earlier'});
-   assert.equal((await read()).study.title,p.title);
+   const preview=await read();assert.equal(preview.study.title,p.title);assert.equal(preview.historical?.revisionId,'20');assert.equal(preview.historical?.projectId,p.id);
    unsafe=true;await assert.rejects(read(),/address/);
  }finally{globalThis.fetch=saved}
 });
@@ -6180,7 +6214,7 @@ test('Sheets round trip keeps both readings, coder tracks, full scripts and part
   const book=emptyBook();
   applySheetBatch(book,writeTables(book,new Map(),projectTables(study,rev),study.title));
   const restored=tableProject(readTables(book)).study;
-  assert.deepEqual(restored.streamPairs,JSON.parse(JSON.stringify(study.streamPairs)));
+  assert.deepEqual(restored.streamPairs,projectBackup(JSON.parse(JSON.stringify(study))).study.streamPairs);
   assert.deepEqual(restored.assignments,JSON.parse(JSON.stringify(study.assignments)));
   const [group,entries]=[...relations(restored)][0];
   assert.deepEqual(entries.map(e=>e.code.id),[original[0].tag.codeId,'reflect']);
@@ -6188,7 +6222,7 @@ test('Sheets round trip keeps both readings, coder tracks, full scripts and part
   assert.ok(chosen.assignments.some(a=>a.id===entries[1].tag.id));
   assert.ok(!chosen.assignments.some(a=>a.id===entries[0].tag.id));
   assert.equal(restored.materials?.find(m=>m.id==='script')?.text,script);
-  assert.deepEqual(restored.datasets,study.datasets);
+  assert.deepEqual(restored.datasets,projectBackup(study).study.datasets);
 });
 
 import {liveReference,sourcesAvailable,validRecipe,type ReportRecipe} from '../prototype/reportRecipe';
@@ -6205,7 +6239,7 @@ test('live report items keep the analysis settings across Sheets and JSON, witho
   const draft=attachFinding(study,'','Duration comparison',item);
   const rev=prepareSave(null,{active:draft.id,projects:[draft]},'browser').journals[0].entries[0];
   const copy=tableProject(projectTables(draft,rev)).study;
-  assert.deepEqual(copy.analysisResults?.[0].recipe,recipe);
+  assert.deepEqual(copy.analysisResults?.[0].recipe,projectBackup(draft).study.analysisResults?.[0].recipe);
   const allTasksRecipe={...recipe,requireAllTasks:true};
   const withAllTasks=attachFinding(study,'','All-task cohort',liveReference(snapshot,allTasksRecipe));
   const savedAllTasks=projectBackup(withAllTasks).study.analysisResults?.[0].recipe;
@@ -6247,9 +6281,9 @@ test('Originals uses paths by default, deduplicates reused recordings and valida
   ];
   const rev=prepareSave(null,{active:s.id,projects:[s]},'browser').journals[0].entries[0];
   const files=originals(s);
-  assert.deepEqual(files.map(f=>f.fileKey),['recording','image','pdf']);
+  assert.deepEqual(files.map(f=>f.fileKey),['recording','image','pdf','script']);
   const local=projectTables(s,rev);
-  assert.equal(local.get('Originals')!.length,4);
+  assert.equal(local.get('Originals')!.length,5);
   assert.deepEqual(tableProject(local).originals,[]);
   assert.ok(!JSON.stringify([...local]).includes('drive.google.com'));
   const ref={...files[0],driveId:'movie1',link:driveLink('movie1'),revision:'rev1',bytes:12345};
@@ -6333,4 +6367,325 @@ test('Drive originals transfer once, check revisions, and restore missing files 
     globalThis.fetch=saved;
     if(idb)Object.defineProperty(globalThis,'indexedDB',idb);else Reflect.deleteProperty(globalThis,'indexedDB');
   }
+});
+
+import {mergeSheetProject} from '../prototype/sheetSync';
+import {editDatasetCell,replaceDataset} from '../prototype/datasetEditing';
+import {coverageMeasure,withTimeDefinition,taskTime} from '../prototype/measureDefinitions';
+import {checkSheetChanges,syncBaseline,setSheetEditing,approveSheetMerge,acknowledgeAppliedSheetMerge,request as googleRequest} from '../prototype/driveBackup';
+test('Google network errors explain local saving while intentional cancellation remains intact',async()=>{
+ const savedFetch=globalThis.fetch,session={token:'test-only',account:'isolated-network-test',expires:Date.now()+100000};
+ try{
+  globalThis.fetch=async()=>{throw new TypeError('Failed to fetch')};
+  await assert.rejects(googleRequest(session,'https://sheets.googleapis.com/v4/spreadsheets/test-only'),/Local saving continues/);
+  const controller=new AbortController();controller.abort();
+  await assert.rejects(googleRequest(session,'https://sheets.googleapis.com/v4/spreadsheets/test-only',{signal:controller.signal}),TypeError);
+ }finally{globalThis.fetch=savedFetch}
+});
+
+test('three-way sheet merge combines independent fields without modifying any input',()=>{
+ const base=createSample('tasks'),local=structuredClone(base),remote=structuredClone(base),before=JSON.stringify(base);
+ local.participants[0].name='Local name';remote.participants[0].group='Remote group';remote.title='Sheet title';
+ const result=mergeSheetProject(base,local,remote);
+ assert.equal(result.unresolved.length,0);assert.equal(result.valid,true);
+ assert.equal(result.study.participants[0].name,'Local name');assert.equal(result.study.participants[0].group,'Remote group');assert.equal(result.study.title,'Sheet title');assert.equal(JSON.stringify(base),before);
+});
+test('three-way merge requires an explicit choice for the same field and keeps deletion conflicts',()=>{
+ const base=createSample('tasks'),local=structuredClone(base),remote=structuredClone(base);
+ local.participants[0].name='Local';remote.participants[0].name='Sheet';
+ const result=mergeSheetProject(base,local,remote);assert.equal(result.unresolved.length,1);
+ const chosen=mergeSheetProject(base,local,remote,{[result.conflicts[0].path]:'remote'});
+ assert.equal(chosen.unresolved.length,0);assert.equal(chosen.study.participants[0].name,'Sheet');
+ remote.participants.shift();const deleted=mergeSheetProject(base,local,remote);assert.ok(deleted.conflicts.some(c=>c.remote===undefined));assert.equal(deleted.valid,true);
+ const bad=mergeSheetProject(base,local,remote,Object.fromEntries(deleted.conflicts.map(c=>[c.path,'remote'])));assert.equal(bad.valid,false);
+});
+test('Measures merge joins by stable row keys and never by row position',()=>{
+ const base=createSample('tasks'),local=structuredClone(base),remote=structuredClone(base),data=base.datasets[0];
+ const first=data.rows[0],second=data.rows[1],column=Object.keys(first).find(k=>typeof first[k]==='number')!;
+ local.datasets[0].rows[0][column]=13;remote.datasets[0].rows[1][column]=29;remote.datasets[0].rows.reverse();
+ const result=mergeSheetProject(base,local,remote);assert.equal(result.unresolved.length,0);assert.equal(result.valid,true);
+ const find=(key:unknown)=>result.study.datasets[0].rows.find(r=>r[data.key]===key)!;
+ assert.equal(find(first[data.key])[column],13);assert.equal(find(second[data.key])[column],29);
+});
+test('concurrent additions and atomic relationship lists are handled conservatively',()=>{
+ const base=newStudy('Merge'),local=structuredClone(base),remote=structuredClone(base);
+ local.participants=[{id:'one',name:'One',group:''}];remote.participants=[{id:'two',name:'Two',group:''}];
+ assert.deepEqual(mergeSheetProject(base,local,remote).study.participants.map(p=>p.id).sort(),['one','two']);
+ const original=createSample('tasks'),a=structuredClone(original),b=structuredClone(original);
+ a.evidence[0].recordingIds=['local-camera'];b.evidence[0].recordingIds=['sheet-camera'];
+ assert.equal(mergeSheetProject(original,a,b).conflicts.length,1);
+ assert.throws(()=>mergeSheetProject(base,local,{...remote,id:'other'}),/different/);
+});
+test('explicit missing and zero values are preserved in sheet conflict resolution',()=>{
+ const base=createSample('tasks'),local=structuredClone(base),remote=structuredClone(base);
+ base.datasets[0].rows[0].custom=1;local.datasets[0].rows[0].custom=0;remote.datasets[0].rows[0].custom=null;
+ const result=mergeSheetProject(base,local,remote);assert.equal(result.unresolved.length,1);
+ const choice=mergeSheetProject(base,local,remote,{[result.conflicts[0].path]:'remote'});assert.equal(choice.study.datasets[0].rows[0].custom,null);
+});
+test('measure correction retains raw values, rejects stale writes, and undo appends a decision',()=>{
+ const base=createSample('tasks'),data=base.datasets[0],row=data.rows[0],key=String(row[data.key]),column=Object.keys(row).find(k=>typeof row[k]==='number')!,before=row[column];
+ const changed=editDatasetCell(base,data.id,key,column,0,'Checked source',before);
+ assert.equal(row[column],before);assert.equal(changed.datasets[0].rows[0][column],0);assert.equal(changed.datasets[0].edits![0].before,before);
+ assert.throws(()=>editDatasetCell(changed,data.id,key,column,5,'Stale',before),/changed/);
+ assert.throws(()=>editDatasetCell(base,data.id,key,data.key,'different','Rename',row[data.key]),/cannot/);
+ assert.throws(()=>editDatasetCell(base,data.id,key,column,NaN,'Invalid',before),/finite/);
+ assert.throws(()=>editDatasetCell(base,data.id,key,column,0,'',before),/reason/);
+ const undone=editDatasetCell(changed,data.id,key,column,before,'Undo correction',0);
+ assert.equal(undone.datasets[0].edits!.length,2);assert.equal(undone.datasets[0].rows[0][column],before);assert.ok(isStudy(undone));
+ const rev=prepareSave(null,{active:undone.id,projects:[undone]},'test').journals[0].entries[0];
+ assert.deepEqual(tableProject(projectTables(undone,rev)).study.datasets[0].edits,undone.datasets[0].edits);
+});
+test('reimporting a corrected table preserves dataset identity and invalid joins are refused',()=>{
+ const s=createSample('tasks'),data=s.datasets[0],incoming={...structuredClone(data),id:'new-import',name:'Corrected'};
+ incoming.rows[0].extra=0;
+ const next=replaceDataset(s,data.id,incoming);
+ assert.equal(next.datasets.length,s.datasets.length);assert.equal(next.datasets[0].id,data.id);assert.equal(next.datasets[0].rows[0].extra,0);assert.equal(s.datasets[0].rows[0].extra,undefined);
+ assert.throws(()=>replaceDataset(s,data.id,{...incoming,rows:[...incoming.rows,incoming.rows[0]]}),/duplicate/);
+ assert.throws(()=>replaceDataset(s,data.id,{...incoming,key:'wrong'}),/same/);
+});
+test('coverage uses interval intersection and union rather than adding overlaps or camera labels',()=>{
+ assert.deepEqual(coverageMeasure([[0,20],[10,30],[10,30]],[[5,15],[10,25]]),{seconds:20,denominator:20,share:1});
+ assert.deepEqual(coverageMeasure([[0,10]],[]),{seconds:0,denominator:0,share:null});
+ assert.deepEqual(coverageMeasure([],[[0,120]]),{seconds:0,denominator:120,share:0});
+});
+test('synthetic correction and alternative reading keep a fixed 120-second denominator',()=>{
+ const eligible:[number,number][]=[[0,120]];
+ assert.equal(coverageMeasure([[0,30],[30,54],[54,66]],eligible).share,.55);
+ assert.equal(coverageMeasure([[30,54],[54,66]],eligible).share,.30);
+ assert.equal(coverageMeasure([[30,54]],eligible).share,.20);
+});
+test('custom eligibility remains independent of alternative coding, and absent eligibility is missing',()=>{
+ const baseline=createSample('tasks'),o=baseline.observations[0];
+ baseline.codes.push({id:'eligibility',book:'Eligibility',label:'Eligible reasoning',definition:'Explicit inclusion',kind:'interval',color:'#123456',archived:false,version:1});
+ baseline.evidence.push({id:'eligible-time',observationId:o.id,start:o.start,end:o.end,memo:''});baseline.assignments.push({id:'eligibility-tag',evidenceId:'eligible-time',codeId:'eligibility',codeVersion:1});
+ const view=structuredClone(baseline);view.assignments=view.assignments.filter(a=>a.codeId!=='eligibility');
+ const rows=observationRows(view,{...filters,preview:true},'explore','');
+ const definition={version:1 as const,basis:'code' as const,eligibleCodeId:'eligibility'};
+ const result=withTimeDefinition(rows,view,baseline,'explore',definition,true);
+ assert.equal(result[0].time_denominator_seconds,o.end-o.start);assert.ok(Math.abs(Number(result[0].duration_percent)-100*Number(result[0].duration_seconds)/(o.end-o.start))<1e-12);
+ assert.equal(result[1].duration_percent,null);assert.equal(result[1].time_denominator_seconds,null);
+ const missing=withTimeDefinition(rows,view,baseline,'explore',{...definition,eligibleCodeId:'deleted'},true);assert.equal(missing[0].duration_percent,null);
+ baseline.observations[0].reviewed=false;assert.equal(withTimeDefinition(rows,view,baseline,'explore',definition,false)[0].duration_percent,null);
+ assert.equal(withTimeDefinition(rows,view,baseline,'explore',taskTime,true)[0].time_denominator_seconds,o.end-o.start);
+});
+test('generic observation analysis does not manufacture palette-derived metrics',()=>{
+ const s=colorStudy(),before=JSON.stringify(s),row=observationRows(s,filters,'all','')[0];
+ assert.equal(row['Min contrast'],undefined);assert.equal(row['Min RGB gap'],undefined);assert.equal(JSON.stringify(s),before);
+ assert.equal(row.palette,s.observations[0].outcome!.colors.join(' '),'legacy raw field remains available to saved SQL');
+});
+test('Sheets sync baseline, edit pause, remote pull and uncertain-write recovery use isolated fake APIs',async()=>{
+ const savedIDB=globalThis.indexedDB,savedFetch=globalThis.fetch,savedStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ globalThis.indexedDB=new IDBFactory();const memory=new Map<string,string>();
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>memory.get(k)??null,setItem:(k:string,v:string)=>memory.set(k,v)}});
+ const project=projectBackup(createSample('tasks')).study,session={token:'test-only',account:'isolated-sync-test',expires:Date.now()+100000};
+ const revision=prepareSave(null,{active:project.id,projects:[project]},'test').journals[0].entries[0];
+ let file:DriveFile|undefined,writes=0,uncertain=false;const book=emptyBook();
+ globalThis.fetch=async(input,init)=>{
+  const url=new URL(String(input));
+  if(url.origin==='https://sheets.googleapis.com'){
+   if(url.pathname.endsWith(':batchUpdate')){writes++;applySheetBatch(book,JSON.parse(String(init?.body)));if(uncertain){uncertain=false;throw Error('Connection lost after server commit')}return Response.json({spreadsheetId:'isolated'})}
+   return Response.json(book);
+  }
+  if(url.searchParams.has('q'))return Response.json({files:file?[file]:[]});
+  if(init?.method==='POST')file={...JSON.parse(String(init.body)),id:'isolated',modifiedTime:'2026-12-30'};
+  return Response.json(file);
+ };
+ try{
+  const write=(p:Study)=>uploadVersion(session,p,revision,new AbortController().signal);
+  await write(project);assert.equal(writes,1);assert.deepEqual(JSON.parse(JSON.stringify((await syncBaseline(session,project.id))!.base)),JSON.parse(JSON.stringify(project)));
+  assert.equal(await checkSheetChanges(session,project.id),undefined);
+  await setSheetEditing(session,project.id,true);await assert.rejects(write({...project,title:'Do not upload'}),/editing/);assert.equal(writes,1);
+  await setSheetEditing(session,project.id,false);
+  const next={...project,subtitle:'After offline edit'};uncertain=true;
+  await assert.rejects(write(next),/Connection lost/);assert.ok((await syncBaseline(session,project.id))!.pending);
+  await write(next);assert.equal(writes,2,'retry recognizes a committed project and does not write it again');assert.equal((await syncBaseline(session,project.id))!.pending,undefined);
+  const title=book.sheets[0].data![0].rowData![1].values![readTables(book).get('Project')![0].indexOf('title')];title.userEnteredValue={stringValue:'External edit'};
+  const incoming=await checkSheetChanges(session,project.id);assert.ok(incoming);assert.equal(incoming.study.title,'External edit');assert.equal(incoming.base!.title,project.title);assert.equal(project.title,'Interface strategies & task performance');
+  const local={...next,subtitle:'A local correction'},merged=mergeSheetProject(incoming.base!,local,incoming.study);assert.equal(merged.unresolved.length,0);
+  await approveSheetMerge(session,incoming.baseline!,incoming.study,merged.study);
+  assert.equal((await syncBaseline(session,project.id))!.base.title,project.title,'review approval does not advance the common baseline');
+  await assert.rejects(write(local),DriveConflict,'an old local project cannot reuse a merge approval after a crash');
+  await write(merged.study);assert.equal((await syncBaseline(session,project.id))!.reviewed,undefined);
+  assert.equal(tableProject(readTables(book)).study.title,'External edit');assert.equal(tableProject(readTables(book)).study.subtitle,'A local correction');
+  assert.ok(!JSON.stringify([...memory]).includes('test-only'));
+ }finally{globalThis.indexedDB=savedIDB;globalThis.fetch=savedFetch;if(savedStorage)Object.defineProperty(globalThis,'localStorage',savedStorage);else Reflect.deleteProperty(globalThis,'localStorage')}
+});
+
+import {inspectBackup} from '../prototype/projectArchive';
+test('large and missing originals are identified before any binary archive allocation',async()=>{
+ const s=newStudy('Large originals');s.participants=[{id:'001',name:'001',group:''}];s.materials=[{id:'video',participantId:'001',kind:'file',role:'reference',label:'large.mp4',path:'001/large.mp4',fileKey:'large',src:''}];
+ let allocated=false;
+ const large={size:501*1024*1024,type:'video/mp4',arrayBuffer:async()=>{allocated=true;throw Error('Must not allocate')}} as unknown as Blob;
+ const inventory=await inspectBackup(s,async()=>large);assert.equal(inventory.canArchive,false);assert.equal(inventory.missing,0);
+ await assert.rejects(()=>localArchive(s,async()=>large),/500 MB/);assert.equal(allocated,false);
+ const missing=await inspectBackup(s,async()=>undefined);assert.equal(missing.missing,1);assert.equal(missing.files[0].path,'001/large.mp4');
+});
+test('eligibility recipes retain their definition across saved views, JSON, and managed Sheets',()=>{
+ const s=projectBackup(createSample('tasks')).study;
+ s.views.push({id:'time-view',name:'Time basis',group:'overall',metric:'duration_percent',participant:'',task:'',condition:'',weighting:'participant',codeId:'explore',datasetId:'',spec:'{}',query:'',timeDefinition:{version:1,basis:'code',eligibleCodeId:'reflect'}});
+ assert.ok(isStudy(s));const rev=prepareSave(null,{active:s.id,projects:[s]},'test').journals[0].entries[0];
+ assert.deepEqual(tableProject(projectTables(s,rev)).study.views[0].timeDefinition,s.views[0].timeDefinition);
+ assert.equal(isStudy({...s,views:[{...s.views[0],timeDefinition:{version:1,basis:'code'}}]}),false);
+});
+
+import {readGoogleRevision,historyHandler} from '../server/googleHistory.mjs';
+import {historicalWorkbook,approveHistoricalRestore} from '../prototype/driveBackup';
+import {Readable} from 'node:stream';
+import {EventEmitter} from 'node:events';
+test('history transport authenticates Google export only and strips authorization at generated-content redirects',async()=>{
+ const calls:string[]=[],bytes=new Uint8Array([0x50,0x4b,3,4]);
+ const output=await readGoogleRevision({token:'memory-only-test',fileId:'file',revisionId:'22'},async(input,init)=>{
+  const url=new URL(String(input));calls.push(url.hostname);
+  if(url.hostname==='www.googleapis.com'){
+   assert.equal(init?.method,'POST');assert.equal(url.searchParams.get('revisionId'),'22');assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer memory-only-test');
+   return Response.json({done:true,response:{downloadUri:'https://docs.google.com/spreadsheets/d/file/export?revision=22'}});
+  }
+  if(url.hostname==='docs.google.com'){
+   assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer memory-only-test');assert.equal(init?.redirect,'manual');
+   return new Response(null,{status:302,headers:{Location:'https://generated.googleusercontent.com/workbook'}});
+  }
+  assert.equal(url.hostname,'generated.googleusercontent.com');assert.equal(new Headers(init?.headers).get('Authorization'),null);assert.equal(init?.credentials,'omit');
+  return new Response(bytes);
+ });
+ assert.deepEqual(output,bytes);assert.deepEqual(calls,['www.googleapis.com','docs.google.com','generated.googleusercontent.com']);
+});
+test('history transport rejects unsafe targets, excessive exports, invalid IDs and expired Google access',async()=>{
+ const input={token:'memory-only-test',fileId:'file',revisionId:'22'};let calls=0;
+ await assert.rejects(readGoogleRevision({...input,fileId:'file/other'},async()=>{calls++;return Response.json({})}),/Invalid/);assert.equal(calls,0);
+ for(const address of ['http://docs.google.com/spreadsheets/export','https://docs.google.com.attacker.invalid/','https://u:p@docs.google.com/spreadsheets/export','https://127.0.0.1/private']){
+  let downloads=0;await assert.rejects(readGoogleRevision(input,async()=>{downloads++;return Response.json({done:true,response:{downloadUri:address}})}),/address/);assert.equal(downloads,1);
+ }
+ await assert.rejects(readGoogleRevision(input,async(_,init)=>init?.method==='POST'?Response.json({done:true,response:{downloadUri:'https://docs.google.com/spreadsheets/export'}}):new Response(null,{status:302,headers:{Location:'https://attacker.invalid/'}})),/address/);
+ await assert.rejects(readGoogleRevision(input,async()=>new Response(null,{status:401})),/Reconnect/);
+ await assert.rejects(readGoogleRevision(input,async()=>new Response(null,{status:429})),/quota/);
+ await assert.rejects(readGoogleRevision(input,async(_,init)=>init?.method==='POST'?Response.json({done:true,response:{downloadUri:'https://file.googleusercontent.com/a'}}):new Response('tiny',{headers:{'content-length':String(51*1024*1024)}})),/50 MB/);
+});
+test('history transport polls pending operations and supports cancel before the export is ready',async()=>{
+ let polled=0;
+ const output=await readGoogleRevision({token:'test-only',fileId:'file',revisionId:'22'},async(input,init)=>{
+  if(init?.method==='POST')return Response.json({done:false,name:'operations/test-only'});
+  if(String(input).includes('/operations/')){polled++;return Response.json({done:true,response:{downloadUri:'https://a.googleusercontent.com/file'}})}
+  return new Response(new Uint8Array([0x50,0x4b,3,4]));
+ });assert.equal(polled,1);assert.equal(output.length,4);
+ const controller=new AbortController();controller.abort();
+ await assert.rejects(readGoogleRevision({token:'test',fileId:'file',revisionId:'22',signal:controller.signal},async()=>Response.json({done:false,name:'operations/test-only'})),/abort/i);
+});
+test('history HTTP reader checks origin, method, credentials and request shape without contacting Google',async()=>{
+ let fetched=0;const handler=historyHandler({origins:['http://127.0.0.1:5187'],fetcher:async()=>{fetched++;throw Error('must not fetch')}});
+ async function send(origin:string|undefined,method:string,body:string,authorization?:string){
+  const req=Object.assign(Readable.from([Buffer.from(body)]),{headers:{origin,authorization,'content-type':'application/json'},method});
+  const res=Object.assign(new EventEmitter(),{status:0,body:'',destroyed:false,writableEnded:false,setHeader(){},writeHead(status:number){this.status=status},end(body=''){this.body=body;this.writableEnded=true}});
+  await handler(req as never,res as never);return res;
+ }
+ assert.equal((await send('https://untrusted.invalid','POST','{}')).status,403);
+ assert.equal((await send(undefined,'POST','{}')).status,403);
+ assert.equal((await send('http://127.0.0.1:5187','GET','{}')).status,405);
+ assert.equal((await send('http://127.0.0.1:5187','POST','{}')).status,401);
+ assert.equal((await send('http://127.0.0.1:5187','POST','{"url":"https://untrusted.invalid"}','Bearer test-only')).status,400);
+ assert.equal((await send('http://127.0.0.1:5187','POST','malformed','Bearer test-only')).status,400);
+ assert.equal(fetched,0);
+});
+test('browser history reader sends credentials only in a POST header and rejects insecure configured services',async()=>{
+ const saved=globalThis.fetch,auth={token:'test-only',account:'qa',expires:Date.now()+60000};let called=0;
+ globalThis.fetch=async(input,init)=>{called++;assert.equal(String(input),'http://127.0.0.1:5189/google-revision');assert.equal(init?.redirect,'error');assert.equal(init?.credentials,'omit');assert.deepEqual(JSON.parse(String(init?.body)),{fileId:'file',revisionId:'22'});assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer test-only');return new Response(new Uint8Array([0x50,0x4b]))};
+ try{
+  assert.equal((await historicalWorkbook(auth,'file','22','http://127.0.0.1:5189/google-revision')).byteLength,2);
+  await assert.rejects(historicalWorkbook(auth,'file','22','http://remote.invalid/'),/trusted/);
+  await assert.rejects(historicalWorkbook(auth,'file','22','https://u:p@service.invalid/'),/trusted/);
+  assert.equal(called,1);
+ }finally{globalThis.fetch=saved}
+});
+test('historical preview is read-only; stale restore is rejected; exact restore repairs invalid coding and retains old original links',async()=>{
+ const savedFetch=globalThis.fetch,savedIDB=globalThis.indexedDB,savedStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ globalThis.indexedDB=new IDBFactory();const memory=new Map<string,string>();Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>memory.get(k)??null,setItem:(k:string,v:string)=>memory.set(k,v)}});
+ const p=projectBackup(createSample('tasks')).study;
+ p.materials=[...(p.materials??[]),{id:'qa-pdf',participantId:p.participants[0].id,label:'source.pdf',path:'qa/source.pdf',src:'',kind:'pdf',role:'reference',fileKey:'qa-history-pdf'}];
+ const older=structuredClone(p);older.title='Earlier restored project';older.datasets[1].rows[0].score=0;older.datasets[1].rows[1].errors=null;
+ const revision=prepareSave(null,{active:p.id,projects:[p]},'qa').journals[0].entries[0];
+ const links=[{fileKey:'qa-history-pdf',path:'qa/source.pdf',kind:'pdf',driveId:'qa-old-pdf',revision:'1',bytes:17,link:'https://drive.google.com/open?id=qa-old-pdf'}];
+ const excel=await revisionExcel(projectTables(older,revision,links)),book=emptyBook();applySheetBatch(book,writeTables(book,new Map(),projectTables(p,revision),p.title));
+ const key=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p.id))).toString('hex');
+ const file:DriveFile={id:'historical-qa',name:p.title,mimeType:'application/vnd.google-apps.spreadsheet',modifiedTime:'now',appProperties:{qvVersion:'1',qvProject:key}};
+ const auth={token:'memory-only-test',account:'historical-qa',expires:Date.now()+60000};let writes=0;
+ globalThis.fetch=async(input,init)=>{
+  const url=new URL(String(input));
+  if(url.origin==='https://sheets.googleapis.com'){
+   if(url.pathname.endsWith(':batchUpdate')){writes++;applySheetBatch(book,JSON.parse(String(init?.body)));return Response.json({})}
+   return Response.json(book);
+  }
+  if(url.pathname.endsWith('/download'))return Response.json({done:true,response:{downloadUri:'https://history.googleusercontent.com/file'}});
+  if(url.origin==='https://history.googleusercontent.com')return new Response(excel);
+  if(url.searchParams.has('q'))return Response.json({files:[file]});
+  return Response.json(file);
+ };
+ const changeTitle=(title:string)=>{const column=readTables(book).get('Project')![0].indexOf('title');book.sheets[0].data![0].rowData![1].values![column].userEnteredValue={stringValue:title}};
+ try{
+  const write=(study:Study)=>uploadVersion(auth,study,revision,new AbortController().signal);
+  await write(p);changeTitle('Latest external title');const before=[...memory],preview=await readDriveRevision(auth,file,{id:'22',modifiedTime:'earlier'});
+  assert.deepEqual([...memory],before);assert.equal(writes,0);assert.equal(preview.study.title,older.title);assert.equal(tableProject(readTables(book)).study.title,'Latest external title');
+  assert.deepEqual(preview.originals,links);changeTitle('Edited after preview');
+  await assert.rejects(approveHistoricalRestore(auth,preview.historical!,preview.study,preview.originals),/changed since/);assert.equal((await syncBaseline(auth,p.id))!.reviewed,undefined);
+  changeTitle('Latest external title');await approveHistoricalRestore(auth,preview.historical!,preview.study,preview.originals);assert.equal(writes,0);assert.equal(tableProject(readTables(book)).study.title,'Latest external title');
+  await assert.rejects(write({...older,subtitle:'Not the approved result'}),DriveConflict);
+  await write(preview.study);assert.equal(writes,1);const restored=tableProject(readTables(book));assert.equal(restored.study.datasets[1].rows[0].score,0);assert.equal(restored.study.datasets[1].rows[1].errors,null);assert.deepEqual(restored.originals,links);assert.deepEqual(restored.study.assignments,older.assignments);
+  const coding=book.sheets.find(s=>s.properties.title==='Coding')!,col=readTables(book).get('Coding')![0].indexOf('codeId');coding.data![0].rowData![1].values![col].userEnteredValue={stringValue:'invalid-code'};
+  const repair=await readDriveRevision(auth,file,{id:'22',modifiedTime:'earlier'});await assert.rejects(write(older));
+  await approveHistoricalRestore(auth,repair.historical!,repair.study,repair.originals);await write(repair.study);assert.ok(isStudy(tableProject(readTables(book)).study));assert.equal(writes,2);
+  assert.ok(!JSON.stringify([...memory]).includes(auth.token));
+ }finally{globalThis.fetch=savedFetch;globalThis.indexedDB=savedIDB;if(savedStorage)Object.defineProperty(globalThis,'localStorage',savedStorage);else Reflect.deleteProperty(globalThis,'localStorage')}
+});
+
+
+test('sequential sheet merges use the last locally applied remote without weakening crash/write guards',async()=>{
+ const savedIDB=globalThis.indexedDB,savedFetch=globalThis.fetch,savedStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ globalThis.indexedDB=new IDBFactory();const memory=new Map<string,string>();
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>memory.get(k)??null,setItem:(k:string,v:string)=>memory.set(k,v)}});
+ const project=projectBackup(createSample('tasks')).study,session={token:'test-only',account:'isolated-sequential-merge',expires:Date.now()+100000};
+ const revision=prepareSave(null,{active:project.id,projects:[project]},'test').journals[0].entries[0];
+ let file:DriveFile|undefined;const book=emptyBook();
+ globalThis.fetch=async(input,init)=>{
+  const url=new URL(String(input));
+  if(url.origin==='https://sheets.googleapis.com'){
+   if(url.pathname.endsWith(':batchUpdate')){applySheetBatch(book,JSON.parse(String(init?.body)));return Response.json({spreadsheetId:'sequential'})}
+   return Response.json(book);
+  }
+  if(url.searchParams.has('q'))return Response.json({files:file?[file]:[]});
+  if(init?.method==='POST')file={...JSON.parse(String(init.body)),id:'sequential',modifiedTime:'2027-01-01'};
+  return Response.json(file);
+ };
+ try{
+  const write=(s:Study)=>uploadVersion(session,s,revision,new AbortController().signal);
+  await write(project);
+  const title=book.sheets[0].data![0].rowData![1].values![readTables(book).get('Project')![0].indexOf('title')];
+  title.userEnteredValue={stringValue:'First remote edit'};
+  const first=(await checkSheetChanges(session,project.id))!;
+  const merged=mergeSheetProject(first.base!,{...project,subtitle:'Keep this local edit'},first.study).study;
+  await approveSheetMerge(session,first.baseline!,first.study,merged);
+  await acknowledgeAppliedSheetMerge(session,project,revision);
+  await acknowledgeAppliedSheetMerge(session,merged);
+  assert.equal((await syncBaseline(session,project.id))!.observed,undefined,'unapplied or unsaved approval is not an observed ancestor');
+  await assert.rejects(write(project),DriveConflict,'old state cannot reuse the approval');
+  await acknowledgeAppliedSheetMerge(session,merged,revision);
+  assert.equal((await syncBaseline(session,project.id))!.base.title,project.title,'upload baseline is unchanged');
+  assert.equal((await syncBaseline(session,project.id))!.observed!.study.title,'First remote edit');
+  assert.equal(await checkSheetChanges(session,project.id),undefined,'same reviewed remote does not repeatedly reopen');
+  const laterLocal={...merged,subtitle:'New work after applying the review'};
+  const reapproval=(await checkSheetChanges(session,project.id,undefined,laterLocal))!;
+  assert.ok(reapproval,'new local work retains a comparison entry when the same remote requires fresh approval');
+  const localOnly=mergeSheetProject(reapproval.base!,laterLocal,reapproval.study);
+  assert.equal(localOnly.conflicts.length,0);assert.equal(localOnly.study.subtitle,laterLocal.subtitle);
+  title.userEnteredValue={stringValue:project.title};
+  const second=(await checkSheetChanges(session,project.id))!;
+  assert.ok(second,'remote reversal to the old upload version remains a new change');
+  assert.equal(second.base!.title,'First remote edit');
+  const result=mergeSheetProject(second.base!,merged,second.study);
+  assert.equal(result.conflicts.length,0);assert.equal(result.study.title,project.title);assert.equal(result.study.subtitle,'Keep this local edit');
+  await approveSheetMerge(session,second.baseline!,second.study,result.study);
+  await acknowledgeAppliedSheetMerge(session,result.study,revision);
+  title.userEnteredValue={stringValue:'Third remote edit'};
+  const third=(await checkSheetChanges(session,project.id))!;
+  const diverged=mergeSheetProject(third.base!,{...result.study,title:'Concurrent local edit'},third.study);
+  assert.equal(diverged.conflicts.length,1,'genuine subsequent divergence still conflicts');
+  await assert.rejects(write(result.study),DriveConflict,'later remote edits invalidate an earlier upload approval');
+ }finally{globalThis.indexedDB=savedIDB;globalThis.fetch=savedFetch;if(savedStorage)Object.defineProperty(globalThis,'localStorage',savedStorage);else Reflect.deleteProperty(globalThis,'localStorage')}
 });

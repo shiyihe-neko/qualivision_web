@@ -1,16 +1,18 @@
 {
   "name": "qualivision-web",
   "private": true,
-  "version": "0.7.76",
+  "version": "0.7.77",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:qa": "node scripts/dev-qa.mjs",
     "build": "tsc && vite build",
     "build:pages": "tsc && node scripts/build-pages.mjs",
     "preview": "vite preview",
     "test": "node scripts/test-domain.mjs",
     "samples:generate": "node scripts/generate-samples.mjs",
-    "ai:mock": "node scripts/mock-adapter.mjs"
+    "ai:mock": "node scripts/mock-adapter.mjs",
+    "history:server": "node scripts/google-history-server.mjs"
   },
   "dependencies": {
     "@google/genai": "latest",

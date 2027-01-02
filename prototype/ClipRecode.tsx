@@ -1,3 +1,5 @@
+import {sameCommandState} from './projectCommands';
+import {CommandContext} from './commandContext';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ArrowRight,CheckCircle2,ListChecks,Search,Undo2,X} from 'lucide-react';
 import {participantLabel,type Code,type Evidence,type Study} from './model';
@@ -14,7 +16,8 @@ type Props={study:Study;page:string;setStudy:(s:Study)=>void;open:OpenClip;child
 
 export function RecodeProvider({study,page,setStudy,open,children,advisor}:Props){
   const [change,show]=useState<Change>(),[review,inspect]=useState(false);
-  const current=change?.after===study?change:undefined;
+  const commands=React.useContext(CommandContext);
+  const current=change&&sameCommandState(change.after,study)?change:undefined;
   const matches=useMemo(()=>current?matchingClips(study,current.from.id,current.to.id):[],[current,study]);
   const dismiss=()=>{show(undefined);inspect(false)};
   useEffect(dismiss,[page,study.id]);
@@ -35,6 +38,7 @@ export function RecodeProvider({study,page,setStudy,open,children,advisor}:Props
   }
   function undo(){
     if(!current)return;
+    if(commands){if(commands.canUndoCoding)commands.undo();dismiss();return}
     // Undo the data edit while retaining both directions of the audit trail.
     setStudy(restoreCoding(study,current.before));
     dismiss();

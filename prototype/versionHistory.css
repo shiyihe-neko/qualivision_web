@@ -45,3 +45,14 @@
 .vh-drive .vh-media .vh-tools{margin:0}
 .vh-drive .vh-media p{margin-bottom:0}
 .vh-recovery .vh-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.vh-contents{margin:14px 0;font-size:13px}
+.vh-contents details{padding:10px 0;border-top:1px solid var(--line)}
+.vh-contents h4{margin:12px 0 6px;font-weight:600}
+.vh-preview-table{max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+.vh-preview-table table{border-collapse:collapse;width:100%;text-align:left;font-size:12px}
+.vh-preview-table th,.vh-preview-table td{padding:7px 9px;border-bottom:1px solid var(--line);max-width:220px;overflow-wrap:anywhere;vertical-align:top}
+.vh-preview-table th{background:#f6f8fb;position:sticky;top:0}
+.vh-preview-table small{display:block;color:var(--muted);font-size:11px}
+.vh-contents blockquote{margin:8px 0;padding-left:10px;border-left:2px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.vh-table-choice{display:flex;gap:10px;align-items:center;margin-top:10px}
+.vh-table-choice select{max-width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:white;font:inherit}

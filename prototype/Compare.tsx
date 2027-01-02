@@ -1,3 +1,5 @@
+import {measureValueLabel} from './identityRegistry';
+import {codingProjection,comparisonProjection} from './analysisEngine';
 import {compareClusterNames,clusterOptions,clusterMembers,outsideCluster} from './clusterGroups';
 import {participantLabel} from './model';
 import {conditionTask,conditionName} from './taskContext';
@@ -19,7 +21,7 @@ import {clock, Study} from './model';
 import {participantMaterials, matchesTags} from './materials';
 import {materialCues} from './materialContent';
 import {useFileSource} from './fileStore';
-import {measures, streamOf, taskDuration, taskIdsByClipCode, clipCodeRunCounts, matchingOutcomeClips, type ClipMatchMode} from './outcomes';
+import {measures, streamOf, taskDuration, taskIdsByClipCode, clipCodeRunCounts, matchingOutcomeClips,outcomeDisplayNote, type ClipMatchMode} from './outcomes';
 import {completeOutcomeRows,metricScales} from './outcomeLayout';
 import {OutcomeDetail,OutcomeMatrix,usePreviews} from './OutcomeMatrix';
 import {CaseProps, SingleResult, EditOutcome, LinkClip} from './Outcome';
@@ -28,6 +30,7 @@ import {tasksInScope} from './analysisData';
 
 type OpenClip = (id:string,time?:number,recordings?:string[])=>void;
 interface Props extends Omit<CaseProps,'o'> {
+  codingStudy?:Study;
   analysisFilters:AnalysisFilters;
   openEvidence: OpenClip;
   filterTags:string[];
@@ -44,7 +47,7 @@ function TaskDuration({o}:Pick<CaseProps,'o'>) {
   </span>:null;
 }
 
-type TaskMetrics={values:Map<string,Record<string,number>>;ranges:ReturnType<typeof metricScales>};
+type TaskMetrics={labels:Map<string,{label:string;short:string}>;values:Map<string,Record<string,number>>;ranges:ReturnType<typeof metricScales>};
 function Metrics({metrics,o,fields}:{metrics:TaskMetrics;o:Study['observations'][number];fields:string[]}) {
   if(!fields.length)return null;
   const values=metrics.values.get(o.id)!;
@@ -54,9 +57,10 @@ function Metrics({metrics,o,fields}:{metrics:TaskMetrics;o:Study['observations']
     const scale=range&&(range.max-range.min);
     const baseline=scale&&range?-range.min/scale*100:0;
     const width=scale?Math.abs(value)/scale*100:0;
-    const hint=field+(range?' · Scale '+range.min+unit+' to '+range.max+unit:'');
+    const name=metrics.labels.get(field);
+    const hint=(name?.label??field)+(range?' · Scale '+range.min+unit+' to '+range.max+unit:'');
     return <div key={field} title={hint}>
-      <dt>{field.split(' · ').pop()}</dt><dd>{value==null?'—':value+unit}</dd>
+      <dt>{name?.short??field}</dt><dd>{value==null?'—':value+unit}</dd>
       {value!=null&&range&&<div className="om-measure" aria-hidden="true">
         <i style={{left:(value<0?baseline-width:baseline)+'%',width:width+'%'}}/>
         {range.min<0&&<b style={{left:baseline+'%'}}/>}
@@ -67,7 +71,7 @@ function Metrics({metrics,o,fields}:{metrics:TaskMetrics;o:Study['observations']
 
 const matchLabels:Record<ClipMatchMode,string>={any:'Any code',all:'All in one task',same:'All on one clip'};
 
-function CaseColumn({study,setStudy,o,openEvidence,edit,fields,repeats,matched,previews,metrics}:CaseProps & {metrics:TaskMetrics;previews:ReturnType<typeof usePreviews>;matched?:Set<string>;repeats:Map<string,number>; openEvidence:OpenClip; edit:()=>void; fields:string[]}) {
+function CaseColumn({study,codingStudy=study,setStudy,o,openEvidence,edit,fields,repeats,matched,previews,metrics}:CaseProps & {codingStudy?:Study;metrics:TaskMetrics;previews:ReturnType<typeof usePreviews>;matched?:Set<string>;repeats:Map<string,number>; openEvidence:OpenClip; edit:()=>void; fields:string[]}) {
   const session=study.sessions.find(s=>s.id===o.sessionId)!;
   const [source,setSource]=useState(session.recordings[0]?.id);
   const r=session.recordings.find(x=>x.id===source)??session.recordings[0];
@@ -102,7 +106,7 @@ function CaseColumn({study,setStudy,o,openEvidence,edit,fields,repeats,matched,p
   }
   const [showAll,setShowAll]=useState(false);
   const [expanded,setExpanded]=useState(false);
-  const allClips=study.evidence.filter(e=>e.observationId===o.id).sort((a,b)=>a.start-b.start);
+  const allClips=codingStudy.evidence.filter(e=>e.observationId===o.id).sort((a,b)=>a.start-b.start);
   const clips=matched&&!showAll?allClips.filter(e=>matched.has(e.id)):allClips;
   const linked=linkedClips(study,o);
   return <article className="case-column qv-panel" data-media={!!r}>
@@ -121,14 +125,14 @@ function CaseColumn({study,setStudy,o,openEvidence,edit,fields,repeats,matched,p
     </div>
     {(expanded?clips:clips.slice(0,5)).map(e=><div key={e.id} className="clip-row">
       <button title="Play clip" onClick={()=>inspectClip(e)}>
-        <time><Play size={11}/>{clock(e.start)}</time><span>{study.assignments.filter(a=>a.evidenceId===e.id).map(a=>{
+        <time><Play size={11}/>{clock(e.start)}</time><span>{codingStudy.assignments.filter(a=>a.evidenceId===e.id).map(a=>{
           const c=study.codes.find(c=>c.id===a.codeId)!;
           return <span key={a.id} title={streamOf(c)} style={{borderColor:c.color}}>{study.alternativeBooks?.length&&bookOf(c)+" / "}{c.label}</span>
         })}<small>{e.memo}</small></span>
       </button>
       <button className="qv-icon-button" title="Open in Workspace" aria-label={'Open in Workspace · '+participantLabel(study,o.participantId)+' · '+clipRange(e)}
         onClick={()=>openEvidence(o.id,e.start,preferredSources(codedIds(session.recordings,e),r.id))}><ArrowUpRight size={15}/></button>
-      <LinkClip study={study} o={o} id={e.id} setStudy={setStudy}/>
+      {study.evidence.some(c=>c.id===e.id)&&<LinkClip study={study} o={o} id={e.id} setStudy={setStudy}/>}
     </div>)}
     {clips.length>5&&<button className="qv-text-button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
       {expanded?'Show fewer clips':'Show '+(clips.length-5)+' more clips'}
@@ -160,7 +164,8 @@ function CaseColumn({study,setStudy,o,openEvidence,edit,fields,repeats,matched,p
   </article>
 }
 
-export default function Compare({analysisFilters,study,setStudy,openEvidence,filterTags,setFilterTags,focusIds,clearFocus,onImport}:Props) {
+export default function Compare({codingStudy:projection,analysisFilters,study,setStudy,openEvidence,filterTags,setFilterTags,focusIds,clearFocus,onImport}:Props) {
+  const codingStudy=useMemo(()=>comparisonProjection(study,projection??codingProjection(study).data),[study,projection]);
   const observations=study.observations;
   const repeats=repeatedTasks(observations);
   const factor='Condition';
@@ -172,10 +177,10 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
   const [matchMode,setMatchMode]=useState<ClipMatchMode>('any');
   const clipCounts=useMemo(()=>{
     const counts=new Map<string,number>();
-    for(const e of study.evidence)counts.set(e.observationId,(counts.get(e.observationId)??0)+1);
+    for(const e of codingStudy.evidence)counts.set(e.observationId,(counts.get(e.observationId)??0)+1);
     return counts;
-  },[study.evidence]);
-  const byCode=useMemo(()=>taskIdsByClipCode(study),[study]);
+  },[codingStudy.evidence]);
+  const byCode=useMemo(()=>taskIdsByClipCode(codingStudy),[codingStudy]);
   const codes=study.codes.filter(c=>!c.deletedAt&&!c.textOnly&&byCode.has(c.id));
   const selectedLabels=selectedCodes.map(id=>{
     const c=study.codes.find(c=>c.id===id);
@@ -183,7 +188,7 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
   });
   const changeCodes=(ids:string[])=>{setCodes(ids);if(ids.length<2)setMatchMode('any')};
   const clearCodes=()=>changeCodes([]);
-  const clipMatches=useMemo(()=>matchingOutcomeClips(study,selectedCodes,matchMode),[study,selectedCodes,matchMode]);
+  const clipMatches=useMemo(()=>matchingOutcomeClips(codingStudy,selectedCodes,matchMode),[codingStudy,selectedCodes,matchMode]);
   const {requireAllTasks:allTasks,setRequireAllTasks:setAllTasks}=analysisFilters;
   const requireAll=taskNames.length>1&&allTasks;
   const narrowed=!!(participantIds.length||taskNames.length||conditionNames.length||filterTags.length||clipMatches);
@@ -193,7 +198,7 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
   const [group,setGroup]=useState<'task'|'condition'|'participantId'|'order'|'group'>(hasCondition?'condition':hasGroup?'group':'participantId');
   const [selection,setSelection]=useState<string[]>([]),[detail,setDetail]=useState<string[]>([]);
   const [editing,setEditing]=useState('');
-  const measurements=useMemo(()=>new Map(observations.map(o=>[o.id,measures(study,o)])),[study,observations]);
+  const measurements=useMemo(()=>new Map(observations.map(o=>[o.id,measures(study,o,true)])),[study,observations]);
   const allFields=useMemo(()=>unique([...measurements.values()].flatMap(v=>Object.keys(v))),[measurements]);
   const [chosenFields,setFields]=useState<string[]>([]);
   const fields=allFields.filter(k=>chosenFields.includes(k));
@@ -211,7 +216,7 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
   const visible=qualifiedIds?base.filter(o=>qualifiedIds.has(o.id)):base;
   const eligibleRows=qualified?.filter(o=>matchesTags(byPerson.get(o.participantId)?.tags,filterTags))
     .map(o=>({participant:o.participantId,condition:o.condition,task:o.task}));
-  const codeCounts=()=>clipCodeRunCounts(study,scoped,matchMode,clipMatches);
+  const codeCounts=()=>clipCodeRunCounts(codingStudy,scoped,matchMode,clipMatches);
   const matchCount=clipMatches?visible.reduce((n,o)=>n+(clipMatches.get(o.id)?.size??0),0):0;
   const canRelax=!!clipMatches&&!base.length&&matchMode!=='any'&&scoped.some(o=>selectedCodes.some(id=>byCode.get(id)?.has(o.id)));
   const visibleIds=new Set(visible.map(o=>o.id));
@@ -226,7 +231,7 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
   function back(){clearFocus();setDetail([]);requestAnimationFrame(()=>window.scrollTo(0,scroll))}
   const comparing=cases.length>0;
   const shown=comparing?cases:visible;
-  const metrics={values:measurements,ranges:metricScales((shown.length>1?shown:observations).map(o=>measurements.get(o.id)!))};
+  const metrics={labels:new Map(allFields.map(id=>[id,{label:measureValueLabel(study,id),short:measureValueLabel(study,id,true)}])),values:measurements,ranges:metricScales((shown.length>1?shown:observations).map(o=>measurements.get(o.id)!))};
   const restrictToTasks=comparing||!!taskNames.length||!!clipMatches;
   const people=restrictToTasks?shown.map(o=>o.participantId):study.participants.filter(p=>
     (!participantIds.length||participantIds.includes(p.id))&&matchesTags(p.tags,filterTags)&&(!conditionNames.length||visible.some(o=>o.participantId===p.id)||
@@ -250,19 +255,20 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
         <article className="qv-panel" key={JSON.stringify([participantId,conditionLabel,condition,row.id])}>
           <header><strong>{members&&(members.get(participantId)??outsideCluster)+' · '}{participantLabel(study,participantId)}{condition?' · '+condition:''}</strong><small>{row.label}</small></header>
           <SingleResult study={study} value={row.value} large={comparing}/>
-          {row.value?.note&&<p>{row.value.note}</p>}
+          {outcomeDisplayNote(row.value)&&<p>{outcomeDisplayNote(row.value)}</p>}
         </article>)}</div>
     </section>;
   });
   if(!observations.length&&!sharedOutcomes(study,study.participants.map(p=>p.id)).length) return <div className="qv-empty-study qv-panel"><h2>No tasks yet</h2><button className="qv-button qv-primary" onClick={onImport}>Import participant folders</button></div>
   return <>
+    {projection&&JSON.stringify(projection.assignments)!==JSON.stringify(study.assignments)&&<p className="pt-note" role="status">Coding evidence follows the current analysis choices.</p>}
     {edit&&<EditOutcome study={study} setStudy={setStudy} o={edit} close={()=>setEditing('')}/>}
     {cases.length ? <>
       <div className="compare-head"><button className="qv-button" onClick={back}><ArrowLeft size={15}/>All outcomes</button>
         <h1>{cases.length===1?'Task outcomes':'Compare '+taskCount(cases.length)}</h1>
       </div>
       {sharedPanel}
-      <div className="case-grid" style={{'--cols':Math.min(3,cases.length)} as React.CSSProperties}>{cases.map(o=><CaseColumn key={o.id} matched={focusIds.length?undefined:clipMatches?.get(o.id)} {...{o,study,setStudy,openEvidence,fields,repeats,previews,metrics}} edit={()=>setEditing(o.id)}/>)}</div>
+      <div className="case-grid" style={{'--cols':Math.min(3,cases.length)} as React.CSSProperties}>{cases.map(o=><CaseColumn codingStudy={codingStudy} key={o.id} matched={focusIds.length?undefined:clipMatches?.get(o.id)} {...{o,study,setStudy,openEvidence,fields,repeats,previews,metrics}} edit={()=>setEditing(o.id)}/>)}</div>
     </> : <>
       <div className="qa qv-panel qa-outcomes">
         <AnalysisSelection taskMatch={{requireAll,change:setAllTasks,eligibleRows}}
@@ -292,7 +298,7 @@ export default function Compare({analysisFilters,study,setStudy,openEvidence,fil
                 ...(observations.some(o=>o.order)?[{id:'order',label:'Execution order'}]:[])
               ]}/>
             {!!allFields.length&&<AnalysisPicker label="Task metrics" icon={SlidersHorizontal} multiple
-              note="Choose measures to show" summary="Task metrics" options={allFields.map(id=>({id,label:id,section:'Linked data'}))}
+              note="Choose measures to show" summary="Task metrics" options={allFields.map(id=>({id,label:measureValueLabel(study,id),section:'Linked data'}))}
               value={fields} change={setFields}/>}
             <div className="qa-compare-actions">
               {!!outside&&<small>{outside} hidden selection{outside===1?'':'s'} excluded</small>}

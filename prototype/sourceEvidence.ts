@@ -1,3 +1,4 @@
+import {anchorIsCurrent} from './sourceVersions';
 import {type Study,type Material,type MaterialAnnotation,type Observation,type Evidence,type Code,type Row,toCsv,uid} from './model';
 import {selectedConditions} from './taskContext';
 import {bookOf} from './codeGroups';
@@ -150,7 +151,7 @@ export function collectEvidence(s:Study,filter:EvidenceScope={}):RecordItem[]{
     const ids=codedIds(session,clip);
     const recording=recordingNames(session,ids)||'Recording unspecified';
     const rs=session.filter(r=>ids.includes(r.id));
-    result.push({id:tag.id,source:rs?.length&&rs.every(r=>r.kind==='audio')?'Audio':'Video',code,version:tag.codeVersion,participant:task.participantId,task,scope:'Task',file:recording,recording,recordingIds:ids,sessionId:task.sessionId,range:clipRange(clip),memo:clip.memo,quote:'',clip});
+    result.push({id:tag.id,stale:clip.sourceAnchors?.some(a=>!!a.review),source:rs?.length&&rs.every(r=>r.kind==='audio')?'Audio':'Video',code,version:tag.codeVersion,participant:task.participantId,task,scope:'Task',file:recording,recording,recordingIds:ids,sessionId:task.sessionId,range:clipRange(clip),memo:clip.memo,quote:'',clip});
   }
   const video=new Map(result.map(r=>[r.id,r]));
   const tags=new Map(s.assignments.map(tag=>[tag.id,tag]));
@@ -164,7 +165,7 @@ export function collectEvidence(s:Study,filter:EvidenceScope={}):RecordItem[]{
     for(const a of m.annotations){
       const code=a.codeId?codes.get(a.codeId):undefined;
       if(a.codeId&&!code)continue;
-      const cue=cues.find(c=>c.id===a.cueId);
+      const cue=anchorIsCurrent(s,m,a)?cues.find(c=>c.id===a.cueId):undefined;
       const aligned=source==='Transcript'&&usesSessionTime(m);
       const {start,end}=excerptTime(a,cue);
       const relevant=applicable.filter(o=>(!a.taskId||a.taskId===o.id)&&(!aligned||start===undefined||overlaps(start,end,o.start,o.end)));
@@ -178,7 +179,7 @@ export function collectEvidence(s:Study,filter:EvidenceScope={}):RecordItem[]{
       });
       const linkedTasks=source==='Interview'?relevant.filter(o=>a.observationIds?.includes(o.id)):[];
       // A link outside the visible filter is still valid.
-      const stale=requested.some(id=>{
+      const stale=!anchorIsCurrent(s,m,a)||!!m.recordingAnchor?.review||requested.some(id=>{
         if(links.includes(id))return false;
         const tag=tags.get(id),clip=tag&&clips.get(tag.evidenceId),task=clip&&observations.get(clip.observationId);
         return !tag||!clip||!task||!eligible(s,m,a,task,clip,tag.codeId);
@@ -186,7 +187,7 @@ export function collectEvidence(s:Study,filter:EvidenceScope={}):RecordItem[]{
       const rs=recordingsFor(s,m.sessionId);
       const rid=textRecordingId(m,rs);
       const range=start!==undefined?timeLabel(Math.max(0,start))+(end!==undefined?'–'+timeLabel(end):''):cue?timeLabel(cue.start)+'–'+timeLabel(cue.end):a.from!==undefined?'Chars '+(a.from+1)+'–'+a.to:'';
-      const timing=aligned&&m.sessionId&&followsTaskClock(m,m.sessionId)&&start!==undefined&&end!==undefined&&end>start&&
+      const timing=anchorIsCurrent(s,m,a)&&!m.recordingAnchor?.review&&aligned&&m.sessionId&&followsTaskClock(m,m.sessionId)&&start!==undefined&&end!==undefined&&end>start&&
         (!a.cueId||cue||a.customTime)?{start,end}:undefined;
       result.push({id:m.id+'/'+a.id,source,timing,participant:m.participantId,task,scope:scopeCaption(m),code,version:a.codeVersion,quote:a.quote??'',memo:a.text,material:m,annotation:a,
         file:m.path.split(/[\\/]/).pop()||m.label,recording:rid?recordingNames(rs,[rid])||'Recording unavailable':source==='Transcript'?'No recording assigned':'',

@@ -1,3 +1,16 @@
+import {validAIProposals,type AIProposalEvent} from './aiProposals';
+import {validDependencyManifest,type DependencyManifest} from './analysisDependencies';
+import {validOperations,type ProjectOperation} from './projectCommands';
+import {validIdentities,type BookIdentity,type MeasureIdentity} from './identityRegistry';
+import {validSources,type SourceAnchor,type SourceVersion} from './sourceVersions';
+import {validTimeDefinition} from './measureDefinitions';
+import {validPlanComparison} from './planImpact';
+import {validComparisonInputs,type ComparisonInputs} from './comparisonInputs';
+import {validInspections,type InspectionRecord} from './evidenceInspection';
+import {validFindingReview,type FindingReview} from './claimDependencies';
+import {validReportedValues,type ReportedValue} from './reportChecks';
+import {validSentenceChecks,type SentenceCheck} from './sentenceReview';
+import {validFrozenReports,type FrozenReport} from './reportVersions';
 import {validRecipe,type ReportRecipe} from './reportRecipe';
 import {validClusterSets,type ClusterSet} from './clusterGroups';
 import {workspaceLength} from './workspaceCuts';
@@ -7,12 +20,13 @@ export type Page = 'compare' | 'workspace' | 'codes' | 'data' | 'analysis' | 'ai
 export type Row = Record<string, string | number | boolean | null>;
 export const personLabel=(p:Participant)=>p.name&&p.name!==p.id?p.name+' · '+p.id:p.id;
 export interface Participant { conditionOutcomes?:{condition:string;conditionLabel?:string;value:Outcome}[]; sharedOutcome?: Outcome; id: string; name: string; group: string; tags?: string[] }
-export interface Recording { id: string; label: string; src: string; offset: number; kind?: 'video' | 'audio'; fileKey?: string; path?: string; duration?: number }
+export interface Recording { sourceId?:string; sourceRevision?:string; id: string; label: string; src: string; offset: number; kind?: 'video' | 'audio'; fileKey?: string; path?: string; duration?: number }
 export interface Session { id: string; participantId: string; label: string; duration: number; recordings: Recording[]; tags?: string[] }
 export type MaterialKind = 'video' | 'audio' | 'image' | 'text' | 'pdf' | 'file';
 export type MaterialRole = 'primary' | 'reference' | 'transcript';
-export interface MaterialAnnotation { observationIds?:string[]; assignmentIds?:string[]; customTime?:boolean; taskId?:string; assignmentId?:string; codeId?:string; codeVersion?:number; cueId?:string; from?:number; to?:number; id: string; text: string; quote?: string; start?: number; end?: number }
+export interface MaterialAnnotation { anchor?:SourceAnchor; observationIds?:string[]; assignmentIds?:string[]; customTime?:boolean; taskId?:string; assignmentId?:string; codeId?:string; codeVersion?:number; cueId?:string; from?:number; to?:number; id: string; text: string; quote?: string; start?: number; end?: number }
 export interface Material extends Partial<Omit<Placement, "recordingTarget">> {
+  sourceId?:string; sourceRevision?:string; cueIds?:string[]; recordingAnchor?:SourceAnchor;
   // Plain-text line offsets and original recording seconds, independent of the source file.
   passageTimes?:{offset:number;seconds:number}[];
   outcomeNote?:string; scopeCondition?:string; scopeConditionLabel?:string; scopeRecordingId?:string; scopeObservationId?:string; taskReference?:boolean; interviewOutcome?:boolean; interview?:boolean; id: string; participantId: string; sessionId?: string; label: string; path: string; kind: MaterialKind; role: MaterialRole; src: string; fileKey?: string; duration?: number; text?: string; context?: 'task' | 'independent'; textMode?: 'timed' | 'static'; transcriptSessionId?: string; recordingId?: string; transcriptOrigin?: 'uploaded' | 'ai'; annotations?: MaterialAnnotation[] }
@@ -25,8 +39,9 @@ export interface Outcome {
 }
 export interface StreamReview {carried?:boolean;recheck?:boolean;stream:string;complete:boolean;at?:string;versions:{id:string;version:number}[]}
 export interface Observation { awaitingMaterials?:boolean; workspaceCuts?:{start:number;end:number}[]; streamReviews?:StreamReview[]; additionalSubmissions?: {id:string;value:Outcome}[]; conditionLabel?:string; cameraOutcomes?: Record<string,Outcome>; order?: number; outcome?: Outcome; id: string; sessionId: string; participantId: string; task: string; condition: string; trial: number; start: number; end: number; reviewed: boolean }
-export interface Code { textSources?:("Transcript"|"Interview"|"Other text")[]; textOnly?:boolean; deletedAt?:string; synthesizedFrom?:string[]; variantOf?:{id:string;version:number}; alternativeOf?:{id:string;version:number}; book?:string; stream?: string; id: string; label: string; definition: string; color: string; kind: 'point' | 'interval'; parentId?: string; archived: boolean; version: number }
+export interface Code { bookId?:string; textSources?:("Transcript"|"Interview"|"Other text")[]; textOnly?:boolean; deletedAt?:string; synthesizedFrom?:string[]; variantOf?:{id:string;version:number}; alternativeOf?:{id:string;version:number}; book?:string; stream?: string; id: string; label: string; definition: string; color: string; kind: 'point' | 'interval'; parentId?: string; archived: boolean; version: number }
 export interface Evidence {
+  sourceAnchors?:SourceAnchor[];
   excerpt?: {start:number;end:number;recordingId:string;title:string};
   linkedMaterialIds?: string[];
   id: string; observationId: string; start: number; end?: number; memo: string; recordingIds?: string[]; mediaTimes?: { recordingId: string; start: number; end?: number }[] }
@@ -38,18 +53,19 @@ export type ClipReviewDecision={
 };
 export interface Assignment { reviewLog?:ClipReviewDecision[]; relation?:ClipRelation; primaryForClip?:boolean; alternative?:{codeId:string;codeVersion:number}; id: string; evidenceId: string; codeId: string; codeVersion: number }
 export interface Revision { merge?:{targetId:string;targetLabel:string}; id: string; codeId: string; at: string; reason: string; before: Code | null; after: Code }
-export interface Dataset { id: string; name: string; grain: 'participant' | 'observation'; key: string; rows: Row[]; importedAt: string }
+export type DatasetCellEdit={id:string;rowKey:string;column:string;before:Row[string];after:Row[string];reason:string;at:string;actor:'local'};
+export interface Dataset { measures?:MeasureIdentity[]; edits?:DatasetCellEdit[]; id: string; name: string; grain: 'participant' | 'observation'; key: string; rows: Row[]; importedAt: string }
 export interface Transcript { id: string; sessionId: string; start: number; end: number; text: string; source: 'sample' | 'ai'; recordingId?: string }
 export type ReportRef={id:string;counter?:boolean;caption?:string};
-export type Finding={id:string;title:string;interpretation:string;items:ReportRef[];excluded?:boolean};
+export type Finding={id:string;title:string;interpretation:string;items:ReportRef[];excluded?:boolean;review?:FindingReview;values?:ReportedValue[];sentenceChecks?:SentenceCheck[]};
 export type ReportDraft={title:string;question:string;findings:Finding[]};
-export type EvidenceSnapshot={source:string;recordId:string;participant:string;task:string;range:string;quote:string;observationId?:string;start?:number;recordingIds?:string[]};
+export type EvidenceSnapshot={codeId?:string;codeVersion?:number;sourceAnchors?:SourceAnchor[];source:string;recordId:string;participant:string;task:string;range:string;quote:string;observationId?:string;start?:number;recordingIds?:string[]};
 export type ReviewZone={x:number;y:number;w:number;h:number;field:'code'|'pair';value:string};
-export type ReviewMark={clipId:string;trial?:number;run:string;participant:string;task:string;start:number;end?:number;recordings:string[];code:string;stream:string;definition:string;pair?:string};
+export type ReviewMark={codeId?:string;codeVersion?:number;clipId:string;trial?:number;run:string;participant:string;task:string;start:number;end?:number;recordings:string[];code:string;stream:string;definition:string;pair?:string};
 export type EvidenceOrigins={zones?:ReviewZone[];marks?:ReviewMark[];participants:string[];tasks:string[];clips:string[]};
-export type AnalysisResult={recipe?:ReportRecipe;origins?:EvidenceOrigins;evidence?:EvidenceSnapshot;method?:string;preliminary?:boolean;coverage?:string;definition?:string;restricted?:boolean;id:string;title:string;scope:string;note:string;created:string;rows:Row[];image?:string};
-export interface SavedView { swappedTasks?:string[]; timelineOrder?:string[]; builder?:import('./chartBuilder').Builder; editor?:'builder'|'dsl'|'sql'; participantIds?:string[]; taskNames?:string[]; requireAllTasks?:boolean; conditionNames?:string[]; preview?:boolean; readings?:[string,string][]; bookFilter?:string; plans?:[string,string][]; stream?: string; id: string; name: string; group: string; metric: string; participant: string; task: string; condition: string; weighting: string; codeId: string; datasetId: string; spec: string; query: string; tag?: string; tags?: string[] }
-export interface WorkspaceNote {id:string;participantId:string;observationId?:string;recordingIds?:string[];start?:number;end?:number;text:string}
+export type AnalysisResult={inspectionId?:string;comparisonInputs?:ComparisonInputs;reviewedAt?:string;dependencies?:DependencyManifest;recipe?:ReportRecipe;origins?:EvidenceOrigins;evidence?:EvidenceSnapshot;method?:string;preliminary?:boolean;coverage?:string;definition?:string;restricted?:boolean;id:string;title:string;scope:string;note:string;created:string;rows:Row[];image?:string};
+export interface SavedView { planComparison?:import('./planImpact').PlanComparison; measureIds?:string[]; bookId?:string; streamBookId?:string; timeDefinition?:import('./measureDefinitions').TimeDefinition; swappedTasks?:string[]; timelineOrder?:string[]; builder?:import('./chartBuilder').Builder; editor?:'builder'|'dsl'|'sql'; participantIds?:string[]; taskNames?:string[]; requireAllTasks?:boolean; conditionNames?:string[]; preview?:boolean; readings?:[string,string][]; bookFilter?:string; plans?:[string,string][]; stream?: string; id: string; name: string; group: string; metric: string; participant: string; task: string; condition: string; weighting: string; codeId: string; datasetId: string; spec: string; query: string; tag?: string; tags?: string[] }
+export interface WorkspaceNote {sourceAnchors?:SourceAnchor[];id:string;participantId:string;observationId?:string;recordingIds?:string[];start?:number;end?:number;text:string}
 export interface AlternativeBook {
   name:string; source:string; scope:'code'|'book'; mode:'empty'|'copy'; at:string; reason:string;
 }
@@ -78,7 +94,12 @@ export function participantLabel(study:Study,id:string){
 }
 export const taskLabel=(study:Study,task:string)=>alias(study.taskAliases,task)||task;
 export interface Study {
+  evidenceInspections?:InspectionRecord[];
+  reportVersions?:FrozenReport[];
+  operations?:ProjectOperation[];
+  identityVersion?:1; books?:BookIdentity[]; sourceVersions?:SourceVersion[];
   aiReviews?:import('./projectHistory').Decision[];
+  aiProposals?:AIProposalEvent[];
   clusterSets?:ClusterSet[];
   codebookModel?:1;
   taskAliases?:Record<string,string>;
@@ -180,7 +201,10 @@ export function isStudy(value: unknown): value is Study {
   if (![s.participants, s.sessions, s.observations, s.codes, s.evidence, s.assignments, s.datasets].every(unique)) return false;
   if(s.aiReviews!==undefined&&(!Array.isArray(s.aiReviews)||s.aiReviews.some(r=>!r||r.operation!=='transcribe-v1'||
     typeof r.model!=='string'||typeof r.recordingId!=='string'||typeof r.interaction!=='string'||!Number.isFinite(Date.parse(r.at))||
-    !['requested','received','failed','canceled','accepted','edited','declined'].includes(r.decision)||(r.materialId!==undefined&&typeof r.materialId!=='string')||(r.provider!==undefined&&typeof r.provider!=='string')||(r.language!==undefined&&typeof r.language!=='string')||(r.estimate!==undefined&&(!r.estimate||typeof r.estimate.currency!=='string'||!Number.isFinite(r.estimate.cost)||r.estimate.cost<0||typeof r.estimate.basis!=='string')))))return false;
+    !['requested','received','draft-saved','failed','canceled','accepted','edited','declined'].includes(r.decision)||(r.materialId!==undefined&&typeof r.materialId!=='string')||(r.provider!==undefined&&typeof r.provider!=='string')||(r.language!==undefined&&typeof r.language!=='string')||(r.estimate!==undefined&&(!r.estimate||typeof r.estimate.currency!=='string'||!Number.isFinite(r.estimate.cost)||r.estimate.cost<0||typeof r.estimate.basis!=='string')))))return false;
+  if(s.aiReviews?.some(r=>(r.draftText!==undefined&&typeof r.draftText!=='string')||(r.reviewedText!==undefined&&typeof r.reviewedText!=='string')||
+    (r.source!==undefined&&(!r.source||r.source.version!==1||['projectId','sessionId','recordingId','sourceId','revision'].some(k=>typeof (r.source as Record<string,unknown>)[k]!=='string')||
+      !Number.isFinite(r.source.offset)||!Number.isFinite(r.source.duration)||r.source.duration<=0||r.source.recordingId!==r.recordingId))))return false;
   if(!validClusterSets(s.clusterSets,new Set(s.participants.map(p=>p.id))))return false;
   if (!s.participants.every(p => typeof p.name === 'string' && typeof p.group === 'string')) return false;
   if (!s.participants.every(p => p.tags === undefined || Array.isArray(p.tags) && p.tags.every(t => typeof t === 'string'))) return false;
@@ -342,17 +366,19 @@ export function isStudy(value: unknown): value is Study {
   if (!s.revisions.every(r => r && typeof r.id === 'string' && typeof r.reason === 'string' && typeof r.at === 'string' && r.after && typeof r.after.label === 'string' && typeof r.after.version === 'number' && (!r.before || typeof r.before.label === 'string'))) return false;
   if (!s.transcripts.every(t => t && typeof t.text === 'string' && s.sessions.some(x => x.id === t.sessionId && t.start >= 0 && t.end > t.start && (t.recordingId ? x.recordings.some(r => r.id === t.recordingId && t.end <= (r.duration ?? x.duration + r.offset)) : t.end <= x.duration)))) return false;
   if(s.analysisResults!==undefined&&(!Array.isArray(s.analysisResults)||!s.analysisResults.every(a=>
-    a&&(a.recipe===undefined||validRecipe(a.recipe))&&[a.id,a.title,a.scope,a.note,a.created].every(v=>typeof v==='string')&&
+    a&&(a.inspectionId===undefined||typeof a.inspectionId==='string')&&(a.comparisonInputs===undefined||a.comparisonInputs.data?.id===s.id&&validComparisonInputs(a.comparisonInputs))&&(a.dependencies===undefined||validDependencyManifest(a.dependencies))&&(a.recipe===undefined||validRecipe(a.recipe))&&[a.id,a.title,a.scope,a.note,a.created].every(v=>typeof v==='string')&&
     (a.origins===undefined||a.origins&&[a.origins.participants,a.origins.tasks,a.origins.clips].every(xs=>Array.isArray(xs)&&xs.every(v=>typeof v==='string')))&&
     (a.origins?.zones===undefined||Array.isArray(a.origins.zones)&&a.origins.zones.every(z=>z&&
       ['code','pair'].includes(z.field)&&typeof z.value==='string'&&[z.x,z.y,z.w,z.h].every(x=>Number.isFinite(x)&&x>=0&&x<=1)))&&
     (a.origins?.marks===undefined||Array.isArray(a.origins.marks)&&a.origins.marks.every(m=>m&&
       [m.clipId,m.run,m.participant,m.task,m.code,m.stream,m.definition].every(x=>typeof x==='string')&&
+      (m.codeId===undefined||typeof m.codeId==='string')&&(m.codeVersion===undefined||Number.isInteger(m.codeVersion)&&m.codeVersion>0)&&
       (m.trial===undefined||Number.isFinite(m.trial))&&(m.pair===undefined||typeof m.pair==='string')&&Number.isFinite(m.start)&&(m.end===undefined||Number.isFinite(m.end)&&m.end>m.start)&&
       Array.isArray(m.recordings)&&m.recordings.every(x=>typeof x==='string')))&&
     [a.method,a.coverage,a.definition].every(x=>x===undefined||typeof x==='string')&&
     [a.restricted,a.preliminary].every(x=>x===undefined||typeof x==='boolean')&&
     (a.evidence===undefined||a.evidence&&[a.evidence.recordId,a.evidence.source,a.evidence.participant,a.evidence.range,a.evidence.task,a.evidence.quote].every(x=>typeof x==='string')&&
+      (a.evidence.codeId===undefined||typeof a.evidence.codeId==='string')&&(a.evidence.codeVersion===undefined||Number.isInteger(a.evidence.codeVersion)&&a.evidence.codeVersion>0)&&
       (a.evidence.observationId===undefined||typeof a.evidence.observationId==='string')&&(a.evidence.start===undefined||Number.isFinite(a.evidence.start))&&
       (!a.evidence.recordingIds||Array.isArray(a.evidence.recordingIds)&&a.evidence.recordingIds.every(x=>typeof x==='string')))&&
     (a.image===undefined||typeof a.image==='string'&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(a.image))&&
@@ -361,11 +387,13 @@ export function isStudy(value: unknown): value is Study {
     const r=s.report,ids=new Set(s.analysisResults?.map(x=>x.id));
     if(!r||typeof r.title!=='string'||typeof r.question!=='string'||!Array.isArray(r.findings)||
       ids.size!==(s.analysisResults?.length??0)||!r.findings.every(f=>f&&[f.id,f.title,f.interpretation].every(k=>typeof k==='string')&&
-        (f.excluded===undefined||typeof f.excluded==='boolean')&&Array.isArray(f.items)&&f.items.every(i=>i&&ids.has(i.id)&&
+        validReportedValues(f.values)&&validSentenceChecks(f.sentenceChecks)&&(f.review===undefined||validFindingReview(f.review))&&(f.excluded===undefined||typeof f.excluded==='boolean')&&Array.isArray(f.items)&&f.items.every(i=>i&&ids.has(i.id)&&
           (i.counter===undefined||typeof i.counter==='boolean')&&(i.caption===undefined||typeof i.caption==='string'))&&
         new Set(f.items.map(i=>i.id)).size===f.items.length)||new Set(r.findings.map(f=>f.id)).size!==r.findings.length)return false;
   }
-  if (!s.views.every(v => v && [v.participantIds,v.taskNames,v.conditionNames,v.swappedTasks,v.timelineOrder].every(a=>a===undefined||Array.isArray(a)&&a.every(x=>typeof x==='string')) && (v.requireAllTasks===undefined||typeof v.requireAllTasks==="boolean") && (v.preview===undefined||typeof v.preview==="boolean") && (v.bookFilter===undefined||typeof v.bookFilter==="string") && (v.readings===undefined||Array.isArray(v.readings)&&v.readings.every(row=>Array.isArray(row)&&row.length===2&&row.every(x=>typeof x==="string"))) && (v.plans===undefined||Array.isArray(v.plans)&&v.plans.every(row=>Array.isArray(row)&&row.length===2&&row.every(x=>typeof x==='string'))) && typeof v.name === 'string' && typeof v.spec === 'string' && typeof v.query === 'string' && (v.tags === undefined || Array.isArray(v.tags) && v.tags.every(t => typeof t === 'string')))) return false;
+  if (!s.views.every(v => v && (v.planComparison===undefined||validPlanComparison(v.planComparison)) && (v.timeDefinition===undefined||validTimeDefinition(v.timeDefinition)) && [v.participantIds,v.taskNames,v.conditionNames,v.swappedTasks,v.timelineOrder].every(a=>a===undefined||Array.isArray(a)&&a.every(x=>typeof x==='string')) && (v.requireAllTasks===undefined||typeof v.requireAllTasks==="boolean") && (v.preview===undefined||typeof v.preview==="boolean") && (v.bookFilter===undefined||typeof v.bookFilter==="string") && (v.readings===undefined||Array.isArray(v.readings)&&v.readings.every(row=>Array.isArray(row)&&row.length===2&&row.every(x=>typeof x==="string"))) && (v.plans===undefined||Array.isArray(v.plans)&&v.plans.every(row=>Array.isArray(row)&&row.length===2&&row.every(x=>typeof x==='string'))) && typeof v.name === 'string' && typeof v.spec === 'string' && typeof v.query === 'string' && (v.tags === undefined || Array.isArray(v.tags) && v.tags.every(t => typeof t === 'string')))) return false;
+  if(!validAIProposals(s.aiProposals)||!validInspections(s.evidenceInspections))return false;
+  if(!validIdentities(s)||!validSources(s)||!validOperations(s)||!validFrozenReports(s))return false;
   return s.sessions.every(x => s.participants.some(p => p.id === x.participantId) && Number.isFinite(x.duration) && (x.duration > 0 || (x.duration===0 && x.recordings.length===0)) && Array.isArray(x.recordings) && x.recordings.every(r => Number.isFinite(r.offset) && typeof r.src === 'string' && !r.src.startsWith('blob:')))
     && s.observations.every(o => typeof o.reviewed === 'boolean' && (o.order===undefined || (Number.isInteger(o.order)&&o.order>0)) && typeof o.task === 'string' && typeof o.condition === 'string' && Number.isInteger(o.trial) && o.trial > 0 && s.sessions.some(x => x.id === o.sessionId && x.participantId === o.participantId && o.end <= x.duration) && Number.isFinite(o.start) && Number.isFinite(o.end) && o.start >= 0 && (o.end > o.start || (o.start===0 && o.end===0 && !o.reviewed && s.sessions.some(x=>x.id===o.sessionId && x.duration===0))))
     && s.codes.every(c => ['point', 'interval'].includes(c.kind) && typeof c.label === 'string' && Number.isInteger(c.version) && c.version > 0 && (!c.parentId || s.codes.some(p => p.id === c.parentId && p.id !== c.id)))
@@ -376,6 +404,6 @@ export function isStudy(value: unknown): value is Study {
       && s.observations.some(o => o.id === e.observationId && e.start >= o.start && e.start < o.end && (e.end === undefined || e.end <= o.end) && (e.recordingIds === undefined || Array.isArray(e.recordingIds) && e.recordingIds.length > 0 && new Set(e.recordingIds).size === e.recordingIds.length && e.recordingIds.every(id => s.sessions.find(x => x.id === o.sessionId)?.recordings.some(r => r.id === id)))) && Number.isFinite(e.start) && (e.end === undefined || Number.isFinite(e.end) && e.end > e.start))
     && s.assignments.every(a => s.evidence.some(e => e.id === a.evidenceId && s.codes.some(c => c.id === a.codeId && !c.textOnly && c.kind === (e.end === undefined ? 'point' : 'interval') && a.codeVersion > 0 && a.codeVersion <= c.version
       && (a.primaryForClip===undefined||typeof a.primaryForClip==='boolean') && (a.alternative===undefined||!!a.alternative&&s.codes.some(x=>x.id===a.alternative!.codeId&&!x.textOnly&&x.id!==c.id&&streamKey(x)===streamKey(c)&&x.kind===c.kind&&Number.isInteger(a.alternative!.codeVersion)&&a.alternative!.codeVersion>0&&a.alternative!.codeVersion<=x.version)))))
-    && s.datasets.every(d => typeof d.name === 'string' && typeof d.key === 'string' && ['participant', 'observation'].includes(d.grain) && Array.isArray(d.rows) && d.rows.every(row => row && Object.values(row).every(v => v === null || ['number', 'string', 'boolean'].includes(typeof v))) && validateDataset(s, d.rows, d.grain, d.key).duplicates.length === 0 && validateDataset(s, d.rows, d.grain, d.key).unmatched.length === 0);
+    && s.datasets.every(d => (d.edits===undefined||Array.isArray(d.edits)&&d.edits.every(e=>e&&[e.id,e.rowKey,e.column,e.reason,e.at].every(v=>typeof v==='string')&&e.actor==='local'&&[e.before,e.after].every(v=>v===null||typeof v==='string'||typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v)))) && typeof d.name === 'string' && typeof d.key === 'string' && ['participant', 'observation'].includes(d.grain) && Array.isArray(d.rows) && d.rows.every(row => row && Object.values(row).every(v => v === null || ['number', 'string', 'boolean'].includes(typeof v))) && validateDataset(s, d.rows, d.grain, d.key).duplicates.length === 0 && validateDataset(s, d.rows, d.grain, d.key).unmatched.length === 0);
   } catch { return false; }
 }

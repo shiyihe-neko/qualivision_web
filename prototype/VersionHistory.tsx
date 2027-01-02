@@ -6,7 +6,9 @@ import {readRecovery,readLibrary,readVersion} from './libraryStorage';
 import {parseStored,type Intent,type Revision} from './projectHistory';
 import DrivePanel,{driveConfigured,useDrive,type RemoteProject} from './DrivePanel';
 import Help from './Help';
-import {acceptReviewedSheet} from './driveBackup';
+import {approveSheetMerge,approveHistoricalRestore,readDriveBackup} from './driveBackup';
+import {SheetChanges} from './SheetChanges';
+import {VersionContents} from './VersionContents';
 import './versionHistory.css';
 
 const labels:Record<Revision['kind'],string>={created:'Project created',edit:'Automatic save',restore:'Restored version',
@@ -23,18 +25,20 @@ async function archive(entries:Revision[]){
   a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
 
-type Props={study:Study;entries:Revision[];ready:boolean;draft:boolean;apply:(p:Study,i:Intent)=>void};
+type Props={study:Study;entries:Revision[];ready:boolean;draft:boolean;apply:(p:Study,i:Intent,preserveContext?:boolean)=>void};
 export function VersionHistory({study,entries,ready,draft,apply}:Props){
   const [visible,show]=useState(false),[remote,cloud]=useState(false);
   const [label,name]=useState(''),[busy,work]=useState(false),[error,warn]=useState('');
   const [preview,review]=useState<(RemoteProject&{revision?:Revision})>();
   const ref=useRef<HTMLDialogElement>(null);
   const drive=useDrive(study,ready?entries[0]:undefined);
+  const [merge,compare]=useState<NonNullable<typeof drive.incoming>>();
+  const current=useRef({study,draft,ready});current.current={study,draft,ready};
   useEffect(()=>{if(visible&&ref.current){
     ref.current.querySelector('input')?.setAttribute('autofocus','');
     ref.current.showModal();
   }},[visible]);
-  const close=()=>{show(false);review(undefined);name('');warn('');cloud(false)};
+  const close=()=>{show(false);review(undefined);compare(undefined);name('');warn('');cloud(false)};
   async function run(fn:()=>Promise<void>){
     work(true);warn('');
     try{await fn()}catch(e){warn((e instanceof Error?e.message:'Could not read this version.')+' Your current project is unchanged.')}finally{work(false)}
@@ -44,23 +48,44 @@ export function VersionHistory({study,entries,ready,draft,apply}:Props){
   return <>
     <button className="qv-icon-button vh-trigger" aria-label="Version history" title="Version history and backups" onClick={()=>show(true)}>
       <History size={17}/>{status&&<small role="status">{status}</small>}</button>
-    {visible&&<dialog className="vh-dialog" ref={ref} aria-labelledby="vh-title" onCancel={close}>
+    {visible&&<dialog className="vh-dialog" ref={ref} aria-labelledby="vh-title" onCancel={e=>{if(busy)e.preventDefault();else close()}}>
       <header><div><h2><span id="vh-title">Version history</span> <Help label="Version history">Automatic versions stay in this browser. Keep the latest 30 saves, seven recent days, ten named or recovery versions and four upgrade records. Export a copy before changing browsers or clearing site data. The ZIP contains project JSON files and a history index. Media stays separate.</Help></h2>
         <span>{study.title} · {remote?'Google Sheets':'This browser'}</span></div>
-        <button className="qv-icon-button" aria-label="Close history" onClick={close}><X size={18}/></button></header>
-      {preview?<section className="vh-review">
-        <h3>{preview.revision?versionName(preview.revision):'Cloud version'}</h3>
+        <button className="qv-icon-button" aria-label="Close history" disabled={busy} onClick={close}><X size={18}/></button></header>
+      {merge?<SheetChanges base={merge.base} local={study} remote={merge.study} blocked={blocked} back={()=>compare(undefined)} apply={async next=>{
+        work(true);
+        try{
+        const snapshot=study,session=drive.session;
+        if(!session||!merge.baseline)throw Error('Reconnect and check the sheet again.');
+        const latest=await readDriveBackup(session,merge.file);
+        if(latest.baseline?.fingerprint!==merge.baseline.fingerprint)throw Error('Sheet changed again. Cancel and check the latest changes.');
+        if(current.current.study!==snapshot||current.current.draft||!current.current.ready)throw Error('Local project changed or is not saved. Review the comparison again.');
+        await approveSheetMerge(session,merge.baseline,merge.study,next);
+        if(current.current.study!==snapshot||current.current.draft||!current.current.ready)throw Error('Local project changed. Check changes before continuing.');
+        drive.reviewComplete();apply(next,{kind:'restore',from:merge.from,label:'Reviewed Sheets changes'},true);close();
+        }finally{work(false)}
+      }}/>:preview?<section className="vh-review">
+        <h3>{preview.revision?versionName(preview.revision):preview.historical?'Google historical version':'Cloud version'}</h3>
         <p>{preview.study.title} {preview.revision?' · '+date(preview.revision.at):preview.modified&&' · '+date(preview.modified)}</p>
         <div className="vh-counts"><strong>{preview.study.participants.length} participants</strong>
           <strong>{preview.study.observations.length} tasks</strong><strong>{preview.study.assignments.length} marks</strong></div>
+        <VersionContents selected={preview.study} current={study}/>
         <p>Restoring creates a new version. You can return to the current version from this history.</p>
         {remote&&<p>Only the local project changes. Reconnect and enable autosave to update Google Sheets.</p>}
         <RestoreFiles current={study} study={preview.study} links={preview.originals} session={remote?drive.session:undefined} blocked={blocked}
           label="Restore this version" back={()=>review(undefined)} apply={()=>{void run(async()=>{
-            if(remote&&drive.session&&preview.baseline)await acceptReviewedSheet(drive.session,preview.baseline,preview.study.id);
-            drive.pause();apply(preview.study,{kind:'restore',from:preview.from});close();
+            const snapshot=current.current.study;
+            if(remote&&preview.historical){
+              if(!drive.session)throw Error('Reconnect Google Sheets and preview the version again.');
+              await approveHistoricalRestore(drive.session,preview.historical,preview.study,preview.originals);
+            }else if(remote&&drive.session&&preview.baseline)await approveSheetMerge(drive.session,preview.baseline,preview.study,preview.study);
+            if(current.current.study!==snapshot||current.current.draft||!current.current.ready)throw Error('Your local project changed. Preview this version again before restoring.');
+            const source=preview.historical;
+            drive.reviewComplete();apply(preview.study,{kind:'restore',from:source?'google:'+source.fileId+':'+source.revisionId:preview.from,
+              ...(source?{label:'Restored Google version · '+(preview.modified?date(preview.modified):source.revisionId)}:{})});close();
           });
           }}/>
+        {error&&<p role="alert">{error}</p>}
       </section>:<>
       <div className="vh-tools vh-bar">
         {!remote&&<><form onSubmit={e=>{e.preventDefault();if(label.trim()&&!blocked){apply(study,{kind:'checkpoint',label:label.trim()});name('')}}}>
@@ -70,12 +95,15 @@ export function VersionHistory({study,entries,ready,draft,apply}:Props){
         <button className="qv-text-button" disabled={busy||!entries.length} onClick={()=>run(()=>archive(entries))}><Download size={15}/>Export history</button></>}
         {driveConfigured&&<button className="qv-text-button" onClick={()=>{warn('');cloud(!remote)}}>{remote?<><History size={15}/>Local history</>:<><Sheet size={15}/>Google Sheets</>}</button>}
       </div>
-      {remote&&<DrivePanel drive={drive} preview={value=>{
+      {remote&&<DrivePanel drive={drive} merge={compare} preview={value=>{
         if(value.study.id!==study.id){warn('This backup belongs to another project. Download it from Drive and use Restore project backup.');return}
         warn('');review(value);
       }}/>}
       {error&&<p role="alert">{error}</p>}
       {!remote&&<ReconnectFolder study={study}/>}
+      {!remote&&!!study.operations?.length&&<details className="qx-method" style={{margin:'12px 0'}}><summary>Operation log · {study.operations.length}</summary>
+        {study.operations.slice(-20).reverse().map(o=><p key={o.id}><strong>{o.origin==='undo'?'Undo · ':o.origin==='redo'?'Redo · ':''}{o.label}</strong> · {date(o.at)} · {o.actor.kind}{o.reason&&<><br/>{o.reason}</>}</p>)}
+      </details>}
       {!remote&&<div className="vh-list">
         {entries.map((r,i)=><article key={r.id}>
           <div><strong>{versionName(r)}</strong>{i===0&&ready&&<b><Check size={12}/>Current</b>}
@@ -103,6 +131,8 @@ export function VersionHistory({study,entries,ready,draft,apply}:Props){
 export function Recovery({unavailable,create,cloudOnly=false}:{unavailable:boolean;create:(p:Study,i:Intent)=>void;cloudOnly?:boolean}){
   const [raw,setRaw]=useState<string>(),[previous,setPrevious]=useState<string>();
   const [remote,show]=useState(false),[preview,review]=useState<RemoteProject>();
+  const [busy,work]=useState(false),[error,warn]=useState('');
+  const selected=useRef(preview);selected.current=preview;
   const drive=useDrive();
   useEffect(()=>{
     if(unavailable)void readLibrary().then(r=>setRaw(r.json??undefined)).catch(()=>{});
@@ -119,7 +149,19 @@ export function Recovery({unavailable,create,cloudOnly=false}:{unavailable:boole
     </details>}
     {!unavailable&&driveConfigured&&<><button className="qv-text-button" onClick={()=>{review(undefined);show(!remote)}}>Restore from Google Sheets</button>
       {remote&&!preview&&<DrivePanel drive={drive} preview={review}/>}
-      {preview&&<><p>{preview.modified&&date(preview.modified)} · {preview.study.observations.length} tasks · {preview.study.assignments.length} marks</p><RestoreFiles study={preview.study} links={preview.originals} session={drive.session}
-        label={'Restore '+preview.study.title} back={()=>review(undefined)} apply={()=>create(preview.study,{kind:'import',from:preview.from})}/></>}</>}
+      {preview&&<><p>{preview.modified&&date(preview.modified)} · {preview.study.observations.length} tasks · {preview.study.assignments.length} marks</p>
+        <VersionContents selected={preview.study}/><RestoreFiles study={preview.study} links={preview.originals} session={drive.session} blocked={busy}
+        label={'Restore '+preview.study.title} back={()=>{warn('');review(undefined)}} apply={()=>{void (async()=>{
+          work(true);warn('');
+          try{
+            if(preview.historical){
+              if(!drive.session)throw Error('Reconnect Google Sheets and preview the version again.');
+              await approveHistoricalRestore(drive.session,preview.historical,preview.study,preview.originals);
+            }
+            if(selected.current!==preview)throw Error('Preview the version again before restoring.');
+            const source=preview.historical;
+            create(preview.study,{kind:'import',from:source?'google:'+source.fileId+':'+source.revisionId:preview.from});
+          }catch(e){warn((e as Error).message)}finally{work(false)}
+        })()}}/>{error&&<p role="alert">{error}</p>}</>}</>}
   </div>;
 }

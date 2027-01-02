@@ -7,16 +7,20 @@ import printStyles from './reportPaper.css?raw';
 import './reportPaper.css';
 
 import {prepareReview,type Review,type MediaMode,type MediaLink} from './reviewer';
-import {EvidenceList,values} from './ReviewEvidence';
+import {EvidenceList,values,SavedReadingComparison} from './ReviewEvidence';
 import {storedFileKeys} from './fileStore';
 import {localSample,packageMedia} from './reviewMedia';
 import runtime from './reviewRuntime.js?raw';
+import {freezeReport,frozenReview,reportReadiness,reportInputToken,type FrozenReport} from './reportVersions';
+import {aiUsageSummary,reportWithAIStatement} from './aiProvenance';
+import {ReportComparison} from './ReportComparison';
 
-function Paper({review,interactive,media,methods}:{review:Review;interactive:boolean;media:Set<number>;methods:boolean}){
+function Paper({review,interactive,media,methods,edition,pending}:{review:Review;interactive:boolean;media:Set<number>;methods:boolean;edition?:FrozenReport;pending?:number}){
   const {doc,traces}=review;
   const linked=interactive&&traces.some(t=>t.all.rows.length);
   return <article className="qr-paper">
-    <header><div>QualiVision · Report · {doc.date}</div>
+    <header><div>QualiVision · Report · {doc.date}{edition?' · Frozen version '+edition.number+' · '+edition.created:''}</div>
+      {!!pending&&<span>Draft · {pending} {pending===1?'finding needs':'findings need'} review</span>}
       {doc.preliminary&&<span>Preliminary · Includes coding in progress</span>}</header>
     <h1>{doc.title}</h1>
     {doc.question&&<p className="qr-question">{doc.question}</p>}
@@ -44,15 +48,22 @@ function Paper({review,interactive,media,methods}:{review:Review;interactive:boo
         {a.caption&&<p>{a.caption}</p>}
         {codes.length>1&&codes.length<=8&&<div className="qr-codes">Explore by code {codes.map(code=><button key={code} type="button" data-show={code}>{code}</button>)}</div>}
         {canOpen&&<EvidenceList data={t} media={media}/>}
+        {t.comparison&&<SavedReadingComparison data={t.comparison} media={media} interactive={interactive}/>}
         {interactive&&t.unavailable&&<p className="qr-meta">{t.unavailable}</p>}
         {((a.definition&&(!interactive||!t.rows.length||t.legacy))||a.method)&&<details><summary>Methods &amp; code definitions</summary>
           {a.definition&&(!interactive||!t.rows.length||t.legacy)&&<p>{a.definition}</p>}{a.method&&<pre>{a.method}</pre>}</details>}
       </figure>})}
     </section>)}
+    {doc.aiStatement&&<section className="qr-ai-use"><h2>AI use statement</h2><p>{doc.aiStatement}</p></section>}
   </article>;
 }
 function standalone(root:HTMLElement,interactive:boolean,links:Map<number,MediaLink>){
   const copy=root.cloneNode(true) as HTMLElement;
+  // Export the approved default view, regardless of temporary preview filters.
+  for(const panel of copy.querySelectorAll('.qr-readings')){
+    panel.querySelectorAll<HTMLElement>('[data-reading-side]').forEach(side=>side.hidden=false);
+    const select=panel.querySelector<HTMLSelectElement>('[data-reading-view]');if(select)select.value='both';
+  }
   for(const d of copy.querySelectorAll('details'))d.open=!interactive;
   for(const panel of copy.querySelectorAll('.qr-trace')){
     const rows=panel.querySelectorAll<HTMLElement>('.qr-proof');
@@ -80,18 +91,23 @@ function standalone(root:HTMLElement,interactive:boolean,links:Map<number,MediaL
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+csp+'"><meta name="viewport" content="width=device-width, initial-scale=1"><title>QualiVision report</title><style>'+printStyles+'</style></head><body>'+copy.innerHTML+(interactive?'<script>'+runtime+'</script>':'')+'</body></html>';
 }
 
-export function ReportPreview({study,notify,options,setOptions}:{study:Study;notify:(s:string)=>void;options:ReportOptions;setOptions:(o:ReportOptions)=>void}){
+export function ReportPreview({editionId,setEdition,study,sourceStudy,setStudy,reviewFindings,notify,options,setOptions}:{editionId:string;setEdition:(id:string)=>void;study:Study;sourceStudy:Study;setStudy:React.Dispatch<React.SetStateAction<Study>>;reviewFindings:(id?:string)=>void;notify:(s:string)=>void;options:ReportOptions;setOptions:(o:ReportOptions)=>void}){
   const ref=useRef<HTMLDivElement>(null),identifiers=useRef<HTMLInputElement>(null);
   const [expanded,expand]=useState(false),[format,setFormat]=useState('HTML'),[busy,progress]=useState('');
   const [mode,setMode]=useState<MediaMode>('none'),[consent,confirm]=useState(false);
   const [picked,pick]=useState<string[]>([]),[available,setAvailable]=useState<Set<string>>();
   const [error,fail]=useState(''),[filter,search]=useState('');
-  const interactive=format==='HTML',withFiles=interactive&&mode!=='none';
-  const review=useMemo(()=>prepareReview(study,options),[study,options]);
+  const [includeAI,includeStatement]=useState(false);
+  const edition=sourceStudy.reportVersions?.find(v=>v.id===editionId);
+  const effective=edition?.options??options,readiness=reportReadiness(sourceStudy);
+  const interactive=format==='HTML',withFiles=!edition&&interactive&&mode!=='none';
+  const baseReview=useMemo(()=>edition?frozenReview(edition):prepareReview(study,options,sourceStudy),[study,options,edition,sourceStudy]);
+  const usage=useMemo(()=>edition?edition.aiUsage:aiUsageSummary(sourceStudy),[edition,sourceStudy]);
+  const review=useMemo(()=>({...baseReview,doc:reportWithAIStatement(baseReview.doc,usage,includeAI)}),[baseReview,includeAI,usage]);
   const {doc,files}=review;
   const included=study.report?.findings.filter(f=>!f.excluded)??[];
   const counter=included.some(f=>f.items.some(i=>i.counter));
-  const untitled=options.findings&&included.some(f=>!f.title.trim());
+  const untitled=!edition&&options.findings&&included.some(f=>!f.title.trim());
   useEffect(()=>{
     if(!withFiles)return;
     let ignore=false;
@@ -111,13 +127,23 @@ export function ReportPreview({study,notify,options,setOptions}:{study:Study;not
   });
   const matches=[...choices].filter(([,label])=>label.toLowerCase().includes(filter.trim().toLowerCase()));
   const disabled=!!busy||!doc.findings.length||untitled||withFiles&&(!media.size||!consent);
+  function freeze(){
+    try{
+      const expected=reportInputToken(sourceStudy),next=freezeReport(sourceStudy,study,options,expected),saved=next.reportVersions!.at(-1)!;
+      setStudy(s=>{
+        if(reportInputToken(s)!==expected)throw Error('The draft changed. Preview it again before saving a version.');
+        return {...s,reportVersions:[...s.reportVersions??[],saved]};
+      });
+      resetMedia();includeStatement(false);expand(false);setEdition(saved.id);
+    }catch(e){fail((e as Error).message)}
+  }
   async function save(){
     if(!ref.current||disabled)return;
-    const name='qualivision-'+(doc.preliminary?'preliminary-':'')+'report';
+    const name='qualivision-'+(doc.preliminary?'preliminary-':'')+'report'+(edition?'-v'+edition.number:'-draft');
     const root=ref.current.cloneNode(true) as HTMLElement;
     try{
       progress('Preparing…');fail('');
-      if(format==='Word'){await (await import('./reportWord')).saveWord(doc,name);return}
+      if(format==='Word'){await (await import('./reportWord')).saveWord(doc,name,edition?'Frozen version '+edition.number+' · '+edition.created:readiness.pending.length?'Draft · Findings need review':'Draft',review.traces);return}
       if(withFiles){
         const zip=await packageMedia(files,media,mode,links=>standalone(root,true,links),progress);
         const a=document.createElement('a');a.download=name+'.zip';a.href=URL.createObjectURL(zip);a.click();
@@ -149,6 +175,15 @@ export function ReportPreview({study,notify,options,setOptions}:{study:Study;not
   </label>;
   const linked=review.traces.some(t=>t.all.rows.length);
   return <div className="qr-preview">
+    <div className="qr-edition"><label>Version <select aria-label="Report version" value={edition?.id??''} onChange={e=>{resetMedia();includeStatement(false);expand(false);setEdition(e.target.value)}}>
+      <option value="">Current draft</option>{sourceStudy.reportVersions?.map(v=><option key={v.id} value={v.id}>Frozen v{v.number} · {new Date(v.created).toLocaleString()}</option>)}
+    </select></label>
+      {edition?<span>Fixed content · no media · draft changes do not update this version.</span>:<>
+        <button className="qv-button" disabled={!readiness.ready||!!busy||!doc.findings.length||untitled} onClick={freeze}>Freeze version</button>
+        {!!readiness.pending.length&&<button className="qv-text-button" onClick={()=>reviewFindings(readiness.pending[0].id)}>{readiness.pending.length} {readiness.pending.length===1?'finding needs':'findings need'} review →</button>}
+      </>}
+    </div>
+    <ReportComparison study={sourceStudy} current={edition} open={reviewFindings}/>
     <fieldset disabled={!!busy} className="qr-controls">
     <div className="qr-row">
       <button className="qv-button qr-toggle" aria-expanded={expanded} aria-controls="qr-options" onClick={()=>expand(!expanded)}>
@@ -158,6 +193,8 @@ export function ReportPreview({study,notify,options,setOptions}:{study:Study;not
       <button className="qv-button qv-primary" disabled={disabled} onClick={save}>{format==='PDF'?<Printer size={14}/>:<Download size={14}/>}{busy||(format==='PDF'?'Print / Save PDF':withFiles?'Download ZIP':'Download report')}</button></div>
     </div>
     <div id="qr-options" hidden={!expanded}>
+      <div className="qr-options-grid"><label><input type="checkbox" checked={includeAI} disabled={!usage} onChange={e=>includeStatement(e.target.checked)}/><span>Include AI use statement<small>{usage?'Short project-level summary only. Requests, source text and detailed records stay in the project.':'This older frozen version has no saved AI summary. Current project activity will not be attributed to it.'}</small></span></label></div>
+      {!edition&&<>
       <div className="qr-options-grid">
         {toggle('charts','Charts & statistics','Figures and tables added to each finding.')}
         {toggle('evidence',interactive?'Evidence & links':'Supporting evidence',interactive?'Quotes and chart records with links inside this export. Readers need access to the same report.':'Selected quotes and source references.')}
@@ -179,16 +216,17 @@ export function ReportPreview({study,notify,options,setOptions}:{study:Study;not
         {!!picked.length&&<label className="qr-consent"><input type="checkbox" checked={consent} onChange={e=>confirm(e.target.checked)}/>I have permission to share {mode==='clips'?'these clips':'these entire recordings'}. Faces, voices and screens may identify people. Copies cannot be revoked.</label>}
       </div>}
       <div className="qr-row"><span>Share through a restricted channel. Downloaded copies cannot be revoked.</span>
-        <button className="qv-text-button" onClick={()=>{resetMedia();setOptions(defaultReportOptions)}}>Reset to defaults</button></div>
+        <button className="qv-text-button" onClick={()=>{resetMedia();includeStatement(false);setOptions(defaultReportOptions)}}>Reset to defaults</button></div>
+      </>}
     </div>
     </fieldset>
     {error&&<div className="qr-error" role="alert">{error}</div>}
     <div className="qr-notice" role="status">
-      <span>{options.identifiers?'Original IDs included':'Participant aliases'} · {withFiles?(mode==='clips'?'Selected clips':'Full recordings')+' · '+picked.length+' selected':'No media'} · {interactive?'Offline report':'Static document'}. Anyone with a copy can read it. Check text and figures for identifying details.</span>
-      {!!doc.withheld&&<button className="qv-text-button" onClick={()=>{expand(true);requestAnimationFrame(()=>identifiers.current?.focus())}}>{doc.withheld} {doc.withheld===1?'result hidden':'results hidden'} due to possible identifiers</button>}
+      <span>{effective.identifiers?'Original IDs included':'Participant aliases'} · {withFiles?(mode==='clips'?'Selected clips':'Full recordings')+' · '+picked.length+' selected':'No media'} · {interactive?'Offline report':'Static document'}. Anyone with a copy can read it. Check text and figures for identifying details.</span>
+      {!!doc.withheld&&!edition&&<button className="qv-text-button" onClick={()=>{expand(true);requestAnimationFrame(()=>identifiers.current?.focus())}}>{doc.withheld} {doc.withheld===1?'result hidden':'results hidden'} due to possible identifiers</button>}
     </div>
     {!doc.findings.length?<div className="qa-empty">{included.length?'No content matches these options.':'Include at least one finding to preview the report.'}</div>:<>
       {untitled&&<div role="alert">Give each included finding a title before exporting.</div>}
-      <div ref={ref} key={format+JSON.stringify(options)}><Paper review={review} interactive={interactive} media={media} methods={options.methods}/></div></>}
+      <div ref={ref} key={format+JSON.stringify(effective)+editionId}><Paper review={review} interactive={interactive} media={media} methods={effective.methods} edition={edition} pending={edition?0:readiness.pending.length}/></div></>}
   </div>;
 }

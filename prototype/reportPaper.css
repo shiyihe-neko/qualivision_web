@@ -58,3 +58,10 @@
 
 .qr-paper .qr-proof:target{background:#eaf7f3;box-shadow:inset 3px 0 #0b7569}
 .qr-paper .qr-proof>a{display:inline-block;margin-top:5px;font-size:12px;color:#08665a;text-underline-offset:3px}
+.qr-reading-tools{display:flex;gap:14px;align-items:center;margin:12px 0}
+.qr-reading-tools select{margin-left:8px}
+.qr-reading-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:18px}
+.qr-reading-panels>section{min-width:0;border:1px solid #dce3e7;padding:12px;border-radius:6px}
+.qr-reading-panels>section[hidden]{display:none}
+.qr-readings{margin:14px 0}
+@media print{.qr-reading-tools{display:none}}

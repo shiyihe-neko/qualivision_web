@@ -1,4 +1,7 @@
-import {useSetting} from './LiveReport';
+import {useSetting,ReportRuntime} from './LiveReport';
+import {useAnalysisState} from './analysisContext';
+import {ImpactEvidence} from './ImpactEvidence';
+import type {TimeDefinition} from './measureDefinitions';
 import React,{useState} from 'react';
 import {ChevronRight,ArrowDownToLine} from 'lucide-react';
 import {AddFigure} from './AddFigure';
@@ -12,9 +15,10 @@ import {timelineScale,timelineStack} from './compareTimes';
 import {timelineSections} from './streamArrangement';
 import {both,comparisonRecords,pairedMetrics,type PairMetric,type PairedData,type TaskPair} from './pairedStreams';
 import Help from './Help';
+import {useExperiment,withExperiment} from './experimentContext';
 import './streamComparison.css';
 
-type Props={study:Study;data:PairedData;by:string;order:string[];mode:string;open:(id:string,time?:number,recordings?:string[])=>void};
+type Props={metricOverride?:PairMetric;inputVersion?:'saved'|'current';study:Study;data:PairedData;by:string;order:string[];mode:string;timeDefinition?:TimeDefinition;setTimeDefinition?:(v:TimeDefinition)=>void;open:(id:string,time?:number,recordings?:string[])=>void};
 const fmt=(n:number)=>String(+n.toFixed(3));
 const seconds=(n:number)=>fmt(n)+' s';
 const options:PairMetric[]=['Count','Duration','Share'];
@@ -23,7 +27,7 @@ function Switch<T extends string>({value,items,change,label}:{value:T;items:T[];
     {items.map(item=><button key={item} aria-pressed={item===value} onClick={()=>change(item)}>{item}</button>)}
   </div>;
 }
-function Differences({data,tasks,metric}:{data:PairedData;tasks:TaskPair[];metric:PairMetric}){
+function Differences({data,tasks,metric,inspect}:{data:PairedData;tasks:TaskPair[];metric:PairMetric;inspect?:(key:string,tasks:TaskPair[],metric:PairMetric)=>void}){
   const rows=pairedMetrics(tasks,data.codes,metric);
   const peak=rows.reduce((p,r)=>Math.max(p,r.values[0]??0,r.values[1]??0),0);
   return rows.length?<div className="sp-metrics">
@@ -32,7 +36,7 @@ function Differences({data,tasks,metric}:{data:PairedData;tasks:TaskPair[];metri
       {data.labels.map((l,i)=><strong key={i}>{l}</strong>)}
       <strong title={data.labels[1]+' − '+data.labels[0]}>Difference</strong>
     </div>
-    {rows.map(({name,values,unit,color},j)=>{
+    {rows.map(({key,name,values,unit,color,codeIds},j)=>{
       const [a,b]=values,delta=a===null||b===null?null:+(b-a).toFixed(3);
       const max=unit==='%'?100:metric==='Overview'?Math.max(a??0,b??0):peak;
       return <div className="sp-metric" key={j}>
@@ -40,21 +44,26 @@ function Differences({data,tasks,metric}:{data:PairedData;tasks:TaskPair[];metri
         {values.map((value,i)=><span key={i}>
           <span className="sp-track"><i style={{background:color,width:(max?100*(value??0)/max:0)+'%'}}/></span>
           <b>{value===null?'—':fmt(value)+unit}</b></span>)}
-        <b className={delta?'sp-change':''}>{delta===null?'—':(delta>0?'+':'')+fmt(delta)+(unit==='%'?' pp':unit)}</b>
+        <div>{inspect&&key?<button className={'sp-difference'+(delta?' sp-change':'')} title="See the evidence behind this difference" aria-label={'Inspect difference for '+name} data-review-code={codeIds?.length===1?codeIds[0]:undefined} onClick={()=>inspect(key,tasks,metric)}>{delta===null?'—':(delta>0?'+':'')+fmt(delta)+(unit==='%'?' pp':unit)} ↗</button>:<b className={delta?'sp-change':''}>{delta===null?'—':(delta>0?'+':'')+fmt(delta)+(unit==='%'?' pp':unit)}</b>}</div>
       </div>;
     })}
   </div>:<p>No {metric==='Transitions'||metric==='Probability'?'transitions':'marks'} in these tasks.</p>;
 }
 
-export function StreamComparison({study,data,by,order,mode,open}:Props){
+export function StreamComparison({study,data,by,order,mode,open,timeDefinition,setTimeDefinition,inputVersion,metricOverride}:Props){
+  const experiment=useExperiment();
   const [sort,setSort]=useSetting('tracks.sort','Time order'),[scale,setScale]=useSetting('tracks.scale','Seconds');
-  const [gaps,setGaps]=useSetting('tracks.gaps',true),[detail,expand]=useState('');
+  const [gaps,setGaps]=useSetting('tracks.gaps',true),[detail,expand]=useAnalysisState('tracks.detail','',!React.useContext(ReportRuntime)?.replay);
   const [taskMetric,setTaskMetric]=useSetting<PairMetric>('tracks.taskMetric','Count');
   const [metric,setMetric]=useSetting<PairMetric>('tracks.metric','Count'),[edge,setEdge]=useSetting<PairMetric>('tracks.edge','Transitions');
   const timeline=mode==='Timeline',stats=mode==='Statistics',edges=mode==='Transitions';
-  const measure=edges?edge:stats?'Overview':metric;
+  const measure=metricOverride??(edges?edge:stats?'Overview':metric);
   const groups=timelineSections(data.rows,by,study,order);
   const tasks=[...data.pairs.values()];
+  const signature=JSON.stringify([data.planComparison,by,data.denominatorLabel,tasks.map(t=>t.task.id),data.codes.map(c=>c.id)]);
+  const [evidence,setEvidence]=useAnalysisState<{signature:string;key:string;tasks:string[];metric:PairMetric}|undefined>('impact.evidence',undefined,!React.useContext(ReportRuntime)?.replay);
+  const inspect=data.planComparison&&experiment.features.impactPreview?(key:string,chosen:TaskPair[],metric:PairMetric)=>withExperiment(experiment,'impactPreview',()=>{experiment.event('comparison','Inspected difference',key);setEvidence({signature,key,tasks:chosen.map(t=>t.task.id),metric})}):undefined;
+  const evidenceTasks=evidence?.signature===signature?tasks.filter(t=>evidence.tasks.includes(t.task.id)):[];
   const repeats=repeatedTasks(study.observations);
   const noRanges=!tasks.some(t=>t.lanes.some(l=>l.seconds));
   const byCode=!noRanges&&sort==='By code',normalized=scale!=='Seconds',full=noRanges||gaps;
@@ -65,10 +74,10 @@ export function StreamComparison({study,data,by,order,mode,open}:Props){
   const details=timeline?[byCode?'By code':'Time order',scale,full?'Full task':'Coded only'].join(' · '):measure;
   const title=timeline?'Paired timelines':stats?'Paired statistics':edges?'Transitions by stream':'Codes by stream';
   const hasPoints=tasks.some(t=>t.lanes.some(l=>l.marks.some(m=>m.clip.end===undefined)));
-  const method=data.saved?'Only reviewed tasks in this pair are included.':'Shared marks appear in both streams. Primary uses the default marks. Alternative uses the selected alternatives, or the first alternative for each remaining choice.';
+  const method=data.planComparison?'Preview only. Both versions use the same original task sample and time denominator. Shared marks are inherited. Code counts count each code–clip assignment once; overlapping time is counted once. Coverage pools valid eligible seconds, rather than averaging participant percentages. Difference is B minus A.':data.saved?'Only reviewed tasks in this pair are included.':'Shared marks appear in both streams. Primary uses the default marks. Alternative uses the selected alternatives, or the first alternative for each remaining choice.';
   function exportComparison(){
     const rows=comparisonRecords(study,data,timeline?['Overview',...options,'Transitions']:[measure]);
-    if(rows.length)download('stream-comparison.csv',toCsv(rows),'text/csv');
+    if(rows.length)download(data.planComparison?'coding-comparison-'+study.id+'.csv':'stream-comparison.csv',toCsv(rows),'text/csv');
   }
   return <section className="qa-panel qx sp-panel">
     <div className="qa-line">
@@ -79,17 +88,27 @@ export function StreamComparison({study,data,by,order,mode,open}:Props){
         {edges?' Transitions follow adjacent onsets within a task. Tied codes are skipped. Probability uses all outgoing transitions from the first code.':''}
         {!timeline&&!edges&&!stats?' Share uses the number of marks. Duration counts overlapping intervals once per code.':''}
       </Help>
-      {timeline?<>{!noRanges&&<Switch value={sort} items={['Time order','By code']} change={setSort} label="Stack order"/>}
+      {!metricOverride&&(timeline?<>{!noRanges&&<Switch value={sort} items={['Time order','By code']} change={setSort} label="Stack order"/>}
         <Switch value={scale} items={['Seconds','Proportion (0–1)']} change={setScale} label="Time scale"/>
         {!noRanges&&<label className="qx-control"><input type="checkbox" checked={gaps} onChange={e=>setGaps(e.target.checked)}/>Include uncoded</label>}
       </>:edges?<Switch value={edge} items={['Transitions','Probability']} change={setEdge} label="Transition measure"/>:
-        !stats&&<Switch value={metric} items={options} change={setMetric} label="Code measure"/>}
-      <AddFigure figure="streams" title={title} note={[subtitle,count,details,method].join(' · ')} origins={()=>{
+        !stats&&<Switch value={metric} items={options} change={setMetric} label="Code measure"/>)}
+      <AddFigure figure="streams" title={title} note={[subtitle,count,details,method,data.denominatorLabel].filter(Boolean).join(' · ')} rows={comparisonRecords(study,data,timeline?['Overview',...options,'Transitions']:[measure])} origins={()=>{
         const source=markOrigins(study,tasks.flatMap(t=>t.lanes.flatMap((l,i)=>l.marks.map(m=>({...m,pair:labels[i]})))));
         return {...source,...rowOrigins(data.rows,source.clips)};
       }}/>
       <button className="qv-icon-button" disabled={edges&&!tasks.some(t=>t.lanes.some(l=>l.edges.total))||!timeline&&!stats&&!data.codes.length} aria-label="Export comparison by task" title="Export comparison by task" onClick={exportComparison}><ArrowDownToLine size={15}/></button>
     </div>
+    {data.planComparison&&<>
+      <p className="sp-preview" role="status">{inputVersion==='saved'?'Saved inputs':inputVersion==='current'?'Current inputs':'Preview only'} · B − A · {tasks.length} {tasks.length===1?'task':'tasks'} · {new Set(tasks.map(t=>t.task.participantId)).size} {new Set(tasks.map(t=>t.task.participantId)).size===1?'participant':'participants'} · same task sample</p>
+      <details className="qx-method"><summary>Calculation &amp; included data</summary><p>{method}</p>
+        <p>Time denominator: {data.denominatorLabel}. Coverage uses {tasks.filter(t=>t.coverage?.denominator!=null).length} of {tasks.length} tasks; unavailable eligibility stays missing. Removing the last mark from a version keeps a valid zero.</p>
+        {timeDefinition&&setTimeDefinition&&<label>Time denominator <select aria-label="Comparison time denominator" value={timeDefinition.basis==='task'?'task':timeDefinition.eligibleCodeId} onChange={e=>setTimeDefinition(e.target.value==='task'?{version:1,basis:'task'}:{version:1,basis:'code',eligibleCodeId:e.target.value})}>
+          <option value="task">Whole task duration</option>{study.codes.filter(c=>c.kind==='interval'&&!c.archived&&!c.deletedAt&&!c.textOnly).map(c=><option key={c.id} value={c.id}>Eligible intervals · {c.book||'Main'} / {c.label}</option>)}
+          {timeDefinition.basis==='code'&&!study.codes.some(c=>c.id===timeDefinition.eligibleCodeId&&c.kind==='interval'&&!c.archived&&!c.deletedAt&&!c.textOnly)&&<option value={timeDefinition.eligibleCodeId}>Eligibility code unavailable</option>}
+        </select></label>}
+      </details>
+    </>}
     {timeline&&<div className="qa-key qx-legend">
       {data.codes.map(c=><span key={c.id}><i style={{background:c.color}}/>{c.label}</span>)}
       {full&&<span><i className="qc-uncoded"/>Uncoded</span>}
@@ -103,7 +122,7 @@ export function StreamComparison({study,data,by,order,mode,open}:Props){
         const paired=group.rows.map(r=>data.pairs.get(String(r.observation_id))!);
         return <React.Fragment key={group.key}>
           {by!=='overall'&&<div className="qc-group">{group.label} · {taskCount(paired.length)}</div>}
-          {!timeline?<Differences data={data} tasks={paired} metric={measure}/>:paired.map(pair=>{
+          {!timeline?<Differences data={data} tasks={paired} metric={measure} inspect={inspect}/>:paired.map(pair=>{
             const {task,lanes}=pair;
             const person=participantLabel(study,task.participantId);
             const taskName=[conditionTask(task,study),repeatLabel(repeats,task.id)].filter(Boolean).join(' · ');
@@ -143,12 +162,13 @@ export function StreamComparison({study,data,by,order,mode,open}:Props){
               </div>
               {expanded&&<div className="sp-detail">
                 <Switch label="Task measure" value={taskMetric} items={[...options,'Transitions','Overview']} change={setTaskMetric}/>
-                <Differences data={data} tasks={[pair]} metric={taskMetric}/>
+                <Differences data={data} tasks={[pair]} metric={taskMetric} inspect={inspect}/>
               </div>}
             </div>;
           })}
         </React.Fragment>;
       })}
     </div>
+    {experiment.features.impactPreview&&evidence&&evidenceTasks.length>0&&data.planComparison&&<ImpactEvidence study={study} data={data} tasks={evidenceTasks} metric={evidence.metric} item={evidence.key} close={()=>setEvidence(undefined)} open={open}/>}
   </section>;
 }

@@ -1,4 +1,7 @@
 import React from 'react';
+import {version} from '../package.json';
+
+export const appVersion=version;
 
 export default function StudioBrand(){
   return <div className="studio-brand">

@@ -1,3 +1,5 @@
+import {ProjectReadiness} from './DataOverview';
+import {useAnalysisState} from './analysisContext';
 import {codingProgress} from './codingProgress';
 import {TaskProgress} from './CodingStatus';
 import {peopleByCondition} from './conditionGroups';
@@ -16,7 +18,7 @@ import ParticipantTagFilter from './ParticipantTagFilter';
 
 type TagEdit = { ids: string[]; mode: 'add' | 'remove' | 'replace' };
 export default function ParticipantLibrary({ book,setBook,removed,blocked,observationId,selectContext,single,openTrial,study, setStudy, notify, onImport, openParticipant, filterTags, setFilterTags }: { book:string;setBook:(name:string)=>void;removed:(next:Study,id:string,context:string,tags:string[])=>void;blocked?:string;observationId:string;selectContext:(id:string)=>void;single:()=>void; openTrial:(id:string)=>void;filterTags: string[]; setFilterTags: (tags: string[]) => void; study: Study; setStudy: React.Dispatch<React.SetStateAction<Study>>; notify: (s: string) => void; onImport: () => void; openParticipant: (id: string) => void }) {
-  const [query, setQuery] = useState(''), [advanced, setAdvanced] = useState(false);
+  const [query, setQuery] = useAnalysisState('data.search',''), [advanced, setAdvanced] = useAnalysisState('data.tables',false);
   const [selected, setSelected] = useState<string[]>([]), [editing, setEditing] = useState<TagEdit | null>(null), [tagDraft, setTagDraft] = useState('');
   const coding=React.useMemo(()=>codingProgress(study,book),[study,book]);
   React.useEffect(()=>{if(book&&!coding.book)setBook('')},[book,coding.book,setBook]);
@@ -66,7 +68,7 @@ export default function ParticipantLibrary({ book,setBook,removed,blocked,observ
   const search=<label className="pf-search"><Search size={15}/><input type="search" aria-label="Search participants" value={query}
     onChange={e=>setQuery(e.target.value)} placeholder="Name, ID, condition or tag"/></label>;
   const tags=<ParticipantTagFilter study={study} selected={filterTags} onChange={setFilterTags}/>;
-  return <div className="pf">
+  return <div className="pf"><ProjectReadiness study={study} open={openTrial} tables={()=>setAdvanced(true)}/>
     <div className="pf-tools">
       {advanced?<button className="qv-text-button" onClick={()=>setAdvanced(false)}><ArrowLeft size={15}/>Back to files</button>:<>
         {!!coding.books.length&&<div className="pf-coding" role="group" aria-label="Coding progress">

@@ -1,3 +1,4 @@
+import {TextSourceReview,FileSourceReview} from './SourceReview';
 import {allowsText} from './sourceEvidence';
 import {canShareClip,codeLabel} from './codeGroups';
 import Help from './Help';
@@ -15,6 +16,7 @@ export default function MaterialViewer(props: Props) {
   const { material, study, setStudy, side } = props;
   const [tab,setTab]=useState<'content'|'notes'>('content');
   const [draft,setDraft]=useState(''),[code,setCode]=useState('');
+  const [sourceError,setSourceError]=useState('');
   const [selection,setSelection]=useState<{quote:string;from:number;to:number;cue?:TextCue}>();
   useDraftWarning(!!draft.trim()||!!(selection&&code));
   const codes=study.codes.filter(c=>!c.synthesizedFrom&&allowsText(c,material));
@@ -49,6 +51,7 @@ export default function MaterialViewer(props: Props) {
     <button className="qv-button" disabled={!draft.trim()&&!(code&&selection)} onClick={save}><Plus size={13}/>Save</button></div>
   </div>;
   return <div className={'qv-material-viewer '+(material.kind==='text'?'text':'')}>
+    <FileSourceReview {...{study,setStudy,material}} notify={setSourceError}/>{sourceError&&<p role="alert">{sourceError}</p>}
     <div className="qv-viewer-tabs"><button aria-pressed={tab==='content'} onClick={()=>setTab('content')}>Content</button>
       <button aria-pressed={tab==='notes'} onClick={()=>setTab('notes')}><MessageSquare size={12}/>Codes & notes · {annotations.length}</button>
       {material.kind==='text'&&<label className="qv-file-link ws-replace">Re-upload file<input hidden type="file" aria-label={'Re-upload text '+material.label} accept=".txt,.srt,.vtt,.md,.json,.csv,.tsv,.py,.r,.js,.ts,.sql,.sh" onChange={e=>{const file=e.target.files?.[0];if(file)void replace(file);e.target.value=''}}/></label>}</div>
@@ -73,6 +76,9 @@ function TextMaterial({ material, study, setStudy, sessionId, observationStart, 
   const cues = materialCues(study, material), following = followsTaskClock(material, sessionId);
   const canFollow = material.context !== 'independent' && material.sessionId === sessionId;
   const [error, setError] = useState(''), [adding, setAdding] = useState(false), [from, setFrom] = useState(observationStart), [to, setTo] = useState(Math.min(observationStart + 5, observationEnd)), [newText, setNewText] = useState('');
+  const [passageDraft,setPassageDraft]=useState<{id:string;text:string;revision?:string}>();
+  const [plainDraft,setPlainDraft]=useState<{text:string;revision?:string}>();
+  useDraftWarning(!!passageDraft||!!plainDraft);
   const list = useRef<HTMLDivElement>(null), activeElement = useRef<HTMLDivElement>(null);
   const active = cues.find(c => time >= c.start && time < c.end);
   useEffect(() => { if (following && list.current && activeElement.current) list.current.scrollTop = Math.max(0, activeElement.current.offsetTop - 16); }, [following, active?.id]);
@@ -82,9 +88,18 @@ function TextMaterial({ material, study, setStudy, sessionId, observationStart, 
   };
   const mode = following ? 'timed' : 'static';
   const visibleCues = canFollow ? cues.filter(c => c.start < observationEnd && c.end > observationStart) : cues;
-  return <div className="qv-text-material"><div className="qv-text-behavior"><label>Playback<select aria-label={`Time behavior for ${material.label} in ${side} area`} value={mode} onChange={e => setStudy(s => patchMaterial(s, material, { textMode: e.target.value as 'timed' | 'static' }))}><option value="static">Static</option><option value="timed" disabled={!canFollow}>Follow video</option></select></label></div>
+  return <div className="qv-text-material"><TextSourceReview study={study} material={material} setStudy={setStudy} notify={setError}/><div className="qv-text-behavior"><label>Playback<select aria-label={`Time behavior for ${material.label} in ${side} area`} value={mode} onChange={e => setStudy(s => patchMaterial(s, material, { textMode: e.target.value as 'timed' | 'static' }))}><option value="static">Static</option><option value="timed" disabled={!canFollow}>Follow video</option></select></label></div>
     {!material.transcriptSessionId && !material.recordingId && <details className="qv-clock-settings"><summary>Task clock link</summary><label><span>Link this text to<Help label="Recording link">The text moves under the selected recording. Plain text needs manual alignment.</Help></span><select aria-label={`Clock link for ${material.label} in ${side} area`} value="" onChange={e => { const recordingId = e.target.value; const sourceSession = study.sessions.find(s => s.participantId === material.participantId && s.recordings.some(r => r.id === recordingId)); const recording = sourceSession?.recordings.find(r => r.id === recordingId); const raw = materialCues(study, { ...material, recordingId: undefined }); if (recording && raw.some(c => c.start < 0 || c.end > (recording.duration ?? sourceSession!.duration + recording.offset))) { setError('These timestamps exceed the selected recording. Check the source or edit the file first.'); return; } setStudy(s => patchMaterial(s, material, { recordingId: recording?.id, sessionId: sourceSession?.id, context: recording ? 'task' : 'independent', textMode: recording && cues.length ? 'timed' : 'static' })); }}><option value="">Independent reference / choose a recording</option>{study.sessions.filter(s => s.participantId === material.participantId).flatMap(s => s.recordings.map(r => <option key={r.id} value={r.id}>{s.label} / {r.label}</option>))}</select></label></details>}
-    {following || material.transcriptSessionId || cues.length>0 ? <div className="qv-cue-list" ref={list}>{visibleCues.map(cue => <div key={cue.id} ref={following && active?.id === cue.id ? activeElement : undefined} className={following && active?.id === cue.id ? 'active' : ''} data-cue-start={cue.start}><div className="qv-cue-time">{following ? <button aria-label={`Seek ${material.label} to ${clock(Math.max(0, cue.start))} in ${side} area`} onClick={() => seek(cue.start)}>{clock(Math.max(0, cue.start))}–{clock(Math.max(0, cue.end))}</button> : <span>{clock(Math.max(0, cue.start))}–{clock(Math.max(0, cue.end))}</span>}</div><textarea aria-label={`Edit segment ${cue.id} of ${material.label} in ${side} area`} value={cue.text} onSelect={e => selectQuote(e.currentTarget,cue)} onChange={e => saveCues(cues.map(c => c.id === cue.id ? { ...c, text: e.target.value } : c))}/></div>)}{!visibleCues.length && <div className="qv-empty"><p>{cues.length ? 'No transcript segment in this observation.' : 'This text has no aligned timestamps yet.'}</p><Help label="Time alignment">Import SRT/VTT or align a text segment manually.</Help></div>}</div> : <textarea className="qv-plain-transcript" aria-label={`Edit ${material.label} in ${side} area`} value={material.text ?? ''} onSelect={e => selectQuote(e.currentTarget)} onChange={e => setStudy(s => patchMaterial(s, material, { text: e.target.value }))}/>}
+    {following || material.transcriptSessionId || cues.length>0 ? <div className="qv-cue-list" ref={list}>{visibleCues.map(cue => <div key={cue.id} ref={following && active?.id === cue.id ? activeElement : undefined} className={following && active?.id === cue.id ? 'active' : ''} data-cue-start={cue.start}><div className="qv-cue-time">{following ? <button aria-label={`Seek ${material.label} to ${clock(Math.max(0, cue.start))} in ${side} area`} onClick={() => seek(cue.start)}>{clock(Math.max(0, cue.start))}–{clock(Math.max(0, cue.end))}</button> : <span>{clock(Math.max(0, cue.start))}–{clock(Math.max(0, cue.end))}</span>}</div><textarea aria-label={`Edit segment ${cue.id} of ${material.label} in ${side} area`} value={passageDraft?.id===cue.id?passageDraft.text:cue.text} onSelect={e => selectQuote(e.currentTarget,cue)}
+        onChange={e=>setPassageDraft({id:cue.id,text:e.target.value,revision:material.sourceRevision})}
+        onBlur={()=>{if(passageDraft?.id!==cue.id)return;if(passageDraft.revision!==material.sourceRevision)setError('This source changed. Select the passage again.');
+          else saveCues(cues.map(c=>c.id===cue.id?{...c,text:passageDraft.text}:c));setPassageDraft(undefined)}}/></div>)}{!visibleCues.length && <div className="qv-empty"><p>{cues.length ? 'No transcript segment in this observation.' : 'This text has no aligned timestamps yet.'}</p><Help label="Time alignment">Import SRT/VTT or align a text segment manually.</Help></div>}</div> : <textarea className="qv-plain-transcript" aria-label={`Edit ${material.label} in ${side} area`} value={plainDraft?.text??material.text??''} onSelect={e => selectQuote(e.currentTarget)}
+      onChange={e=>setPlainDraft({text:e.target.value,revision:material.sourceRevision})} onBlur={()=>{
+        if(!plainDraft)return;
+        if(plainDraft.revision!==material.sourceRevision)setError('This source changed. Select it again.');
+        else setStudy(s=>s===study?patchMaterial(s,material,{text:plainDraft.text}):s);
+        setPlainDraft(undefined);
+      }}/>}
     {following && <div className="qv-add-cue"><button className="qv-text-button" onClick={() => { setAdding(!adding); if (!cues.length) setNewText(material.text ?? ''); }}>+ Align a text segment</button>{adding && <div><label>Start (s)<input aria-label={`New segment start in ${side} area`} type="number" min="0" step="0.1" value={from} onChange={e => setFrom(Number(e.target.value))}/></label><label>End (s)<input aria-label={`New segment end in ${side} area`} type="number" min="0" step="0.1" value={to} onChange={e => setTo(Number(e.target.value))}/></label><textarea aria-label={`New segment text in ${side} area`} value={newText} onChange={e => setNewText(e.target.value)} placeholder="Text for this task-time segment…"/><button className="qv-button" disabled={!newText.trim()} onClick={() => { if (saveCues([...cues, { id: uid('segment'), start: from, end: to, text: newText }].sort((a, b) => a.start - b.start))) { setAdding(false); setNewText(''); } }}>Save segment</button><Help label="Save segment">The first segment converts this text to timestamped text. Check its alignment.</Help></div>}</div>}
     {error && <div role="alert" className="qv-error">{error}</div>}
   </div>;

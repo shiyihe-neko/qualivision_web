@@ -1,3 +1,4 @@
+import {upgradeSources,appendSourceVersion,originalSource} from './sourceVersions';
 import {isInterview} from './scopes';
 import {originalFilename} from './recordingEvidence';
 import {normalizeRelations} from './clipRelations';
@@ -231,24 +232,31 @@ export function replaceFile(study:Study,m:Material,key:string,fileName:string,du
   const outcomeOnly=m.materialRole==='submission'&&['text','image','pdf'].includes(kind);
   if(kind!==m.kind&&!outcomeOnly)throw Error('Choose another '+m.kind+' file for this item.');
   if((kind==='video'||kind==='audio')&&!duration)throw Error('Choose a playable recording.');
-  const next=kind==='text'?replaceText(study,m,fileName,text??''):structuredClone(study);
+  const next=kind==='text'?replaceText(study,m,fileName,text??''):structuredClone(upgradeSources(study));
   const item=next.materials?.find(x=>x.id===m.id);
   if(!item)throw Error('This file is no longer available.');
   if(kind!==m.kind){
     item.kind=kind;item.role=kind==='text'?'transcript':'reference';
     if(kind!=='text'){delete item.text;delete item.textMode;delete item.passageTimes}
   }
-  Object.assign(item,{label:fileName,path:fileName,fileKey:key,src:'',duration:duration||undefined,annotations:[]});
+  const previous=item.sourceRevision;
+  Object.assign(item,{label:fileName,path:fileName,fileKey:key,src:'',duration:duration||undefined});
+  if(kind!=='text'){
+    appendSourceVersion(next,item,'replace',previous);
+    for(const a of item.annotations??[])if(a.anchor)a.anchor={...a.anchor,review:'required'};
+  }else {
+    const version=next.sourceVersions?.find(v=>v.id===item.sourceRevision);
+    if(version)version.fileKey=key;
+  }
   if(item.submissionName)item.submissionName=fileName;
   const supplemental=item.asOutcome||item.interviewOutcome;
   if(supplemental){
-    delete item.outcomeNote;
-    for(const e of next.evidence)if(e.linkedMaterialIds)e.linkedMaterialIds=e.linkedMaterialIds.filter(id=>id!==item.id);
+    // Preserve authored notes and evidence links across source revisions.
   }
   let count=0;
   function update(v?:Outcome){
     if(v?.materialId!==m.id)return;
-    count++;v.name=fileName;v.note='';v.evidenceIds=[];
+    count++;v.name=fileName;
   }
   for(const p of next.participants){update(p.sharedOutcome);p.conditionOutcomes?.forEach(c=>update(c.value))}
   for(const o of next.observations){
@@ -259,7 +267,7 @@ export function replaceFile(study:Study,m:Material,key:string,fileName:string,du
       o.outcome.colors=colors;
     }
   }
-  return checked(next,'Replace '+m.label+' with '+fileName+'?\nClear '+(m.annotations?.length??0)+' file annotations and reset notes and clip links on '+(count||Number(!!supplemental))+' linked outcomes.\nKeep the file assignment, video coding and other files.');
+  return checked(next,'Replace '+m.label+' with '+fileName+'?\nRetain '+(m.annotations?.length??0)+' file annotations and keep notes and clip links on '+(count||Number(!!supplemental))+' linked outcomes. Changed source references need review.\nKeep the file assignment, video coding and other files.');
 }
 
 // Matching metadata is only a hint. The user confirms the original before committing.
@@ -267,15 +275,16 @@ export function replaceFile(study:Study,m:Material,key:string,fileName:string,du
 export function reviewUpload(study:Study,m:Material,key:string,name:string,duration:number,text?:string,revised=false){
   const media=m.kind==='audio'||m.kind==='video';
   const sameDuration=!media||duration>0&&(!m.duration||Math.abs(m.duration-duration)<=0.1);
-  const sameText=m.kind!=='text'||(text!==undefined&&text===m.text);
+  const textMatches=m.kind==='text'&&text!==undefined&&(text===m.text||text===originalSource(study,m)?.text);
+  const sameText=m.kind!=='text'||textMatches;
   const explicit=study.materials?.find(x=>x.id===m.id&&x.participantId===m.participantId);
-  if(!revised&&name===originalFilename(m)&&sameDuration&&sameText&&(explicit||m.role==='primary')){
+  if(!revised&&(name===originalFilename(m)||textMatches)&&sameDuration&&sameText&&(explicit||m.role==='primary')){
     const next=structuredClone(study);
     const recording=m.role==='primary'&&next.sessions.find(s=>s.id===m.sessionId&&s.participantId===m.participantId)?.recordings.find(r=>r.id===m.id);
     if(m.role==='primary'&&!recording)throw Error('This recording is no longer available.');
     if(recording)Object.assign(recording,{fileKey:key,src:''});
     if(explicit)Object.assign(next.materials!.find(x=>x.id===m.id)!,{fileKey:key,src:''});
-    const match=media?'The filename and duration match.':m.kind==='text'?'The filename and text match.':'The filename matches.';
+    const match=media?'The filename and duration match.':m.kind==='text'?'The source text matches. Local text edits are kept.':'The filename matches.';
     return {original:true,change:checked(next,match+' Confirm this is the unchanged original to keep all coding, notes and links.')};
   }
   return {original:false,change:replaceFile(study,m,key,name,duration,text)};

@@ -1,5 +1,6 @@
 import type {Study} from './model';
 import {storagePrefix} from './site';
+import {validExperiment,type ExperimentConfiguration} from './experiment';
 
 export const stages={
   preparation:['Data preparation','Transcribe recordings','Review the first timed segment against the recording before coding.'],
@@ -21,20 +22,29 @@ export function readPlan(raw:string|null):Plan{
   return {enabled:v?.enabled===true,levels:Object.fromEntries(stageIds.map(s=>[s,levelIds.includes(v?.levels?.[s])?v.levels[s]:'off'])) as Plan['levels']};
 }
 export const effective=(plan:Plan,stage:Stage):Level=>plan.enabled?plan.levels[stage]:'off';
+// A first-time user gets one predictable preset. Existing per-stage choices
+// survive the master switch, including the original research conditions.
+export function toggleAssistance(plan:Plan,enabled:boolean):Plan{
+  return {...plan,enabled,levels:enabled&&stageIds.every(s=>plan.levels[s]==='off')?
+    Object.fromEntries(stageIds.map(s=>[s,'demand'])) as Plan['levels']:plan.levels};
+}
+export const onDemandPlan=(plan:Plan):Plan=>({...plan,levels:Object.fromEntries(stageIds.map(s=>[s,'demand'])) as Plan['levels']});
 export const planKey=(id:string)=>storagePrefix+'qv-assistance-v1:'+JSON.stringify(id);
 export const logPrefix=(id:string)=>storagePrefix+'qv-study-log-v1:'+JSON.stringify(id)+':';
-export type Source='manual'|'example'|'transcription'|'system';
-export type Action='Started session'|'Stopped session'|'Changed setup'|'Opened stage'|'Changed task'|'Opened view'|'Requested assistance'|'Offered suggestion'|'Showed draft'|'Accepted'|'Edited and accepted'|'Dismissed'|'Declined'|'Canceled'|'Sent request'|'Request failed'|'Received transcript'|'Imported transcript'|'Updated codes'|'Updated coding'|'Updated findings'|'Updated materials'|'Added result'|'Updated participants'|'Updated tasks'|'Updated comparison'|'Updated transcript';
-export type EventInfo={source?:Source;interaction?:string;model?:string;version?:string;count?:number;duration_ms?:number;view?:string;task_run?:number};
+export type Source='manual'|'example'|'transcription'|'proposal'|'system';
+export type Action='Started session'|'Stopped session'|'Changed setup'|'Opened stage'|'Changed task'|'Opened view'|'Requested assistance'|'Offered suggestion'|'Showed draft'|'Accepted'|'Edited and accepted'|'Dismissed'|'Declined'|'Canceled'|'Sent request'|'Request failed'|'Received transcript'|'Imported transcript'|'Updated codes'|'Updated coding'|'Updated findings'|'Updated materials'|'Added result'|'Updated participants'|'Updated tasks'|'Updated comparison'|'Updated transcript'|'Inspected difference'|'Opened source'|'Returned to analysis'|'Confirmed design'|'Changed comparison intent'|'Reviewed finding'|'Opened checks'|'Displayed review reminder'|'Opened proposal'|'Changed task code'|'Activity paused'|'Activity resumed';
+export type EventInfo={source?:Source;interaction?:string;model?:string;version?:string;count?:number;duration_ms?:number;view?:string;task_run?:number;object_run?:number;task_code?:string};
 export type StudyEvent={time:string;elapsed_ms:number;stage:Stage|'settings';level:Level;action:Action;setup?:Plan}&EventInfo;
-export type ResearchRun={id:string;condition:string;examples:boolean;started:string;events:StudyEvent[]};
-export function newRun(condition:string,examples:boolean):ResearchRun{
-  return {id:crypto.randomUUID(),condition:condition.trim().slice(0,80),examples,started:new Date().toISOString(),events:[]};
+export type ResearchRun={id:string;condition:string;examples:boolean;started:string;events:StudyEvent[];configuration?:ExperimentConfiguration;build?:string};
+export function newRun(condition:string,examples:boolean,configuration?:ExperimentConfiguration):ResearchRun{
+  if(configuration&&!validExperiment(configuration))throw Error('Invalid experiment configuration.');
+  return {id:crypto.randomUUID(),condition:condition.trim().slice(0,80),examples,started:new Date().toISOString(),events:[],...configuration?{configuration:structuredClone(configuration)}:{}};
 }
 export function record(run:ResearchRun,plan:Plan,stage:Stage|'settings',action:Action,info:EventInfo={},now=new Date()):StudyEvent{
-  const {source='system',interaction,model,version,count,duration_ms,view,task_run}=info;
-  return {time:now.toISOString(),elapsed_ms:Math.max(0,now.getTime()-Date.parse(run.started)),stage,action,
+  const {source='system',interaction,model,version,count,duration_ms,view,task_run,object_run,task_code}=info;
+  return {time:now.toISOString(),elapsed_ms:Math.max(run.events.at(-1)?.elapsed_ms??0,now.getTime()-Date.parse(run.started),0),stage,action,
     level:stage==='settings'?'off':effective(plan,stage),source,interaction,model,version,count,duration_ms,view,task_run,
+    ...Number.isSafeInteger(object_run)&&object_run!>0?{object_run}:{},...task_code&&run.configuration?.taskOrder.includes(task_code)?{task_code}:{},
     setup:action==='Started session'||action==='Changed setup'?plan:undefined};
 }
 export function loadRuns(storage:Storage,id:string){
@@ -55,6 +65,8 @@ export function eventRows(runs:ResearchRun[]){
     stage:e.stage,level:e.level,action:e.action,source:e.source??'',interaction:e.interaction??'',task_run:e.task_run??null,
     model:safe(e.model??''),version:e.version??'',count:e.count??null,duration_ms:e.duration_ms??null,view:e.view??'',
     setup:e.setup?JSON.stringify(e.setup):''
+    ,object_run:e.object_run??null,task_code:e.task_code??'',protocol:r.configuration?.protocol??'',build:r.build??r.configuration?.build??'',dataset:r.configuration?.dataset??'',
+    task_order:r.configuration?.taskOrder.join(',')??'',features:r.configuration?JSON.stringify(r.configuration.features):'',ai_contract:r.configuration?.ai?JSON.stringify(r.configuration.ai):''
   })));
 }
 // Compare committed project changes only. Never put project content, names or source IDs into the log.

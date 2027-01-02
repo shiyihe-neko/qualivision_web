@@ -1,0 +1,55 @@
+// Disposable fixture only. No network, browser storage or research files.
+import {build} from 'esbuild';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {spawnSync} from 'node:child_process';
+const root=process.cwd(),output=resolve('../outputs/live-new-fields-20261231');
+const temp=await mkdtemp(join(tmpdir(),'qv-live-fields-fixture-'));
+try{
+ const file=join(temp,'fixture.mjs');
+ await build({stdin:{loader:'ts',sourcefile:'fixture.ts',resolveDir:root,contents:`
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {generalizationFixture} from './tests/fixtures/generalizationStudy';
+import {setMeasureSchema} from './prototype/measureSchema';
+import {proposalInput,proposalEvent,appendProposalEvent,decideProposal} from './prototype/aiProposals';
+import {analysisDependencies} from './prototype/analysisDependencies';
+import {reviewFinding,findingInputs} from './prototype/claimDependencies';
+import {freezeReport,reportInputToken} from './prototype/reportVersions';
+import {defaultReportOptions} from './prototype/reporting';
+import {hierarchyTree,cutTree} from './prototype/exploration';
+import {localArchive,backupInventory} from './prototype/projectArchive';
+import {isStudy} from './prototype/model';
+let s=generalizationFixture();s.id='sample-live-sheets-qa-20261230-01';s.title='SYNTHETIC ONLY · New field sync and recovery · 2026-12-31';
+s.subtitle='Disposable integration fixture. No real research data or model call.';
+const recording=s.sessions[0].recordings[0];recording.path='synthetic-recording.mp4';
+s.sourceVersions=s.sourceVersions?.map(v=>v.id===recording.sourceRevision?{...v,path:recording.path}:v);
+s=setMeasureSchema(s,'scores','score','continuous','points');s=setMeasureSchema(s,'responses','score','ordinal','points');
+const endpoint='https://synthetic-adapter.invalid',model='SYNTHETIC · no model call';
+const input=proposalInput(s,'coding','Review this fictional first clip','Main','task-1');
+s=appendProposalEvent(s,proposalEvent('live-fields-coding','received',model,endpoint,input,{artifact:{kind:'coding',suggestions:[{assignmentId:'assignment-1',codeId:'code-2',reason:'Synthetic alternate reading for persistence QA.'}]}}));
+s=decideProposal(s,'live-fields-coding','accept');
+const book=proposalInput(s,'codebook','Suggest a fictional code','Main');
+s=appendProposalEvent(s,proposalEvent('live-fields-codebook','received',model,endpoint,book,{artifact:{kind:'codebook',codes:[{label:'Reconsider',definition:'Revisits an earlier option. Synthetic fixture.',kind:'interval'}]}}));
+s=appendProposalEvent(s,proposalEvent('live-fields-codebook','draft-saved',model,endpoint,book,{artifact:{kind:'codebook',codes:[{label:'Human revised draft',definition:'Synthetic edited draft, not applied.',kind:'interval'}]}}));
+const recipe={version:1,figure:'explore',participantIds:[],taskNames:[],conditionNames:[],tags:[],clusterId:'',settings:{mode:'Statistics',statsTab:'Clustering',preview:true,datasetId:'scores','explore.codeIds':[],'explore.measures':['external_score'],'explore.metric':'Count','explore.count':2}};
+const values=s.datasets[0].rows,tree=hierarchyTree(values.map(r=>[Number(r.score)]));
+s.clusterSets=[{id:'cluster_live_fields',name:'Synthetic score profiles',created:'2026-12-31',source:'Field observations',variables:['score'],groups:cutTree(tree!.root,2).map((b,i)=>({name:'Profile '+(i+1),ids:b.leaves.map(n=>String(values[n].person_id))})),analysis:{version:1,algorithm:'average-euclidean-zscore-v1',recipe,dependencies:analysisDependencies(s,recipe)}}];
+const binding=JSON.stringify(['measure','scores',s.datasets[0].measures!.find(m=>m.key==='score')!.id]);
+const summaryRecipe={version:1,figure:'statistics',participantIds:[],taskNames:[],conditionNames:[],tags:[],clusterId:'',settings:{mode:'Statistics',statsTab:'Descriptive',preview:true,datasetId:'scores',metric:binding,group:'overall',weighting:'participant','stats.bindings':[{id:binding,binding,key:binding,label:'Field observations · score',kind:'measure',source:'scores',grain:'participant',role:'continuous',unit:'points'}]}};
+s.analysisResults=[{id:'live-field-summary',title:'Synthetic score summary',created:'2026-12-31',scope:'Independent fixture',note:'',rows:[],recipe:summaryRecipe,dependencies:analysisDependencies(s,summaryRecipe)}];
+s.report={title:s.title,question:'Software verification only; no research finding is assumed.',findings:[{id:'live-field-finding',title:'Synthetic input values',interpretation:'Constructed values test persistence and review. This is not a research conclusion.',items:[{id:'live-field-summary'}]}]};
+s=reviewFinding(s,'live-field-finding',findingInputs(s,s.report.findings[0]));
+const data=values.map(r=>Number(r.score)),rows=[{Participants:data.length,Mean:data.reduce((a,b)=>a+b,0)/data.length,Minimum:Math.min(...data),Maximum:Math.max(...data)}];
+const resolved={...s,analysisResults:s.analysisResults!.map(a=>{const {recipe,...rest}=a;return {...rest,rows}})};
+s=freezeReport(s,resolved,defaultReportOptions,reportInputToken(s));
+if(!isStudy(s))throw Error('Invalid synthetic fixture');
+const output=${JSON.stringify(output)};await mkdir(output,{recursive:true});
+await writeFile(output+'/source-project.json',JSON.stringify(s,null,2));
+const media=await readFile(${JSON.stringify(resolve('dist/__qa__/generalization-finalreview/synthetic-recording.mp4'))});
+const archive=await localArchive(s,async key=>key===recording.fileKey?new Blob([media],{type:'video/mp4'}):key===s.materials![0].fileKey?new Blob([s.materials![0].text!],{type:'text/plain'}):undefined);
+await writeFile(output+'/source-project-backup.zip',new Uint8Array(await archive.arrayBuffer()));
+console.log(JSON.stringify({id:s.id,participants:s.participants.length,tasks:s.observations.length,marks:s.assignments.length,proposals:s.aiProposals!.length,plans:s.codingPlans!.length,frozen:s.reportVersions!.length,originals:backupInventory(s).length,bytes:archive.size}));
+`},outfile:file,bundle:true,platform:'node',format:'esm'});
+ const result=spawnSync(process.execPath,[file],{stdio:'inherit'});process.exitCode=result.status??1;
+}finally{await rm(temp,{recursive:true,force:true})}

@@ -15,10 +15,17 @@
     panel.querySelector('.qr-results').scrollTop=0;
   }
   document.addEventListener('change',e=>{
+    if(e.target.matches('.qr-paper [data-reading-view]')){
+      const block=e.target.closest('.qr-readings'),value=e.target.value;
+      block.querySelectorAll('[data-reading-side]').forEach(side=>{side.hidden=value!=='both'&&side.dataset.readingSide!==value;if(side.hidden)side.querySelectorAll('video,audio').forEach(m=>m.pause())});
+      return;
+    }
     const panel=e.target.closest('.qr-paper .qr-trace');
     if(panel&&e.target.matches('select'))update(panel,false);
   });
   document.addEventListener('click',e=>{
+    const reset=e.target.closest('.qr-paper [data-reading-reset]');
+    if(reset){const block=reset.closest('.qr-readings');block.querySelector('[data-reading-view]').value='both';block.querySelectorAll('[data-reading-side]').forEach(side=>side.hidden=false);block.querySelectorAll('.qr-trace').forEach(panel=>update(panel,true));return}
     const trigger=e.target.closest('.qr-paper [data-show],.qr-paper [data-clear]');
     if(!trigger)return;
     const panel=trigger.closest('.qr-trace')||trigger.closest('figure').querySelector('.qr-trace');

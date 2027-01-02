@@ -29,10 +29,12 @@ export function describeGroup(rows:Row[],metric:string,perPerson:boolean){
     ...describe(xs),...distribution(xs)};
 }
 const pValue=(t:number,df:number)=>Math.min(1,2*jStat.studentt.cdf(-Math.abs(t),df));
-export function compareGroups(left:Row[],right:Row[],key:string){
+export function compareGroups(left:Row[],right:Row[],key:string,design?:'paired'|'independent'){
   // Determine overlap before excluding missing values. A missing measure must not turn a repeated design into independent groups.
   const ids=new Set(left.map(r=>r.participant));
-  const paired=right.some(r=>ids.has(r.participant));
+  const overlap=right.some(r=>ids.has(r.participant));
+  if(design==='independent'&&overlap)throw Error('Shared participants cannot be treated as independent groups.');
+  const paired=design?design==='paired':overlap;
   const a=personMeans(left,key),b=personMeans(right,key);
   const common=[...a.keys()].filter(id=>b.has(id));
   const xs=paired?common.map(id=>a.get(id)!):[...a.values()];
@@ -58,7 +60,7 @@ export function correlation(rows:Row[],x:string,y:string){
   }));
   const n=points.length,info={points,n,missing:rows.length-valid.length};
   if(x===y)return {...info,estimate:undefined,reason:'Choose two different measures.'};
-  if(n<3)return {...info,estimate:undefined,reason:'At least three participants need both measures on the same task.'};
+  if(n<3)return {...info,estimate:undefined,reason:'At least three participants need paired values.'};
   const mx=mean(points.map(p=>p.x)),my=mean(points.map(p=>p.y));
   let xx=0,yy=0,xy=0;
   for(const p of points){xx+=(p.x-mx)**2;yy+=(p.y-my)**2;xy+=(p.x-mx)*(p.y-my)}

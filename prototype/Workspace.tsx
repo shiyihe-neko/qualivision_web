@@ -1,3 +1,7 @@
+import {EvidenceInspection} from './OmissionInspector';
+import {CommandContext} from './commandContext';
+import {sameCommandState} from './projectCommands';
+import {RecordingSourceReview} from './SourceReview';
 import ContextField from './ContextField';
 import {addRecording} from './fileChanges';
 import {conditionTask} from './taskContext';
@@ -92,7 +96,7 @@ function ReferenceWorkspace({study,setStudy,participantId,seek,setObservationId,
       {m&&<button className="qv-text-button" onClick={()=>fileManager.open({m,action:'menu'})}>File options</button>}
       {m&&<InterviewOutcomeToggle study={study} setStudy={setStudy} id={m.id}/>}{m?.kind!=='text'&&<WorkspaceCodes {...{study,setStudy,notify}}/>}
     </div>
-    <div className="qv-research-layout"><section className="qv-panel se-dock">{m?.kind==='text'?<TextReader key={m.id} {...{study,setStudy,notify}} focus={target?.materialId===m.id&&target.annotationId?{id:target.annotationId}:undefined} material={m} time={0} seek={()=>{}} stop={()=>{}}/>:m&&<MaterialViewer key={m.id} material={m} study={study} setStudy={setStudy} sessionId="" observationStart={0} observationEnd={0} time={0} seek={()=>{}} onPlay={()=>{}} onRelink={file=>fileManager.open({m,action:'replace',file})} side="left"/>}</section><aside><WorkspaceNotes study={study} setStudy={setStudy} o={{participantId}}/></aside></div>
+    <div className="qv-research-layout"><section className="qv-panel se-dock">{m?.kind==='text'?<TextReader key={m.id} {...{study,setStudy,notify}} focus={target?.materialId===m.id&&target.annotationId?{id:target.annotationId}:undefined} material={m} time={0} seek={()=>{}} stop={()=>{}}/>:m&&<MaterialViewer key={m.id} material={m} study={study} setStudy={setStudy} sessionId="" observationStart={0} observationEnd={0} time={0} seek={()=>{}} onPlay={()=>{}} onRelink={file=>fileManager.open({m,action:'replace',file})} side="left"/>}</section><aside><EvidenceInspection study={study} setStudy={setStudy} materialId={m?.id} filter={{participant:participantId}} open={id=>setObservationId(id)} notify={notify}/><WorkspaceNotes study={study} setStudy={setStudy} o={{participantId}}/></aside></div>
   </>;
 }
 function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, configureAI, observation, session, filterTags, setFilterTags, playback, setPlayback }: Props & { playback:Playback; setPlayback:React.Dispatch<React.SetStateAction<Playback>>; observation: Observation; session: Session }) {
@@ -459,12 +463,14 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
   const [showTools,setShowTools]=useState(false);
   const [coderMode,setCoderMode]=useState<'coders'|'saved'|null>(null);
   const [codingHistory,setCodingHistory]=useState<{before:Study[];after:Study}>();
-  const canUndo=codingHistory?.after===study&&codingHistory.before.length>0;
+  const commands=React.useContext(CommandContext);
+  const localUndo=!!codingHistory&&sameCommandState(codingHistory.after,study)&&codingHistory.before.length>0;
+  const canUndo=commands?commands.canUndoCoding:localUndo;
   const recode=React.useContext(RecodeContext);
   const commitCoding=(next:Study,area:'annotations'|'evidence'='annotations')=>{
     next=trackReplacements(study,recordRemovals(study,next));
     recode?.offer(study,next,area);
-    const before=canUndo?codingHistory.before:[];
+    const before=localUndo?codingHistory!.before:[];
     setCodingHistory({before:[...before.slice(-19),study],after:next});
     setStudy(next);
   };
@@ -478,6 +484,8 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
   const undoCoding=()=>{
     if(!canUndo)return;
     stop();setClipEnd(undefined);
+    if(commands){commands.undo();return}
+    if(!codingHistory)return;
     const previous=restoreCoding(study,codingHistory.before.at(-1)!);
     setCodingHistory({before:codingHistory.before.slice(0,-1),after:previous});
     setStudy(previous);
@@ -714,6 +722,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
           </span><div>{index>0&&<button className="qv-icon-button" title="Move left" aria-label={`Move ${material.label} left`} onClick={()=>moveLeft(material.id,index)}><ArrowLeft size={12}/></button>}{board.length>1&&<button className="qv-icon-button" aria-label={`View only ${material.label}`} onClick={() => changeBoard([material.id])}><Maximize2 size={12}/></button>}<button className="qv-icon-button fm-hide" title="Hide from view" aria-label={`Hide ${material.label}`} onClick={() => changeBoard(boardIds.filter(id => id !== material.id))}><X size={13}/></button>
           {recording&&<button className="qv-icon-button" aria-label={'Recording options '+material.label} title="Recording options" onClick={()=>{stop();fileManager.open({m:material,action:'menu'})}}><Ellipsis size={16}/></button>}
         </div></header>
+          {recording&&<RecordingSourceReview {...{study,setStudy,notify,recording}}/>}
           {recording ? <TaskRecording recording={recording} time={time} observation={observation} master={(part?.id??activeRecordings[0]?.id) === recording.id} playback={playback} audible={(part?.id??audioSource?.id)===recording.id} assignRef={v => { players.current[recording.id] = v; }} sync={sync} stop={()=>{if(!playingRef.current||scrub.current)return;if(selection&&clipEnd===selection.end)reachEnd(clipEnd);else if(part)finishPart();else stop()}} sequential={!!part}/> : <MaterialViewer material={material} study={study} setStudy={setStudy} sessionId={session.id} observationStart={observation.start} observationEnd={timelineEnd} time={time} seek={seekAll} onPlay={stop} onRelink={file => void relink(material, file)} side="left"/>}
           {session.recordings.length>1&&(!recording||part||(activeRecordings.length>1&&showOffsets))&&<footer>{recording ? part ? <><span>{clock(recording.duration??session.duration)}</span>{parts.filter(p=>p.id===recording.id).map(p=><button key={p.id} className="qv-text-button" onClick={()=>{setClipEnd(undefined);positionPart(p,p.from,true)}}>{part.id===p.id?'Replay':'Play'} part {parts.indexOf(p)+1}</button>)}</> : <label className="time-offset">Time offset (s)<Help label="Time offset">At task time 00:10, +5 shows 00:15 if this recording started 5 seconds early. −3 shows 00:07 if it started 3 seconds late. Use 0 for matching starts.</Help><input aria-label={`${sourceLabel(recording)} time offset`} type="number" step="0.1" value={recording.offset} onChange={e => { stop(); const offset = Number(e.target.value); setStudy(p => ({ ...p, sessions: p.sessions.map(s => s.id === session.id ? { ...s, recordings: s.recordings.map(r => r.id === recording.id ? { ...r, offset } : r) } : s) })); const v = players.current[recording.id]; if (v) v.currentTime = Math.max(0, time + offset); }}/></label> : <span>{material.kind === 'audio' || material.kind === 'video' ? 'Independent reference clock' : material.kind === 'text' ? 'Text' : 'Reference'}</span>}</footer>}
         </article>; })}</div>
@@ -831,6 +840,7 @@ function WorkspaceContent({ study, setStudy, setObservationId, seek, notify, con
     {panels.marker}
     </div>
       {!coderMode&&<EvidenceList
+        inspection={<EvidenceInspection study={study} setStudy={setStudy} filter={{observationId:observation.id}} open={(_,t,ids)=>jump(t??observation.start,ids)} notify={notify}/>}
         reviews={<EvidenceReviews key={observation.id} study={study} task={observation} commit={setStudy} pause={stop}
           openClip={(_,time,ids)=>jump(time,ids)}/>}
         pause={stop} playback={playback} origin={observation} tags={filterTags} open={openRelated} rows={taskEvidence} openText={openPassage} study={study} codes={evidenceCodes} excerpts={excerpts} renderMatch={renderMatch} clips={evidence} filter={evidenceCode} setFilter={setEvidenceCode}

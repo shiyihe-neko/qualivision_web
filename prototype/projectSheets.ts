@@ -6,10 +6,11 @@ type Cell=string|number|boolean|null;
 export type Tables=Map<string,Cell[][]>;
 type RecordRow=Record<string,unknown>;
 const tabs:Record<string,string>={
-  participants:'Participants',observations:'Tasks',codes:'Codebook',evidence:'Clips',assignments:'Coding',
-  datasets:'Datasets',workspaceNotes:'Notes',aiReviews:'AI reviews',sessions:'Sessions',materials:'Materials',
+  evidenceInspections:'Inspection checks',
+  operations:'Operations',books:'Codebook identities',sourceVersions:'Source versions',participants:'Participants',observations:'Tasks',codes:'Codebook',evidence:'Clips',assignments:'Coding',
+  datasets:'Datasets',workspaceNotes:'Notes',aiReviews:'AI reviews',aiProposals:'AI proposals',sessions:'Sessions',materials:'Materials',
   transcripts:'Transcripts',revisions:'Code revisions',streamPairs:'Coding tracks',views:'Saved views',
-  analysisResults:'Results',clipEvents:'Clip events',clusterSets:'Clusters',codingPlans:'Coding plans',alternativeBooks:'Alternative books'
+  analysisResults:'Results',reportVersions:'Report versions',clipEvents:'Clip events',clusterSets:'Clusters',codingPlans:'Coding plans',alternativeBooks:'Alternative books'
 };
 const invalid='This spreadsheet is incomplete or has invalid columns. Check the original in Sheets.';
 const reserved='@qv:';
@@ -64,7 +65,7 @@ export function projectTables(study:Study,revision:Revision,links:DriveOriginal[
   const byKey=new Map(links.map(l=>[l.fileKey,l]));
   const files=originals(study);
   if(files.length)table('Originals',files.map(f=>({...byKey.get(f.fileKey),...f})));
-  table('Version',[{format:'qualivision-sheets-v1',tables:arrays,...(files.length?{originals:true}:{}),...revision}]);
+  table('Version',[{format:'qualivision-sheets-v1',tables:arrays,...revision,...(files.length?{originals:true,originalsVersion:2}:{})}]);
   result.set('_Text',text);
   return result;
 }
@@ -120,7 +121,8 @@ export function tableProject(tables:Tables){
     rows.push(values);
   }
   const backup=projectBackup({format:'qualivision-backup-v1',revision,project});
-  const links=revision.originals===true?readOriginals(backup.study,records('Originals')):[];
+  if(revision.originalsVersion!==undefined&&revision.originalsVersion!==1&&revision.originalsVersion!==2)throw Error('Unsupported original inventory version.');
+  const links=revision.originals===true?readOriginals(backup.study,records('Originals'),revision.originalsVersion===2?2:1):[];
   return {...backup,originals:links};
 }
 

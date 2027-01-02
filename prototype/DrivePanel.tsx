@@ -1,16 +1,17 @@
 /// <reference types="vite/client" />
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {isSpreadsheet,connectDrive,loadGoogle,listBackups,listRevisions,readDriveRevision,DriveConflict,type DriveRevision,uploadVersion,readDriveBackup,type DriveSession,type DriveFile,type SheetBaseline} from './driveBackup';
+import {isSpreadsheet,connectDrive,loadGoogle,listBackups,listRevisions,readDriveRevision,DriveConflict,checkSheetChanges,setSheetEditing,syncBaseline,acknowledgeAppliedSheetMerge,type DriveRevision,uploadVersion,readDriveBackup,type DriveSession,type DriveFile,type SheetBaseline,type HistoricalSource} from './driveBackup';
 import Help from './Help';
 import {originals,type DriveOriginal} from './originals';
 import {uploadOriginals} from './driveOriginals';
 import type {Revision} from './projectHistory';
 import type {Study} from './model';
+import {confirmAction} from './dialogs';
 
 const clientId=import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 export const driveConfigured=!!clientId;
 const message=(e:unknown)=>e instanceof Error?e.message:'Drive unavailable. Check your connection.';
-export type RemoteProject={study:Study;originals?:DriveOriginal[];from?:string;modified?:string;baseline?:SheetBaseline};
+export type RemoteProject={study:Study;originals?:DriveOriginal[];from?:string;modified?:string;baseline?:SheetBaseline;historical?:HistoricalSource};
 
 // The session and the opt-in live in this project tab only. Never persist credentials.
 export function useDrive(study?:Study,head?:Revision){
@@ -19,25 +20,47 @@ export function useDrive(study?:Study,head?:Revision){
   const [error,warn]=useState(''),[busy,working]=useState(false);
   const [transfer,progress]=useState(''),[summary,report]=useState('');
   const [conflict,setConflict]=useState<DriveFile>();
+  const [incoming,setIncoming]=useState<Awaited<ReturnType<typeof checkSheetChanges>>>();
+  const [checking,setChecking]=useState(false),[editing,setEditing]=useState(false);
   const controller=useRef<AbortController>();
   const files=useMemo(()=>study?originals(study):[],[study?.sessions,study?.materials]);
   const inventory=JSON.stringify(files.map(f=>f.fileKey));
   useEffect(()=>report(''),[inventory]);
   const latest=useRef({study,head});
   useEffect(()=>{latest.current={study,head}},[study,head]);
+  useEffect(()=>{if(session&&study&&head)void acknowledgeAppliedSheetMerge(session,study,head).catch(e=>warn(message(e)))},[session,study,head?.id]);
   useEffect(()=>()=>controller.current?.abort(),[]);
+  useEffect(()=>{
+    let active=true;
+    if(session&&study)void syncBaseline(session,study.id).then(record=>{if(active)setEditing(!!record?.editing)}).catch(e=>{if(active)warn(message(e))});
+    return ()=>{active=false};
+  },[session,study?.id]);
   useEffect(()=>{
     if(!session)return;
     const timer=setTimeout(()=>{stop();warn('Drive session expired. Reconnect to resume backups.')},Math.max(0,session.expires-Date.now()));
     return ()=>clearTimeout(timer);
   },[session]);
   function pause(){
-    controller.current?.abort();controller.current=undefined;working(false);mark(undefined);
+    controller.current?.abort();controller.current=undefined;working(false);setChecking(false);mark(undefined);
     enable(false);setConflict(undefined);warn('');progress('');report('');
   }
-  function stop(){
-    pause();connect(undefined);
+  async function check(){
+    const project=latest.current.study;
+    if(!session||!project||controller.current)return;
+    const active=new AbortController();controller.current=active;setChecking(true);warn('');
+    try{
+      await acknowledgeAppliedSheetMerge(session,project,latest.current.head);
+      const value=await checkSheetChanges(session,project.id,active.signal,project);
+      if(!active.signal.aborted){setIncoming(value);if(value){enable(false);setConflict(value.file)}
+        else if(editing){await setSheetEditing(session,project.id,false);setEditing(false)}}
+    }catch(e){if(!active.signal.aborted)warn(message(e))}
+    finally{if(controller.current===active){controller.current=undefined;setChecking(false)}}
   }
+  function editSheet(){pause();setEditing(true);if(session&&study)void setSheetEditing(session,study.id,true).catch(e=>warn(message(e)))}
+  function stop(){
+    pause();connect(undefined);setIncoming(undefined);setEditing(false);
+  }
+  function reviewComplete(){pause();setEditing(false);setIncoming(undefined)}
   async function save(confirmed?:DriveFile,withFiles=false){
     const {study,head}=latest.current;
     if(!session||!study||!head||controller.current)return;
@@ -57,7 +80,10 @@ export function useDrive(study?:Study,head?:Revision){
       if(withFiles&&!active.signal.aborted)report(result);
       if(!active.signal.aborted)mark({id:head.id,time:new Date().toLocaleTimeString()});
     }catch(e){if(!active.signal.aborted){
-      if(e instanceof DriveConflict)setConflict(e.file);
+      if(e instanceof DriveConflict){
+        enable(false);setConflict(e.file);
+        try{const value=await checkSheetChanges(session,study.id,active.signal,study);if(!active.signal.aborted){setIncoming(value);if(value)setConflict(value.file)}}catch{/* Keep the conflict visible if the follow-up read fails. */}
+      }
       warn(message(e));
     }}
     finally{if(controller.current===active){controller.current=undefined;working(false);progress('')}}
@@ -75,12 +101,19 @@ export function useDrive(study?:Study,head?:Revision){
     window.addEventListener('online',resume);
     return ()=>window.removeEventListener('online',resume);
   },[session,enabled,conflict,last]);
+  useEffect(()=>{
+    if(!session||!study||!enabled||conflict)return;
+    const inspect=()=>{if(document.visibilityState==='visible'&&navigator.onLine)void check()};
+    const timer=setInterval(inspect,60000);
+    window.addEventListener('focus',inspect);
+    return ()=>{clearInterval(timer);window.removeEventListener('focus',inspect)};
+  },[session,study?.id,enabled,conflict,editing]);
   return {session,connect,enabled,enable,stop,pause,save,busy,last,pending,error,conflict,project:study?.id,ready:!!head,
-    transfer,summary,count:files.length};
+    transfer,summary,count:files.length,incoming,check,checking,editing,editSheet,reviewComplete};
 }
 
 const when=(at:string)=>new Date(at).toLocaleString();
-export default function DrivePanel({drive,preview}:{drive:ReturnType<typeof useDrive>;preview:(p:RemoteProject)=>void}){
+export default function DrivePanel({drive,preview,merge}:{drive:ReturnType<typeof useDrive>;preview:(p:RemoteProject)=>void;merge?:(p:NonNullable<ReturnType<typeof useDrive>['incoming']>)=>void}){
   const [ready,setReady]=useState(false),[error,warn]=useState(''),[busy,work]=useState(false);
   const [files,show]=useState<DriveFile[]>(),[refresh,reload]=useState(0);
   const [history,select]=useState<{file:DriveFile;versions:DriveRevision[]}>();
@@ -88,12 +121,13 @@ export default function DrivePanel({drive,preview}:{drive:ReturnType<typeof useD
   const [pin,ask]=useState<string>();
   const {session,enabled,last,conflict,project}=drive;
   const mounted=useRef(true);
+  const reading=useRef<AbortController>();
   const confirmation=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(pin)confirmation.current?.scrollIntoView({block:'nearest'})},[pin]);
   useEffect(()=>{
     mounted.current=true;
     void loadGoogle().then(()=>setReady(true)).catch(e=>warn(message(e)));
-    return ()=>{mounted.current=false};
+    return ()=>{mounted.current=false;reading.current?.abort()};
   },[]);
   useEffect(()=>{
     let active=true;
@@ -105,19 +139,24 @@ export default function DrivePanel({drive,preview}:{drive:ReturnType<typeof useD
   },[session,project,refresh,last,conflict]);
   async function run(fn:()=>Promise<void>){
     work(true);warn('');
-    try{await fn()}catch(e){warn(message(e))}finally{work(false)}
+    try{await fn()}catch(e){if((e as Error).name!=='AbortError')warn(message(e))}finally{work(false)}
   }
   useEffect(()=>confirmUpload(false),[session,project,enabled,drive.count]);
-  const blocked=busy||drive.busy;
+  const blocked=busy||drive.busy||drive.checking;
   function review(file:DriveFile,version?:DriveRevision){
     if(!session)return;
+    drive.pause();
+    const active=new AbortController();reading.current?.abort();reading.current=active;
     void run(async()=>{
-      const value=version?await readDriveRevision(session,file,version,pin===version.id):await readDriveBackup(session,file);
-      if(!mounted.current||Date.now()>=session.expires)return;
-      preview({...value,modified:version?.modifiedTime??file.modifiedTime});
+      try{
+        const value=version?await readDriveRevision(session,file,version,pin===version.id,active.signal):await readDriveBackup(session,file,active.signal);
+        if(active.signal.aborted||!mounted.current||Date.now()>=session.expires)return;
+        preview({...value,modified:version?.modifiedTime??file.modifiedTime});
+      }finally{if(reading.current===active)reading.current=undefined}
     });
   }
   return <section className="vh-drive">
+    {busy&&reading.current&&<div className="vh-tools" role="status">Preparing version preview…<button className="qv-text-button" onClick={()=>reading.current?.abort()}>Cancel preview</button></div>}
     {!session?<><p>Connect to review your projects. Uploads stay off until you enable saving.</p>
       <button className="qv-button" disabled={!ready||busy} onClick={()=>run(async()=>{
         const account=await connectDrive(clientId!);
@@ -126,18 +165,20 @@ export default function DrivePanel({drive,preview}:{drive:ReturnType<typeof useD
       <><div className="vh-tools"><strong>{session.account}</strong>
       <button className="qv-text-button" disabled={busy} onClick={drive.stop}>Disconnect</button></div>
       {project&&<>
-        {!enabled&&<p>Save this project to one Google spreadsheet, including transcripts, notes and decisions. New media stays local unless you upload originals.</p>}
+        {!enabled&&<p>Save this project to one Google spreadsheet, including transcripts, notes and decisions. New originals stay local unless you upload them.</p>}
         <div className="vh-tools">
-          <div className="vh-drive-toggle"><button className="qv-button" disabled={!enabled&&(!drive.ready||busy)} onClick={()=>{
-            if(enabled)drive.pause();else{drive.enable(true);void drive.save()}
+          <div className="vh-drive-toggle"><button className="qv-button" disabled={!enabled&&(!drive.ready||blocked||drive.editing||!!conflict)} onClick={()=>{
+            warn('');if(enabled)drive.pause();else{drive.enable(true);void drive.save()}
           }}>{enabled?'Pause saving':'Enable autosave'}</button>
-          <Help label="Automatic backup">Changes save to one spreadsheet about once a minute. Select Review to bring sheet edits into this browser. Reconnect after reloading or changing projects. Local saves continue offline.</Help></div>
-          {enabled&&!conflict&&<button className="qv-text-button" disabled={blocked||!drive.ready||!drive.pending} onClick={()=>void drive.save()}>Save now</button>}
+          <Help label="Sheets sync">One researcher edits from one place at a time. Uploads and foreground checks run about once a minute. Opening Edit in Sheets pauses uploads. Check changes before resuming. Reconnect after reloading. Local saves continue offline.</Help></div>
+          {enabled&&!conflict&&<button className="qv-text-button" disabled={blocked||!drive.ready||!drive.pending} onClick={()=>{warn('');void drive.save()}}>Save now</button>}
+          <button className="qv-text-button" disabled={blocked} onClick={()=>{warn('');void drive.check()}}>{drive.checking?'Checking…':'Check sheet changes'}</button>
         </div>
+        {drive.editing&&<p role="status">Uploads paused for sheet editing. When finished, check sheet changes.</p>}
         {enabled&&<p role="status">{drive.busy?drive.transfer||'Saving to Sheets…':drive.error?'Saving paused':drive.pending?'Changes pending':last?'Saved to Sheets at '+last.time:''}</p>}
         {!!drive.count&&enabled&&!conflict&&<div className="vh-media">
           <div className="vh-tools"><div className="vh-drive-toggle">Original files · {drive.count}
-            <Help label="Where originals are stored">Sheets stores file paths and any existing Drive links. Upload once to back up available recordings, images and PDFs in your own Drive. Repeat after adding files. Nothing is shared publicly.</Help></div>
+            <Help label="Where originals are stored">Sheets stores file paths and existing Drive links. Upload available recordings, images, PDFs, text originals and attachments to your own Drive. Text edited in the app stays separate from the original file. Repeat after adding files. Nothing is shared publicly.</Help></div>
             {!upload&&<button className="qv-button" disabled={blocked||!drive.ready} onClick={()=>confirmUpload(true)}>Upload originals</button>}
           </div>
           {upload?<><p>Copy available originals to {session.account} using your Drive storage? Existing copies are reused.</p>
@@ -148,9 +189,12 @@ export default function DrivePanel({drive,preview}:{drive:ReturnType<typeof useD
       </>}
       {conflict&&<div className="vh-confirm">
         <strong>Spreadsheet changed · {when(conflict.modifiedTime)}</strong>
-        <p>Review the sheet or save your local project as the next version. Changes will not merge.</p>
+        <p>Uploads are paused. Compare changes before choosing what to keep.</p>
         <div className="vh-tools"><button className="qv-button" disabled={blocked} onClick={()=>review(conflict)}>Review sheet</button>
-        <button className="qv-button" disabled={blocked||!drive.ready} onClick={()=>void drive.save(conflict)}>Save local as next version</button></div>
+        {drive.incoming&&merge&&<button className="qv-button qv-primary" disabled={blocked||!drive.ready} onClick={()=>merge(drive.incoming!)}>Compare changes</button>}</div>
+        <details><summary>Advanced replacement</summary><p>Replace the sheet with the entire local project. Sheet-only edits will be removed; keep a backup first.</p>
+          <button className="qv-button" disabled={blocked||!drive.ready||drive.editing} onClick={async()=>{if(await confirmAction('Replace the entire spreadsheet with the local project? Sheet-only changes will be lost from its current version.'))void drive.save(conflict)}}>Save local as next version</button>
+        </details>
       </div>}
       <div className="vh-tools"><strong>Project files</strong>
         <button className="qv-text-button" disabled={blocked} onClick={()=>reload(n=>n+1)}>Refresh</button></div>
@@ -160,7 +204,7 @@ export default function DrivePanel({drive,preview}:{drive:ReturnType<typeof useD
         <div className="vh-tools"><span>{file.name}<small>{when(file.modifiedTime)} · {isSpreadsheet(file)?'Google Sheets':'Older JSON backup'}</small></span>
           <button className="qv-button" disabled={blocked} onClick={()=>review(file)}>Review</button>
         </div>
-        {isSpreadsheet(file)&&<a className="qv-text-button" href={'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(file.id)+'/edit'} target="_blank" rel="noopener noreferrer">Open spreadsheet ↗</a>}
+        {isSpreadsheet(file)&&<a className="qv-text-button" onClick={drive.editSheet} href={'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(file.id)+'/edit'} target="_blank" rel="noopener noreferrer">Edit in Sheets ↗</a>}
         <button className="qv-text-button" disabled={blocked} aria-expanded={history?.file.id===file.id} onClick={()=>{
           ask(undefined);
           if(history?.file.id===file.id)select(undefined);
@@ -183,7 +227,7 @@ export default function DrivePanel({drive,preview}:{drive:ReturnType<typeof useD
           {!history.versions.length&&<p>No earlier versions available.</p>}
           {history.versions.map(v=><div key={v.id} className="vh-remote-row">
             <div className="vh-tools"><span>{when(v.modifiedTime)}{!isSpreadsheet(file)&&v.keepForever&&<small>Kept forever</small>}</span>
-              <button className="qv-button" disabled={blocked} onClick={()=>isSpreadsheet(file)||v.keepForever?review(file,v):ask(v.id)}>Review</button></div>
+              <button className="qv-button" disabled={blocked} onClick={()=>isSpreadsheet(file)||v.keepForever?review(file,v):ask(v.id)}>Preview</button></div>
             {pin===v.id&&<div ref={confirmation} className="vh-confirm">
               <p>Google requires “Keep forever” to read this version. It will use Drive storage and one of 200 slots, even if you cancel the restore.</p>
               <div className="vh-tools"><button className="qv-text-button" disabled={busy} onClick={()=>ask(undefined)}>Cancel</button>

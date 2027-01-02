@@ -1,4 +1,6 @@
 import {isStudy,newStudy,parseCsv,uid,type Dataset,type Row} from './model';
+import {applyMeasureImport,measureImportPlan} from './measureImport';
+import {numericColumns} from './measureSchema';
 
 export async function readMeasures(file:File,fallback:Dataset['grain']='participant'):Promise<Dataset>{
   if(!/\.csv$/i.test(file.name)&&file.type!=='text/csv')throw Error('Choose a CSV file.');
@@ -18,7 +20,7 @@ export function projectWithMeasures(source:Dataset,personKey:string){
   if(!personKey)throw Error('Select the participant ID column.');
   if(!byTask&&'observation_id' in source.rows[0])throw Error('Include a task column for task scores.');
   const reserved=new Set([personKey,'participant_id','observation_id','task','condition','Condition','trial','name','group']);
-  const measures=Object.keys(source.rows[0]).filter(k=>!reserved.has(k)&&source.rows.some(r=>Number.isFinite(r[k])));
+  const measures=numericColumns(source).filter(k=>!reserved.has(k)&&source.rows.some(r=>Number.isFinite(r[k])));
   if(!measures.length)throw Error('Include a numeric column such as score or time.');
   const people=new Set<string>(),slots=new Set<string>(),ids=new Set<string>();
   const rows:Row[]=source.rows.map((row,i)=>{
@@ -42,7 +44,7 @@ export function projectWithMeasures(source:Dataset,personKey:string){
     study.observations.push({id,sessionId,participantId,task,condition,trial,start:0,end:0,reviewed:false,awaitingMaterials:true});
     return {...row,[personKey]:participantId,observation_id:id};
   });
-  study.datasets.push({...source,grain:byTask?'observation':'participant',key:byTask?'observation_id':personKey,rows});
-  if(!isStudy(study))throw Error('Check participant and task IDs.');
-  return {study,measures};
+  const next=applyMeasureImport(study,measureImportPlan(study,{...source,grain:byTask?'observation':'participant',key:byTask?'observation_id':personKey,rows}));
+  if(!isStudy(next))throw Error('Check participant and task IDs.');
+  return {study:next,measures};
 }

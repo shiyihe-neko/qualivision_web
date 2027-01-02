@@ -1,5 +1,19 @@
 # QualiVision project recovery and upgrades
 
+## Local folder backup for large projects (Dec 31 development)
+
+The existing JSON and small ZIP options remain available. **Back up → Folder backup · large projects** optionally writes a new, uniquely named directory through the browser directory picker. It contains `project.json`, `originals/00001.bin` etc., and a `manifest.json` in format `qualivision-project-directory-v1`. Originals are passed to the writer one Blob at a time; no combined media archive is allocated. Project JSON is still serialized in memory and has a 128 MB byte limit.
+
+The completed manifest is written last. It records the original storage key, source path, MIME type, byte size and streaming CRC32 for each original, plus a CRC32 for project JSON. This detects accidental damage, not malicious alteration. Cancellation or a missing original leaves an incomplete directory, never a reported complete backup; the working project is unchanged. Do not use an incomplete directory for recovery.
+
+**Back up → Folder backup · large projects → Restore folder backup** selects the complete directory. The app validates paths, manifest, project structure, expected original keys, sizes and CRC values before applying the restored project. It retains the existing recovery confirmation/history path. If directory writing is unavailable, retain JSON plus the original source directory and reconnect it; browser autosave history is exported separately from Version history.
+
+The empty-project screen also has **Restore folder backup**, so recovery does not require creating a blank project first. Within an existing project, a validated folder opens an inline preview in the backup dialog. Cancel leaves the project untouched; Restore backup applies the selected version and retains current work in Version history. Saving requests read/write access to the directory the user chooses. Damaged ZIP errors remain visible until dismissed or a new import starts.
+
+This directory writer/reader has isolated domain tests for completeness, cancellation, missing/corrupt originals and project corruption. On Jan 1, ZIP re-import into empty browser storage passed. Real browser OPFS handles passed directory write/read, corruption checks and exact original comparisons; prepared File objects exercised inline cancel/confirm. Later, the user selected an actual external folder through the OS picker for both save and restore. The agent verified the disk backup, new restore history, playback, exact re-exported project and original bytes. This closes the small-project native directory round-trip; multi-GB and cold-profile external-folder restoration remain unverified. See [precise Jan 1 QA scope](LOCAL_BACKUP_QA_2027-01-01.md) and the earlier [live Sheets QA](LIVE_NEW_FIELDS_QA_2026-12-31.md).
+
+AI proposal inputs, rejected drafts and human decisions travel with a project backup. They can contain study text; keys are not included. Frozen report images and proposal event snapshots can increase project JSON size. A deduplicated artifact store/retention UI remains future work.
+
 ## Before publishing
 
 1. Ask existing users to finish drafts, wait for **Saved locally**, export JSON for each project and keep original recordings and attachments outside browser storage. Leave the old site available if the origin is changing. A new domain, port, browser profile or storage prefix cannot automatically read the previous library.
@@ -17,9 +31,29 @@ On a storage error, export current work before leaving, free space elsewhere and
 
 ## Google Sheets
 
-### Current verification limit
+### Complete original inventory and legacy compatibility
 
-The native Sheets save/read-back and conflict protection flows have been exercised online. Listing Google revisions worked, but direct in-app downloading of an older native Sheets revision failed in the tested browser. Do not rely on this as a verified one-click historical restore. The UI provides an Open Google version history link and an Open downloaded version input for XLSX files. Parsing a real Google-exported current workbook has been verified; a complete restore of an older Google revision still requires verification.
+New saves use `Version.originalsVersion=2` and list local original keys for video, audio, image, PDF, text and arbitrary file attachments. Upload originals explicitly copies available files into the connected user's Drive; Sheets contains references, not binary contents. An edited transcript remains project text, separate from its uploaded original SRT/document. New-device recovery retrieves both when backed up. A project JSON export alone still does not contain the original bytes.
+
+Older Sheets without this flag retain their legacy media-only inventory. They remain readable even if they have text materials without original-file rows. An explicit upload from a device that still has those files can add them to the complete inventory; missing files cannot be reconstructed from a path. New malformed/incomplete inventories are rejected. This compatibility path and an actual fresh cloud restore with video plus SRT passed the Dec 31 independent QA.
+
+### Historical preview transport
+
+Google's historical Sheets export is an authenticated redirect flow. The Google download endpoint does not expose the required browser CORS headers. A first-party read-only reader now obtains the chosen XLSX and returns it to the application. The app parses literal workbook cells, validates project links, and previews actual measure values, coding, codebook history and text before restoring. Previewing does not save or replace project data.
+
+`npm run dev` provides `/api/google-revision` through Vite. It uses the same Google OAuth origin as the local application. No extra Google API scope or database is required.
+
+The current local development configuration points historical reads to the first-party Cloud Run reader. For the already approved `127.0.0.1:5187` origin, `QV_QA_NAME=live-sync-20261230 npm run dev:qa` prepares an isolated page loading live Vite modules on port 5198 while retaining the 5187 document origin and test storage namespace. Keep the existing static server running on 5187. See [development sync QA](DEV_CLOUD_RUN_SYNC_QA_2026-12-30.md). Ordinary local entry files and production storage are unchanged; other development origins are not yet approved for the Cloud Run test service.
+
+For a static local test build, run `npm run history:server` and build with `VITE_GOOGLE_HISTORY_URL=http://127.0.0.1:5189/google-revision`. The standalone reader binds only to loopback and accepts `http://127.0.0.1:5187` by default; use `QV_HISTORY_PORT` and a comma-separated `QV_HISTORY_ORIGINS` list when deliberately changing the local setup. The app's OAuth origin must already be approved in Google Cloud.
+
+A static hosted site needs an explicitly configured first-party HTTPS reader at `VITE_GOOGLE_HISTORY_URL`. A GitHub Pages build alone cannot run this Node service. On 2026-12-30 the reader was deployed to Cloud Run and verified with the isolated synthetic project. It currently accepts only the independent QA spreadsheet and the explicit local QA origin; the production frontend has not been published or connected to it. See [Cloud Run deployment and QA](CLOUD_RUN_HISTORY_QA_2026-12-30.md) and [service configuration](../deploy/history/README.md). Before production use, review the file/origin allowlists and set the frontend endpoint explicitly. Do not point the configuration at an untrusted service: the current short-lived OAuth token is sent to this first-party reader in a POST header.
+
+The reader keeps no tokens or files on disk, accepts only file/revision IDs, uses the existing `drive.file` grant, validates Google redirect hosts, authenticates the Google Sheets export endpoint and omits authorization on generated-content hosts. It limits exports to 50 MB, supports cancellation and timeouts, and accepts requests only from configured origins. It never writes to Google Sheets. Keep authentication headers and signed URLs out of hosting access/error logs.
+
+Restoring checks the live spreadsheet fingerprint again. If it changed after the preview, the restore stops and asks for another preview. A successful restore creates a local history entry identifying the Google file and revision; prior local work remains recoverable. Autosave stays paused until explicitly resumed. That later save rechecks the reviewed fingerprint, preserves the selected version's original-file references, and records the restore as a new current version. Custom non-project tabs are retained by normal app writes.
+
+The Google API can combine or omit revisions. An initial empty spreadsheet is not a valid project backup. Open Google version history or use the XLSX import fallback when a requested revision is unavailable. Restoring original-file references cannot recover a Drive original that was permanently deleted.
 
 ### Google Cloud 配置
 
@@ -66,3 +100,4 @@ VITE_GOOGLE_CLIENT_ID=YOUR_WEB_CLIENT_ID.apps.googleusercontent.com
 - Materials 保存已导入的文本、来源关联和文本标注，Transcripts 保存转写。可单独添加 TXT、Markdown、SRT、VTT 和脚本文件。Python、R、JavaScript、TypeScript、SQL 与 Shell 脚本按纯文本保存，应用不会运行这些文件。文件夹扫描不会自动读取源代码正文。连接 Sheets 前检查文本中是否有密钥或身份信息。Measures 保存解析后的参与者或任务数据，包括零值和缺失值。保留原始表格以备核对格式。媒体、图片和 PDF 原件需另行保留。
 - 图表在浏览器中计算。Add to report 让报告引用分析配置，Report preview 按当前项目重算，并临时生成用于导出的图表和证据索引。修改数据后请复核自己撰写的文字。已保存的聚类分组保留原成员。已下载的 HTML、Word 和 PDF 保留导出时的结果。
 - 原有报告快照和手工引用的证据保留原样。自定义 SQL 和高级 Vega-Lite 使用 Add snapshot，避免在打开导入的项目时自动执行自定义查询或图表代码。这些快照会占用存储空间。
+- 双方案比较在 **Add to report → Advanced → Save comparison inputs** 可选择保存当次计算输入。这个可选记录会随项目 JSON、ZIP、文件夹备份和 Sheets 的 Results 一起保存；它包含编码、定义、范围和来源引用，不包含原件二进制，也不会自动加入公共报告。冻结报告与保存计算输入是不同操作。两版计算输入发生冲突时应选择完整的一版，不能拼接成新的快照。

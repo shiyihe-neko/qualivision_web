@@ -308,8 +308,8 @@ export function CodingTimeline({focused,range,cuts,panels,transcriptRows,openTex
   </section>
 }
 
-type EvidenceProps=Shared & {reviews:React.ReactNode;pause:()=>void;playback:Playback;origin:Observation;tags:string[];open:(row:RecordItem)=>void;rows:RecordItem[];openText:(r:RecordItem)=>void;excerpts:RecordItem[];renderMatch:RenderMatch;renderClip:(e:Evidence,group?:Code)=>React.ReactNode;filter:string;setFilter:(value:string)=>void};
-export function EvidenceList({reviews,study,origin,tags,open,pause,playback,clips:availableClips,codes,excerpts:availableText,rows,openText,renderMatch,renderClip,filter,setFilter}:EvidenceProps){
+type EvidenceProps=Shared & {inspection?:React.ReactNode;reviews:React.ReactNode;pause:()=>void;playback:Playback;origin:Observation;tags:string[];open:(row:RecordItem)=>void;rows:RecordItem[];openText:(r:RecordItem)=>void;excerpts:RecordItem[];renderMatch:RenderMatch;renderClip:(e:Evidence,group?:Code)=>React.ReactNode;filter:string;setFilter:(value:string)=>void};
+export function EvidenceList({inspection,reviews,study,origin,tags,open,pause,playback,clips:availableClips,codes,excerpts:availableText,rows,openText,renderMatch,renderClip,filter,setFilter}:EvidenceProps){
   const [related,setRelated]=useState(false);
   const [source,pick]=useState('');
   const [query,setQuery]=useState('');
@@ -368,6 +368,7 @@ export function EvidenceList({reviews,study,origin,tags,open,pause,playback,clip
       <button aria-label="Export evidence CSV" title="Export evidence CSV" className="qv-icon-button" disabled={!exportRows.length} onClick={()=>download('qualivision-evidence.csv',evidenceCSV(exportRows,rows),'text/csv')}><Download size={15}/></button>
     </header>
     {reviews}
+    {inspection}
     <RecodeNotice area="evidence" taskId={origin.id}/>
     <section className="ev-tools">
       <EvidenceSearch value={query} change={setQuery}/>

@@ -1,8 +1,11 @@
 import type {Study,Row} from './model';
+import {validRecipe,type ReportRecipe} from './reportRecipe';
+import {analysisDependencies,validDependencyManifest,type DependencyManifest} from './analysisDependencies';
 
 // A frozen partition by stable participant ID. Never replace the project's experimental groups.
 export type ClusterSet={
   id:string;name:string;created:string;source:string;variables:string[];
+  analysis?:{version:1;algorithm:'average-euclidean-zscore-v1';recipe:ReportRecipe;dependencies:DependencyManifest};
   groups:{name:string;ids:string[]}[];
 };
 export type GroupDestination='Code summary'|'Timeline'|'Statistics'|'Outcomes';
@@ -19,6 +22,7 @@ export function validClusterSets(sets:ClusterSet[]|undefined,people:Set<string>)
       !Array.isArray(set.variables)||!set.variables.length||!set.variables.every(text)||
       !Array.isArray(set.groups)||!set.groups.length)return false;
     ids.add(set.id);names.add(set.name.trim().toLowerCase());
+    if(set.analysis&&(!set.analysis||set.analysis.version!==1||set.analysis.algorithm!=='average-euclidean-zscore-v1'||!validRecipe(set.analysis.recipe)||!validDependencyManifest(set.analysis.dependencies)))return false;
     const used=new Set<string>(),labels=new Set([outsideCluster.toLowerCase(),'unspecified','no group assigned']);
     for(const g of set.groups){
       if(!g||!text(g.name)||labels.has(g.name.trim().toLowerCase())||!Array.isArray(g.ids)||!g.ids.length)return false;
@@ -44,7 +48,11 @@ export function clusterRows(rows:Row[],set?:ClusterSet){
 }
 export function clusterOptions(study:Study){
   return (study.clusterSets??[]).map(set=>({id:set.id,label:'Clusters · '+set.name,
-    hint:set.source+' · '+set.variables.join(', ')+' · '+set.groups.map(g=>g.name+' ('+g.ids.length+')').join(', ')}));
+    hint:clusterSourceStatus(study,set)+' · '+set.source+' · '+set.variables.join(', ')+' · '+set.groups.map(g=>g.name+' ('+g.ids.length+')').join(', ')}));
+}
+export function clusterSourceStatus(study:Study,set:ClusterSet){
+  if(!set.analysis)return 'Legacy membership · Original recipe unavailable';
+  try{const d=analysisDependencies(study,set.analysis.recipe),before=set.analysis.dependencies;return d.engine!==before.engine||d.values!==before.values||d.meaning!==before.meaning?'Source changed · Membership kept':'Source current · Membership fixed'}catch{return 'Source unavailable · Membership kept'}
 }
 export function withoutClusterParticipant(sets:ClusterSet[]|undefined,id:string){
   return sets?.map(s=>({...s,groups:s.groups.map(g=>({...g,ids:g.ids.filter(x=>x!==id)})).filter(g=>g.ids.length)})).filter(s=>s.groups.length);

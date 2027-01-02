@@ -18,8 +18,8 @@ import './sourceEvidence.css';
 import type {RenderMatch} from './EvidenceMatch';
 
 type Comparison={by:string;dimension:string;rows:Row[]};
-type Props={pick?:(item:AnalysisResult)=>void;onSessionChange?:(session:string)=>void;comparison?:Comparison;roles?:Map<string,string>;preview?:boolean;complete?:Set<string>;workspaceRecording?:{session:string;id:string};playClip?:(clip:NonNullable<RecordItem['clip']>,preferred?:string)=>void;renderMatch?:RenderMatch;reading?:string;study:Study;filter:EvidenceScope;openEvidence:(id:string,time?:number,ids?:string[])=>void;onText?:(m:Material,a:MaterialAnnotation)=>void};
-export default function SourceReport({pick,onSessionChange,comparison,roles,preview,complete,workspaceRecording,playClip,renderMatch,reading,study,filter,openEvidence,onText}:Props){
+type Props={inspection?:React.ReactNode;pick?:(item:AnalysisResult)=>void;onSessionChange?:(session:string)=>void;comparison?:Comparison;roles?:Map<string,string>;preview?:boolean;complete?:Set<string>;workspaceRecording?:{session:string;id:string};playClip?:(clip:NonNullable<RecordItem['clip']>,preferred?:string)=>void;renderMatch?:RenderMatch;reading?:string;study:Study;filter:EvidenceScope;openEvidence:(id:string,time?:number,ids?:string[])=>void;onText?:(m:Material,a:MaterialAnnotation)=>void};
+export default function SourceReport({inspection,pick,onSessionChange,comparison,roles,preview,complete,workspaceRecording,playClip,renderMatch,reading,study,filter,openEvidence,onText}:Props){
   const compact=!!onText;
   const [selectedSource,setSource]=useState(''),[code,setCode]=useState('');
   const [notes,includeNotes]=useState(compact);
@@ -96,7 +96,7 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
         {r.code&&groupLabel(r.code)&&<small>{groupLabel(r.code)}</small>}
         {!compact&&r.clip&&roles?.get(r.id)&&<small>{roles.get(r.id)}</small>}
         {!compact&&r.clip&&r.task&&complete&&!complete.has(r.task.id)&&<small className="qa-preview">In progress</small>}
-        {pick&&<button className="qv-text-button" onClick={()=>pick({...evidenceResult(r,roles?.get(r.id)),preliminary:!!r.task&&!!complete&&!complete.has(r.task.id)})}><Plus size={14}/>Add to finding</button>}
+        {pick&&<button className="qv-text-button" onClick={()=>pick({...evidenceResult(r,roles?.get(r.id),study),preliminary:!!r.task&&!!complete&&!complete.has(r.task.id)})}><Plus size={14}/>Add to finding</button>}
         {onText&&r.material&&r.annotation&&<button className="qv-text-button" onClick={()=>onText(r.material!,r.annotation!)}>Edit</button>}
         {clip?.task&&clip.clip&&(playClip?
           <button className="qv-text-button" onClick={()=>playClip(clip.clip!,selected?.id)}>Preview</button>:
@@ -136,6 +136,7 @@ export default function SourceReport({pick,onSessionChange,comparison,roles,prev
         <button className="qv-button" disabled={!rows.length} onClick={()=>download(preview?'qualivision-evidence-preview.csv':'qualivision-evidence.csv',evidenceCSV(rows,all,reportScope,roles,groupKeys),'text/csv')}><Download size={14}/> CSV</button>
       </>}
     </div>
+    {inspection}
     <div>
       <div className="se-totals">{compact&&workspaceRecording&&<small>Timeline filter · {selection?.name??'Selected recording'}</small>}{counts.clips} {counts.clips===1?'clip':'clips'} · {counts.quotes} coded {counts.quotes===1?'excerpt':'excerpts'}{(countLinks>0||counts.quotes>0)&&<> · {countLinks} {countLinks===1?'link':'links'}</>}{counts.notes?' · '+counts.notes+(counts.notes===1?' note':' notes'):''}</div>
       {comparison&&by!=='overall'&&rows.length>0&&<div className="se-summary">

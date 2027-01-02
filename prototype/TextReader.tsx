@@ -1,3 +1,5 @@
+import {TextSourceReview} from './SourceReview';
+import {anchorIsCurrent} from './sourceVersions';
 import {conditionTask} from './taskContext';
 import {codedIds,recordingNames,shortRecording,compactFileName,textFileLabel} from './recordingEvidence';
 import React,{useState,useRef,useEffect,useMemo} from 'react';
@@ -108,7 +110,7 @@ export default function TextReader({positions,hideFileName,followHost,readTime,o
   },[current?.id,follow,!!draft]);
   const begin=(a:Annotation,changed=false)=>{
     if(dirty&&draft){notify('Save or cancel your current excerpt first.');return}
-    const cue=lines.find(l=>l.id===a.cueId);
+    const cue=anchorIsCurrent(study,m,a)?lines.find(l=>l.id===a.cueId):undefined;
     const timing=cue&&cue.end!>0?excerptTime(a,{start:cue.start!,end:cue.end!}):{};
     const savedCode=available.find(c=>c.id===a.codeId);
     if(savedCode&&book&&bookOf(savedCode)!==book)setBook(bookOf(savedCode));
@@ -183,6 +185,7 @@ export default function TextReader({positions,hideFileName,followHost,readTime,o
     <span>Follow<span> video</span></span>
   </label>;
   const documentBody=<>
+    <TextSourceReview {...{study,setStudy,notify}} material={m}/>
     {followHost&&followControl&&createPortal(followControl,followHost)}
     {(!hideFileName||(aligned&&!followHost)||textSource(m)==='Interview'||pinned)&&<div className="se-caption">
       {(!hideFileName||pinned)&&<span title={m.path||m.label}>{hideFileName?'Transcript':compactFileName(outcomeName||textFileLabel(m))}</span>}
@@ -199,7 +202,7 @@ export default function TextReader({positions,hideFileName,followHost,readTime,o
     <div data-structured={structured} data-manual={hasManual} className={'se-lines'+(draft&&!pinned?' composing':'')} ref={list}>
       {!lines.length&&<p className="se-hint">No text in this section.</p>}
       {lines.map(l=>{
-        const saved=notes.filter(a=>l.cueId?a.cueId===l.cueId:!a.cueId&&a.from!==undefined&&a.from>=l.offset&&a.from<l.offset+l.text.length);
+        const saved=notes.filter(a=>anchorIsCurrent(study,m,a)&&(l.cueId?a.cueId===l.cueId:!a.cueId&&a.from!==undefined&&a.from>=l.offset&&a.from<l.offset+l.text.length));
         const value=change?.id===l.id?change.text:l.text;
         return <article key={l.id} data-timed={l.start!==undefined||canStamp} aria-current={l.id===current?.id} data-related={related(l)} data-focus={saved.some(a=>a.id===focus?.id)}>
           <div className="se-passage-tools">

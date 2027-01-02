@@ -5,6 +5,7 @@ import {scopeNames} from './scopes';
 import {taskCount,repeatLabel,repeatedTasks} from './taskRepetitions';
 import {conditionTask} from './taskContext';
 import {SingleResult} from './Outcome';
+import {outcomeDisplayNote} from './outcomes';
 import {matrixRows,outcomePreviews,jsonPreview,type PreviewItem} from './outcomeLayout';
 import './outcomeMatrix.css';
 
@@ -49,7 +50,7 @@ export function OutcomeDetail({study,task,previews}:{study:Study;task:Observatio
           </button>}
         </div>
         <FilePreview study={study} item={item} large original={wide}/>
-        {item.value?.note&&<p>{item.value.note}</p>}
+        {outcomeDisplayNote(item.value)&&<p>{outcomeDisplayNote(item.value)}</p>}
       </div>;
     })}
   </div>;

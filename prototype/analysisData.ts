@@ -5,8 +5,9 @@ import {bookOf,primaryCode,reviewKey} from './codeGroups';
 import {progress,streamStatus} from './streamReviews';
 import {groupName} from './projectTables';
 import { Study, Row, Dataset } from './model';
-import {streamOf,paletteMetrics} from './outcomes';
+import {streamOf} from './outcomes';
 import { matchesTags } from './materials';
+import {numericColumns} from './measureSchema';
 
 export interface Filters { preview?:boolean; book?:string; stream?:string; participant: string; task: string; condition: string; tag?: string; tags?: string[] }
 export function descendantIds(study: Study, id: string): Set<string> {
@@ -67,7 +68,7 @@ export function observationRows(study: Study, filters: Filters, codeId: string, 
       .filter(v=>v.materialId||v.note||v.colors.length);
     return { observation_id: o.id, participant: o.participantId, participant_name: participant.name, participant_tags: (participant.tags ?? []).join(', '), group: groupName(participant.group), session: o.sessionId,
       submission_count:submissions.length,submission_names:submissions.map(v=>v.name||study.materials?.find(m=>m.id===v.materialId)?.label||'Outcome').join(' / '),
-      ...(o.outcome ? {palette:o.outcome.colors.join(' '), outcome_note:o.outcome.note, ...paletteMetrics(o.outcome.colors)} : {}),
+      ...(o.outcome ? {palette:o.outcome.colors.join(' '),outcome_note:o.outcome.note} : {}),
       linked_clips:[...linkedClips(study,o)].join(', '),
       condition_label:o.conditionLabel||'Condition', condition: o.condition, task: o.task, trial: o.trial, execution_order:o.order??null, coding_reviewed: reviewed, started, coding_included:included, mark_count:included?evidence.length:null, completed_streams:status.done.join(', '), pending_streams:status.remaining.join(', '), observed_seconds: o.end>o.start ? o.end - o.start : null,
       workspace_seconds:o.end>o.start?kept:null,
@@ -77,7 +78,7 @@ export function observationRows(study: Study, filters: Filters, codeId: string, 
   });
 }
 export function metricIncludesClip(metrics:string[],point:boolean){
-  return metrics.includes('mark_count')||metrics.some(k=>point?
+  return metrics.includes('mark_count')||metrics.some(k=>k.startsWith('code:'))||metrics.some(k=>point?
     k==='event_count'||k==='events_per_minute':k==='range_count'||k==='duration_seconds'||k==='duration_percent');
 }
 export function summaryLabels(row:Row,group:string){
@@ -118,9 +119,7 @@ export function participantMeasures(study:Study,dataset:Dataset,tags:string[]):R
   }));
 }
 
-export function externalMetrics(dataset?: Dataset): string[] {
-  return [...new Set(dataset?.rows.flatMap(r => Object.keys(r).filter(k => k !== dataset.key && Number.isFinite(r[k]))) ?? [])].map(k => `external_${k}`);
-}
+export function externalMetrics(dataset?: Dataset): string[] {return dataset?numericColumns(dataset).map(k=>'external_'+k):[]}
 
 // Use exactly the same completed tasks on both sides, even when a choice
 // removes the last use of the selected code from one of them.

@@ -11,7 +11,7 @@ import {Ellipsis,Upload, File as FileIcon, ChevronDown, Maximize2, Minimize2, Fi
 import {Evidence,taskLabel,clock, Material, Observation, Outcome, Study, uid} from './model';
 import {linkableOutcomes,setClipLink,outcomesFor,hasOutcome,saveOutcome,setInterviewOutcome} from './workspaceData';
 import {confirmAction} from './dialogs';
-import {emptyOutcome, parsePalette} from './outcomes';
+import {emptyOutcome, parsePalette,outcomeDisplayNote} from './outcomes';
 import {storeFiles, useRecordingSource} from './fileStore';
 
 export type CaseProps = { study: Study; o: Observation; setStudy: React.Dispatch<React.SetStateAction<Study>> };
@@ -21,7 +21,7 @@ export function Result({study,o,large=false,localOnly=false}: Pick<CaseProps,'st
   return <>{results.map(r=><div className="ws-single-result" key={r.id}>
     <small>{scopeNames[r.scope]} · {r.label}</small>
     <SingleResult study={study} value={r.value} large={large}/>
-    {(!large||r.id!=='trial')&&r.value?.note&&<p>{r.value.note}</p>}
+    {(!large||r.id!=='trial')&&outcomeDisplayNote(r.value)&&<p>{outcomeDisplayNote(r.value)}</p>}
   </div>)}</>
 }
 export function SingleResult({study,value,large=false}:{study:Study;value?:Outcome;large?:boolean}) {
@@ -251,7 +251,7 @@ export function OutcomeStrip({panels,study,o,setStudy,playClip}:CaseProps & {pan
               <button className="qv-icon-button" aria-label={action+' '+label} title={action} aria-expanded={wide} onClick={toggle}>{wide?<Minimize2 size={16}/>:<Maximize2 size={16}/>}</button>
             </header>
             {m?.kind==='image'?<button className="outcome-image" tabIndex={-1} aria-label={action+' image preview'} onClick={toggle}>{content}</button>:content}
-            {r.value?.note&&<p>{r.value.note}</p>}
+            {outcomeDisplayNote(r.value)&&<p>{outcomeDisplayNote(r.value)}</p>}
             {!!links.length&&<div className="clip-list"><small>Linked clips</small>{links.map(e=><button key={e.id} title={e.memo} onClick={()=>playClip(e)}><Link2 size={13}/>{e.excerpt?.title||clock(e.excerpt?.start??e.start)}</button>)}</div>}
           </article>
         })}</div>

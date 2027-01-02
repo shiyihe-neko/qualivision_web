@@ -1,3 +1,5 @@
+import {upgradeIdentities} from './identityRegistry';
+import {upgradeSources} from './sourceVersions';
 import {isStudy,type Study} from './model';
 import {upgradeCodebooks} from './codebookMigration';
 import {independentCodes} from './codeUsage';
@@ -7,7 +9,8 @@ import {version} from '../package.json';
 
 export const appVersion=version;
 export type Decision={interaction:string;model:string;at:string;recordingId:string;materialId?:string;
-  operation:'transcribe-v1';decision:'requested'|'received'|'failed'|'canceled'|'accepted'|'edited'|'declined';
+  operation:'transcribe-v1';decision:'requested'|'received'|'draft-saved'|'failed'|'canceled'|'accepted'|'edited'|'declined';
+  source?:import('./transcriptionReview').TranscriptionSource;draftText?:string;reviewedText?:string;
   provider?:string;language?:string;estimate?:{currency:string;cost:number;basis:string}};
 export type Intent={kind:'import'|'restore'|'checkpoint';from?:string;label?:string};
 export type Library={active:string;projects:Study[];intent?:Intent};
@@ -25,7 +28,7 @@ type Stored={active:string;projects:Study[];storageVersion?:number;appVersion?:s
 export const invalid='Cannot safely open this library. Its original data has been kept.';
 export function upgradeProject(raw:unknown){
   if(!isStudy(raw))throw Error('Choose a supported QualiVision project with valid links.');
-  const study=independentCodes(upgradeCodebooks(upgradeMaterials(migrateSampleToEnglish(raw))));
+  const study=upgradeSources(upgradeIdentities(independentCodes(upgradeCodebooks(upgradeMaterials(migrateSampleToEnglish(raw))))));
   if(!isStudy(study)||study.id!==raw.id)throw Error(invalid);
   return study;
 }
@@ -65,12 +68,12 @@ export function loadLibrary(json:string|null):Library{
   return {active:saved.active,projects:saved.projects.map(upgradeProject)};
 }
 const areas:Partial<Record<keyof Study,string>>={
-  title:'Project',participants:'Participants',observations:'Tasks',sessions:'Sessions',codes:'Codebook',
+  evidenceInspections:'Inspection checks',operations:'Operations',books:'Codebook',sourceVersions:'Files',title:'Project',participants:'Participants',observations:'Tasks',sessions:'Sessions',codes:'Codebook',
   revisions:'Codebook',assignments:'Coding',evidence:'Clips',materials:'Files',datasets:'Measures',
-  views:'Views',analysisResults:'Results',clusterSets:'Clusters',streamPairs:'Coding tracks',
-  alternativeBooks:'Alternative books',clipEvents:'Clip events',codingPlans:'Coding plans',transcripts:'Transcripts',report:'Report',workspaceNotes:'Notes',aiReviews:'AI review'
+  views:'Views',analysisResults:'Results',reportVersions:'Report versions',clusterSets:'Clusters',streamPairs:'Coding tracks',
+  alternativeBooks:'Alternative books',clipEvents:'Clip events',codingPlans:'Coding plans',transcripts:'Transcripts',report:'Report',workspaceNotes:'Notes',aiReviews:'AI review',aiProposals:'AI proposals'
 };
-function changedAreas(a:Study,b:Study){
+export function changedAreas(a:Study,b:Study){
   return [...new Set((Object.keys(areas) as (keyof Study)[]).filter(k=>a[k]!==b[k]&&JSON.stringify(a[k])!==JSON.stringify(b[k])).map(k=>areas[k]!))];
 }
 // Keep recent saves, daily anchors and a separate allowance for recovery boundaries.
@@ -106,6 +109,7 @@ export function prepareSave(previous:string|null,next:Library,actor:string){
   const additions=new Map<string,string>(),remove:string[]=[];
   const journals=next.projects.map(p=>{
     const before=old?.projects.find(x=>x.id===p.id);
+    const metadataUpgrade=!!before&&(before.identityVersion!==1&&p.identityVersion===1||before.sourceVersions===undefined&&p.sourceVersions!==undefined);
     const prior=old?.journals?.find(j=>j.project===p.id)?.entries??[];
     const all=prior.slice();
     function add(study:Study,kind:Revision['kind'],extra:Partial<Revision>={}){
@@ -116,12 +120,12 @@ export function prepareSave(previous:string|null,next:Library,actor:string){
         counts:{people:study.participants.length,tasks:study.observations.length,marks:study.assignments.length},...extra});
       additions.set(id,JSON.stringify(study));
     }
-    if(before&&(!prior.length||upgrading))add(before,'baseline',{app:old?.appVersion??'legacy'});
+    if(before&&(!prior.length||upgrading||metadataUpgrade))add(before,'baseline',{app:old?.appVersion??'legacy'});
     const intent=p.id===next.active?next.intent:undefined;
     if(!before)add(p,intent?.kind??'created',intent);
     else if(intent||JSON.stringify(before)!==JSON.stringify(p)){
       const decision=!intent&&(p.aiReviews?.length??0)>(before.aiReviews?.length??0)?p.aiReviews?.at(-1):undefined;
-      add(p,intent?.kind??(upgrading?'upgrade':decision?'ai-review':'edit'),{
+      add(p,intent?.kind??(upgrading||metadataUpgrade?'upgrade':decision?'ai-review':'edit'),{
         ...intent,areas:changedAreas(before,p),decision,tracks:intent?undefined:trackChanges(before,p)
       });
     }

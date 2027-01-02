@@ -14,7 +14,7 @@ import {Users} from 'lucide-react';
 
 type Apply={onApply:(set:ClusterSet,destination:GroupDestination)=>void;source:string};
 export type ClusterSetup={metric:Behavior;codes?:string[];measures?:string[];count:number};
-type Props=Scope&Apply&{initialCodes?:string[];setup?:ClusterSetup;remember:(setup:ClusterSetup)=>void;sequence:Study;matrix:boolean;extras:string[]};
+type Props=Scope&Apply&{initialCodes?:string[];setup?:ClusterSetup;remember:(setup:ClusterSetup)=>void;sequence:Study;matrix:boolean;extras:string[];extraLabels?:Record<string,string>};
 type Data=Scope&Apply&{count:number;changeCount:(n:number)=>void;records:Row[];features:Feature[];numeric:Feature[];behavior:Behavior;byCode:boolean;label:string;settings:React.ReactNode};
 const palette=['#087e70','#8651b0','#1763ac','#bd541d','#986c04','#ba456d','#535aaa','#487438'];
 const people=(n:number)=>n+(n===1?' participant':' participants');
@@ -37,7 +37,7 @@ export function ExploreStats(p:Props){
 
   const {fields,records}=useMemo(()=>{const table=featureTable(p.study,g?.rows??[],codes,behavior,p.sequence);return {...table,records:table.records.map(r=>r.coding_included===false?{...r,...Object.fromEntries(table.fields.map(f=>[f.id,null]))}:r)}},[p.study,g,codes,behavior,p.sequence]);
   const numeric=useMemo<Feature[]>(()=>[...(p.study.observations.length?[{id:'observed_seconds',label:'Task time (s)',codes:[]},{id:'mark_count',label:'All coded marks',codes:[]},{id:'duration_seconds',label:'Coded coverage (s)',codes:[]}]:[]),
-    ...p.extras.map(id=>({id,label:id.slice(9),codes:[]}))].filter(f=>(g?.rows??[]).some(r=>Number.isFinite(r[f.id]))),[p.study.observations.length,p.extras,g]);
+    ...p.extras.map(id=>({id,label:p.extraLabels?.[id]??id.slice(9),codes:[]}))].filter(f=>(g?.rows??[]).some(r=>Number.isFinite(r[f.id]))),[p.study.observations.length,p.extras,p.extraLabels,g]);
   const options=useMemo(()=>p.matrix?[...fields,...numeric]:numeric,[p.matrix,fields,numeric]);
   const chosen=useMemo(()=>p.matrix?options.filter(f=>selected.includes(f.id)):numeric.filter(f=>measures?measures.includes(f.id):!used.length),[p.matrix,options,selected,numeric,measures,used.length]);
   const variables=[...allCodes.map(c=>({id:'code:'+c.id,label:c.label,section:'Codes'})),
@@ -109,13 +109,13 @@ function matched(p:Data,rows:Row[],codeIds?:string[]){
   const taskIds=[...new Set(rows.flatMap(r=>r.observation_id?[String(r.observation_id)]:[]))];
   const ids=new Set(taskIds);
   const items=entries(p.study).filter(m=>ids.has(m.clip.observationId)&&(!codeIds?.length||codeIds.includes(m.code.id))).map(m=>[m]);
-  return {items,taskIds};
+  return {items,taskIds,rows,fields:Object.fromEntries(p.features.map(f=>[f.id,f.label]))};
 }
 function Matrix(p:Data){
   const {features:f,records}=p;
   const [pair,set]=useSetting<string[]>('explore.pair',[]);
   const drill=useDrill(p,JSON.stringify([pair,f.map(m=>m.id)]));
-  const note='Pearson r compares participant means from tasks with both values. Each pair can have a different sample. A dash means fewer than three people or no variation. Select a cell to inspect points. Exploratory associations do not establish causation.';
+  const note=(records.some(r=>r.observation_id)?'Pearson r compares participant means from tasks with both values.':'Pearson r compares paired participant values.')+' Each pair can have a different sample. A dash means fewer than three people or no variation. Select a cell to inspect points. Exploratory associations do not establish causation.';
   const table=useMemo(()=>{
     if(f.length>32)return [];
     return f.map((x,i)=>f.map((y,j)=>j>i?correlation(records,x.id,y.id):null));
@@ -192,7 +192,7 @@ function Clusters(p:Data){
     drill.show({title,...matched(p,members.flatMap(m=>m.rows),members.flatMap(m=>m.codes))});
   }
   const note=(view==='Joint display'?'Each row describes a group. The arrow marks its largest difference from the overall mean, in standard deviations. Other measures describe the groups without changing membership. ':view==='Scatter'?'Each point is a member, colored by group. Axes show original values. ': 'Read from the names toward the left. Branches joining closer to the names indicate more similar profiles. Group colors identify members. Cell colors compare values within a column. Blue is above the column mean, orange below. ')+
-    'Each variable is standardized before average-linkage clustering with Euclidean distance. Parent codes include child marks; shared clips and overlapping time count once within a variable. '+(p.behavior==='Presence'?'Each column is one task. A 1 marks presence. ':'Values are averaged over each person’s complete tasks. ')+'Select a member or group to review its evidence.';
+    'Each variable is standardized before average-linkage clustering with Euclidean distance. '+(features.some(f=>f.codes.length)?'Parent codes include child marks; shared clips and overlapping time count once within a variable. ':'')+(p.behavior==='Presence'&&features.some(f=>f.codes.length)?'Each column is one task. A 1 marks presence. ':records.some(r=>r.observation_id)?'Values are averaged over each person’s complete tasks. ':'Each participant contributes their imported values. Only complete profiles are clustered. ')+'In the app, select a member or group to inspect its contributing records.';
   const axes=columns.map((c,i)=><option key={c.id} value={i}>{c.label}</option>);
   const joint=byCode?[]:groups.map((g,i)=>{
     const members=g.leaves.map(j=>samples[j]);

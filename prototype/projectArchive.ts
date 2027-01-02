@@ -6,6 +6,14 @@ export type BackupFile={key:string;path:string;file:Blob};
 type Inventory={key:string;path:string};
 const format='qualivision-project-bundle-v1';
 const limit=500*1024*1024;
+export async function inspectBackup(study:Study,read:(key:string)=>Promise<Blob|undefined>){
+  const files=[];let bytes=0;
+  for(const item of backupInventory(study)){
+    const file=await read(item.key);bytes+=file?.size??0;
+    files.push({...item,available:!!file,bytes:file?.size??null,type:file?.type??null});
+  }
+  return {format:'qualivision-originals-manifest-v1',projectId:study.id,files,bytes,missing:files.filter(f=>!f.available).length,canArchive:bytes<=limit&&files.every(f=>f.available)};
+}
 export function backupInventory(study:Study):Inventory[]{
   const files=new Map<string,Inventory>();
   for(const f of [...study.sessions.flatMap(s=>s.recordings),...study.materials??[]])
@@ -14,6 +22,9 @@ export function backupInventory(study:Study):Inventory[]{
 }
 // The reader is injected so archive portability can be checked without browser storage.
 export async function localArchive(study:Study,read:(key:string)=>Promise<Blob|undefined>,progress:(text:string)=>void=()=>{}){
+  const check=await inspectBackup(study,read);
+  if(check.missing)throw Error('Original unavailable: '+check.files.find(f=>!f.available)!.path+'. Reconnect it or export project data only.');
+  if(!check.canArchive)throw Error('Originals exceed the 500 MB browser archive limit. Export project data and keep your original folder separately.');
   const zip=new JSZip(),files=[];
   zip.file('project.json',JSON.stringify(study,null,2));
   let bytes=0;
@@ -34,7 +45,9 @@ export async function localArchive(study:Study,read:(key:string)=>Promise<Blob|u
   return new Blob([new Uint8Array(result).buffer],{type:'application/zip'});
 }
 export async function readLocalArchive(file:Blob){
-  const zip=await JSZip.loadAsync(await file.arrayBuffer(),{checkCRC32:true});
+  let zip:JSZip;
+  try{zip=await JSZip.loadAsync(await file.arrayBuffer(),{checkCRC32:true})}
+  catch{throw Error('This ZIP is damaged or incomplete. Choose a complete QualiVision backup. Your current project is unchanged.')}
   const manifest=zip.file('manifest.json'),project=zip.file('project.json');
   if(!manifest||!project)throw Error('Choose a QualiVision project backup. A history ZIP must be extracted first.');
   const doc=JSON.parse(await manifest.async('string'));

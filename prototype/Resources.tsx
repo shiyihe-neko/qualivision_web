@@ -1,3 +1,10 @@
+import {useAnalysisState} from './analysisContext';
+import MeasureTable from './MeasureTable';
+import {readMeasures} from './projectMeasures';
+import {importMeasureColumns,measureImportPlan,prepareMeasureImport,measureImportTargets,suggestedMeasureTarget} from './measureImport';
+import {useMeasureImport} from './useMeasureImport';
+import {MeasureColumns} from './MeasureColumns';
+import {MeasureUpdatePreview} from './MeasureUpdatePreview';
 import {repeatedTasks,repeatField,taskNumber} from './taskRepetitions';
 import Help from './Help';
 import ProjectTable from './ProjectTable';
@@ -9,7 +16,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowDownToLine, CheckCircle2, FileSpreadsheet, FileUp, Link2, Plus, Table2, Trash2, Users, Video, X } from 'lucide-react';
 import { confirmAction } from './dialogs';
 import {withAliases} from './stagedNames';
-import { participantLabel, taskLabel, conditionTitle, isStudy, Recording, Participant, Session, Dataset, download, Observation, parseCsv, Row, Study, toCsv, uid, validateDataset } from './model';
+import { participantLabel, taskLabel, conditionTitle, isStudy, Recording, Participant, Session, Dataset, download, Observation, Row, Study, toCsv, uid } from './model';
 
 export function DataTable({ rows, max = 100 }: { rows: Row[]; max?: number }) {
   const columns = [...new Set(rows.flatMap(Object.keys))];
@@ -17,9 +24,11 @@ export function DataTable({ rows, max = 100 }: { rows: Row[]; max?: number }) {
 }
 interface Props { filterTags?:string[];setFilterTags?:(tags:string[])=>void;openTrial:(id:string)=>void; study: Study; setStudy: React.Dispatch<React.SetStateAction<Study>>; notify: (s: string) => void }
 export default function Resources({ study, setStudy, notify,openTrial,filterTags,setFilterTags }: Props) {
-  const [condition,setCondition]=useState('');
-  const [active, setActive] = useState(study.participants.length?'observations':'participants');
-  const [pending, setPending] = useState<{ name: string; rows: Row[] } | null>(null);
+  const [condition,setCondition]=useAnalysisState('data.condition','');
+  const [active, setActive] = useAnalysisState('data.table',study.observations.length?'observations':study.datasets[0]?.id??'participants');
+  const [pending, setPending] = useState<Dataset | null>(null);
+  const applyImport=useMeasureImport(study,setStudy,notify);
+  const [updateTarget,setUpdateTarget]=useState('new');
   const [grain, setGrain] = useState<Dataset['grain']>('observation');
   const [key, setKey] = useState('');
   const [scope, setScope] = useState('all');
@@ -50,23 +59,23 @@ export default function Resources({ study, setStudy, notify,openTrial,filterTags
   const dataset = study.datasets.find(d => d.id === selected.id);
   const repeats=repeatedTasks(study.observations);
   const currentRows=dataset?.rows??[];
-  const preparedRows = pending?.rows.map(r => grain === 'participant' && scope !== 'all' && key === '__context' ? { ...r, participant_id: scope } : r) ?? [];
-  const joinKey = key === '__context' ? 'participant_id' : key;
-  const validation = validateDataset(study, preparedRows, grain, joinKey);
-  const wrongScope = scope !== 'all' && preparedRows.some(r => grain === 'participant' ? String(r[joinKey]) !== scope : !study.observations.some(o => o.id === String(r[joinKey]) && o.participantId === scope));
-  const canImport = !!key && preparedRows.length > 0 && !validation.duplicates.length && !validation.unmatched.length && !wrongScope;
+  const preview=pending&&prepareMeasureImport(study,pending,{grain,key,scope});
+  const preparedRows=preview?.dataset.rows??[],validation=preview?.validation??{matched:0,duplicates:[],unmatched:[]};
+  const wrongScope=preview?.wrongScope,canImport=!!preview?.canImport;
   const read = async (file: File) => {
     try {
-      if (file.size > 5 * 1024 * 1024) throw new Error("The prototype accepts CSV files up to 5 MB. Filter or split larger files first.");
-      const rows = parseCsv(await file.text()); if (rows.length > 10000) throw new Error("The prototype accepts up to 10,000 rows.");
-      setPending({ name: file.name.replace(/\.csv$/i, ''), rows });
-      const inferred = Object.keys(rows[0]).includes('observation_id') ? 'observation' : 'participant'; setGrain(inferred); setKey(inferred === 'observation' ? 'observation_id' : Object.keys(rows[0]).includes('participant_id') ? 'participant_id' : ''); setScope('all');
+      const table=await readMeasures(file);
+      setPending(table);setUpdateTarget(suggestedMeasureTarget(study,table,dataset?.id));
+      setGrain(table.grain);setKey(table.key);setScope('all');
     } catch (e) { notify(e instanceof Error ? e.message : "Could not read the CSV."); }
   };
-  const commit = () => {
+  const commit = async () => {
     if (!pending || !canImport) return;
-    const d: Dataset = { id: uid('dataset'), name: pending.name.trim() || "External data", grain, key: joinKey, rows: preparedRows, importedAt: new Date().toISOString() };
-    setStudy(p => ({ ...p, datasets: [...p.datasets, d] })); setActive(d.id); setPending(null); notify(`Linked  ${d.rows.length}  records. Select this dataset in the analysis panel.`);
+    try{
+      const plan=measureImportPlan(study,pending,updateTarget,{grain,key,scope});
+      const saved=await applyImport(plan);if(!saved)return;
+      setActive(saved.id);setPending(null);notify(`${updateTarget==='new'?'Linked':'Updated'} ${saved.rows.length} records. Analyses use this dataset’s current values.`);
+    }catch(e){notify((e as Error).message)}
   };
   const addObservation = () => {
     setEditingObservation(false);
@@ -138,13 +147,16 @@ export default function Resources({ study, setStudy, notify,openTrial,filterTags
           }}><Trash2 size={15}/></button>}
         </div>
       </div>}
-      {dataset?<DataTable rows={currentRows} max={currentRows.length}/>:<ProjectTable {...{condition,setCondition,actions,setStudy,notify,filterTags,setFilterTags}} key={selected.id} study={study} view={selected.id} keys={keys}
+      {dataset?<MeasureTable key={dataset.id} {...{study,dataset,setStudy,notify}}/>:<ProjectTable {...{condition,setCondition,actions,setStudy,notify,filterTags,setFilterTags}} key={selected.id} study={study} view={selected.id} keys={keys}
         openTrial={openTrial} editTrial={o=>{setNewObs({...o,task:taskLabel(study,o.task),condition:conditionName(o.condition)});setEditingObservation(true)}}
         editPerson={p=>{setEditingPerson(true);setPerson({...p,name:p.name===p.id?'':p.name,group:groupName(p.group)})}} editSession={s=>setNewSession({...s})} reupload={reupload}/>}
     </div>
     {!!study.participants.length&&<details className="project-id-lists"><summary>Export IDs for spreadsheets</summary><button className="qv-button" onClick={() => download('participant-ids.csv', toCsv(study.participants.map(p => ({ participant_id: p.id }))), 'text/csv')}><ArrowDownToLine size={14}/>Participant IDs</button><button className="qv-button" disabled={!study.observations.length} onClick={() => download('observation-ids.csv', toCsv(study.observations.map(o => ({ observation_id: o.id, participant_id:o.participantId,task:o.task,condition:conditionName(o.condition),...repeatField(repeats,o.id),execution_order:o.order??null }))), 'text/csv')}><ArrowDownToLine size={14}/>Task IDs</button></details>}
-    {pending && <div className="qv-modal-backdrop"><section className="qv-modal qv-modal-wide" role="dialog" aria-modal="true" aria-label="Import CSV"><button className="qv-modal-close" aria-label="Close" onClick={() => setPending(null)}><X size={20}/></button><h2>Import CSV</h2><label className="qv-field">Dataset name<input value={pending.name} onChange={e => setPending({ ...pending, name: e.target.value })}/></label><div className="qv-form-row"><label className="qv-field"><span>Each row represents<Help label="Row type">Choose Participant for one row per person or Task for each task they completed.</Help></span><select value={grain} onChange={e => { setGrain(e.target.value as Dataset['grain']); setKey(''); }}><option value="participant">One participant</option><option value="observation">One task</option></select></label><label className="qv-field">Data scope<select value={scope} onChange={e => { setScope(e.target.value); if (key === '__context') setKey(''); }}><option value="all">Entire project</option>{study.participants.map(p => <option key={p.id} value={p.id}>Only  {p.id} · {p.name}</option>)}</select></label></div><label className="qv-field"><span>Link to {grain === 'participant' ? 'participant_id' : 'observation_id'}<Help label="Link column">Select the CSV column containing matching project IDs.</Help></span><select value={key} onChange={e => setKey(e.target.value)}><option value="">Select a join column</option>{Object.keys(pending.rows[0]).map(k => <option key={k} value={k}>{k}</option>)}{grain === 'participant' && scope !== 'all' && pending.rows.length === 1 && <option value="__context">No ID column · Bind to the selected participant</option>}</select></label>
-      <div className={`qv-validation ${canImport ? 'valid' : ''}`}>{canImport ? <CheckCircle2 size={18}/> : <AlertCircle size={18}/>}<div><strong>{canImport ? `${validation.matched} / ${preparedRows.length}  records matched` : "Resolve matching issues before importing"}</strong>{!key && <p>Choose a join column first.</p>}{validation.duplicates.length > 0 && <p>Duplicate join keys: {validation.duplicates.slice(0, 5).join(", ")}. Aggregate or organize the file into one row per object first.</p>}{validation.unmatched.length > 0 && key && <p>Unknown objects: {validation.unmatched.slice(0, 5).join(", ")}</p>}{wrongScope && <p>Some records do not belong to the selected participant. Check the scope or join column.</p>}{canImport && <Help label="Matched rows">Each ID matches one record. Empty numeric values stay missing.</Help>}</div></div><DataTable rows={preparedRows} max={5}/><button className="qv-button qv-primary" disabled={!canImport} onClick={commit}><Link2 size={15}/>Confirm links and import</button></section></div>}
+    {pending && <div className="qv-modal-backdrop"><section className="qv-modal qv-modal-wide" role="dialog" aria-modal="true" aria-label="Import CSV"><button className="qv-modal-close" aria-label="Close" onClick={() => setPending(null)}><X size={20}/></button><h2>Import CSV</h2><label className="qv-field">Dataset name<input value={pending.name} onChange={e => setPending({ ...pending, name: e.target.value })}/></label><div className="qv-form-row"><label className="qv-field"><span>Each row represents<Help label="Row type">Choose Participant for one row per person or Task for each task they completed.</Help></span><select value={grain} onChange={e => { setGrain(e.target.value as Dataset['grain']); setKey('');setUpdateTarget('new'); }}><option value="participant">One participant</option><option value="observation">One task</option></select></label><label className="qv-field">Data scope<select value={scope} onChange={e => { setScope(e.target.value); if (key === '__context') setKey(''); }}><option value="all">Entire project</option>{study.participants.map(p => <option key={p.id} value={p.id}>Only  {p.id} · {p.name}</option>)}</select></label></div><label className="qv-field"><span>Link to {grain === 'participant' ? 'participant_id' : 'observation_id'}<Help label="Link column">Select the CSV column containing matching project IDs.</Help></span><select value={key} onChange={e => {setKey(e.target.value);setUpdateTarget('new')}}><option value="">Select a join column</option>{Object.keys(pending.rows[0]).map(k => <option key={k} value={k}>{k}</option>)}{grain === 'participant' && scope !== 'all' && pending.rows.length === 1 && !('participant_id' in pending.rows[0]) && <option value="__context">No ID column · Bind to the selected participant</option>}</select></label>
+      <label className="qv-field">Import as<select value={updateTarget} onChange={e=>setUpdateTarget(e.target.value)}><option value="new">A separate dataset</option>{measureImportTargets(study,preview!.dataset).map(d=><option key={d.id} value={d.id}>Update {d.name}</option>)}</select></label>
+      <MeasureUpdatePreview study={study} dataset={preview!.dataset} target={updateTarget}/>
+      <MeasureColumns study={study} dataset={importMeasureColumns(study,preview!.dataset,updateTarget)} save={next=>setPending({...pending,measures:next.measures})} notify={notify}/>
+      <div className={`qv-validation ${canImport ? 'valid' : ''}`}>{canImport ? <CheckCircle2 size={18}/> : <AlertCircle size={18}/>}<div><strong>{canImport ? `${validation.matched} / ${preparedRows.length}  records matched` : "Resolve matching issues before importing"}</strong>{!key && <p>Choose a join column first.</p>}{validation.duplicates.length > 0 && <p>Duplicate join keys: {validation.duplicates.slice(0, 5).join(", ")}. Aggregate or organize the file into one row per object first.</p>}{validation.unmatched.length > 0 && key && <p>Unknown objects: {validation.unmatched.slice(0, 5).join(", ")}</p>}{wrongScope && <p>Some records do not belong to the selected participant. Check the scope or join column.</p>}{canImport && <Help label="Matched rows">Each ID matches one record. Empty numeric values stay missing.</Help>}</div></div><DataTable rows={preparedRows} max={5}/><button className="qv-button qv-primary" disabled={!canImport} onClick={()=>void commit()}><Link2 size={15}/>{updateTarget==='new'?'Confirm links and import':'Update dataset'}</button></section></div>}
     {newObs && <div className="qv-modal-backdrop"><section className="qv-modal" role="dialog" aria-modal="true" aria-label="Task"><button className="qv-modal-close" aria-label="Close" onClick={() => setNewObs(null)}><X size={20}/></button><h2>{editingObservation ? "Edit task" : "Add task"}<Help label="Observation times">Use seconds within the session. Observations cannot overlap and must contain their existing evidence. Set duration under Sessions.</Help></h2><label className="qv-field">Session<select disabled={editingObservation} value={newObs.sessionId} onChange={e => { const s = study.sessions.find(x => x.id === e.target.value)!; setNewObs({ ...newObs, sessionId: s.id, participantId: s.participantId,start:0,end:Math.min(48,s.duration) }); }}>{study.sessions.map(s => <option key={s.id} value={s.id}>{participantLabel(study,s.participantId)} · {s.label}</option>)}</select></label><label className="qv-field">Condition<input placeholder="Optional" value={newObs.condition} onChange={e => setNewObs({ ...newObs, condition: e.target.value })}/></label><label className="qv-field">Task name{editingObservation&&<Help label="Task name">Changes the display name for all attempts at this task.</Help>}<input value={newObs.task} onChange={e => setNewObs({ ...newObs, task: e.target.value })}/></label>
       <label className="qv-field"><span>Order<Help label="Task order">Enter the position in this participant’s task sequence. Leave it blank if unknown.</Help></span><input type="number" min="1" aria-label="Task order" placeholder="Unknown" value={newObs.order??''} onChange={e=>setNewObs({...newObs,order:e.target.value?+e.target.value:undefined})}/></label>
       <div className="qv-form-row">{(['start', 'end'] as const).map(k => <label className="qv-field" key={k}>{k === 'start' ? "Start (seconds)" : "End (seconds)"}<input type="number" disabled={study.sessions.find(s=>s.id===newObs.sessionId)?.duration===0} value={newObs[k]} onChange={e => setNewObs({ ...newObs, [k]: Number(e.target.value) })}/></label>)}</div><button className="qv-button qv-primary" onClick={saveObservation}>{editingObservation ? "Save changes" : "Add task"}</button></section></div>}

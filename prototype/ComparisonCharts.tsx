@@ -1,3 +1,5 @@
+import {useAnalysisState} from './analysisContext';
+import {ReportRuntime} from './LiveReport';
 import Help from './Help';
 import {compactDuration} from './outcomes';
 import {taskCount} from './taskRepetitions';
@@ -48,9 +50,11 @@ export function Patterns(p:Props){
   const marks=useMemo(()=>entries(study),[study]);
   const groups=useMemo(()=>sections(rows,marks,by,study),[rows,marks,by,study]);
   const codes=codeSeries(marks).map(x=>x.code);
-  const [focus,setFocus]=useState<{study:Study;config:Settings;by:string;mode:string;detail:Drill}>();
-  const selected=focus&&focus.study===study&&focus.config===p.config&&focus.by===by&&focus.mode===mode?focus.detail:undefined;
-  const props={...p,groups,codes,selected,show:(detail:Drill)=>setFocus({study,config:p.config,by,mode,detail})};
+  const replay=React.useContext(ReportRuntime)?.replay;
+  const signature=JSON.stringify([study.id,study.evidence,study.assignments,study.codes,rows.map(r=>r.observation_id),p.config,by,mode]);
+  const [focus,setFocus]=useAnalysisState<{signature:string;detail:Drill}|undefined>('patterns.focus',undefined,!replay);
+  const selected=focus?.signature===signature?focus.detail:undefined;
+  const props={...p,groups,codes,selected,show:(detail:Drill)=>setFocus({signature,detail})};
   if(p.mode==='Share'&&!p.scope)return <div className="qa-empty">Add a video code in Codebook to see shares.
     {p.onSummaryChange&&<button className="qv-text-button" onClick={()=>p.onSummaryChange!('Frequency')}>Show frequency</button>}</div>;
   if(p.scope&&(!codes.length||!groups.length))return <div className="qa-empty">No recording marks in {p.scope.book} for this selection. Choose another codebook or adjust the filters.</div>;

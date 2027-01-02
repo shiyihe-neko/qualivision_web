@@ -1,55 +1,40 @@
+import {sourceCues,recordTextEdit,anchorIsCurrent,replaceTextSource,annotationAnchor} from './sourceVersions';
 import { Material, Study, uid } from './model';
 
-export interface TextCue { id: string; start: number; end: number; text: string }
-function seconds(value: string) {
-  const parts = value.replace(',', '.').split(':').map(Number);
-  if (parts.length < 2 || parts.length > 3 || parts.some(n => !Number.isFinite(n) || n < 0) || parts.at(-1)! >= 60 || parts.length === 3 && parts[1] >= 60) return NaN;
-  return parts.reduce((sum, n) => sum * 60 + n, 0);
-}
-function subtitleBlocks(text:string){
-  const cues:(TextCue&{from:number;to:number})[]=[];
-  const pattern=/^\uFEFF?[ \t]*((?:\d{1,3}:)?\d{1,3}:\d{2}(?:[.,]\d{1,3})?)[ \t]*-->[ \t]*((?:\d{1,3}:)?\d{1,3}:\d{2}(?:[.,]\d{1,3})?)(?:[ \t].*)?\r?\n/gm;
-  const boundary=/\r?\n[ \t]*\r?\n|\r?\n?$/g;
-  let match:RegExpExecArray|null;
-  while((match=pattern.exec(text))){
-    const start=seconds(match[1]),end=seconds(match[2]);
-    if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)continue;
-    const from=pattern.lastIndex;
-    boundary.lastIndex=from;
-    const to=boundary.exec(text)?.index??text.length;
-    pattern.lastIndex=to;
-    cues.push({id:'cue-'+cues.length,start,end,from,to,text:text.slice(from,to).replaceAll('\r','')});
-  }
-  return cues;
-}
-export function parseTimedText(text: string): TextCue[] {
-  return subtitleBlocks(text).map(({from,to,...cue})=>cue).sort((a,b)=>a.start-b.start);
-}
-function timestamp(value: number) {
-  const ms = Math.round(value * 1000);
-  return `${Math.floor(ms / 3600000).toString().padStart(2, '0')}:${(Math.floor(ms / 60000) % 60).toString().padStart(2, '0')}:${(Math.floor(ms / 1000) % 60).toString().padStart(2, '0')},${(ms % 1000).toString().padStart(3, '0')}`;
-}
-export const formatTimedText = (cues: TextCue[]) => cues.map((cue, i) => `${i + 1}\n${timestamp(cue.start)} --> ${timestamp(cue.end)}\n${cue.text}`).join('\n\n');
+import {seconds,parseTimedText,subtitleBlocks,formatTimedText,type TextCue} from './transcriptFormat';
+export {parseTimedText,formatTimedText,type TextCue} from './transcriptFormat';
 export function materialCues(study: Study, material: Material): TextCue[] {
-  const raw = material.transcriptSessionId ? study.transcripts.filter(t => t.sessionId === material.transcriptSessionId && t.recordingId === material.recordingId).map(t => ({ ...t })) : parseTimedText(material.text ?? '');
+  const raw = sourceCues(study,material);
   const offset = material.recordingId ? study.sessions.find(s => s.id === material.sessionId)?.recordings.find(r => r.id === material.recordingId)?.offset ?? 0 : 0;
   return raw.map(c => ({ ...c, start: c.start - offset, end: c.end - offset })).sort((a, b) => a.start - b.start);
 }
 export function taskTranscriptMaterials(study: Study, participantId: string): Material[] {
   return study.sessions.filter(s => s.participantId === participantId).flatMap(s => [...new Set(study.transcripts.filter(t => t.sessionId === s.id).map(t => t.recordingId))].map(recordingId => ({ id: `transcript-${s.id}${recordingId ? `-${recordingId}` : ''}`, participantId, sessionId: s.id, recordingId, transcriptSessionId: s.id, label: `${recordingId ? s.recordings.find(r => r.id === recordingId)?.label : s.label} · ${recordingId ? 'transcript' : 'unassigned session transcript'}`, path: `${s.label}/task-transcript.srt`, kind: 'text' as const, role: 'transcript' as const, src: '', context: 'task' as const, textMode: 'timed' as const })));
 }
-export function patchMaterial(study: Study, material: Material, patch: Partial<Material>): Study {
+export function patchMaterial(study: Study, material: Material, patch: Partial<Material>,knownPassageEdit=false): Study {
+  if(!knownPassageEdit&&patch.text!==undefined&&patch.text!==material.text){
+    const next=replaceTextSource(study,material,patch.label??material.path,patch.text,'edit');
+    const {text,...rest}=patch;
+    return patchMaterial(next,next.materials!.find(m=>m.id===material.id)!,rest,true);
+  }
+  if(patch.annotations)patch={...patch,annotations:patch.annotations.map(a=>a.anchor?a:{...a,anchor:annotationAnchor(study,material,a)})};
   const exists = study.materials?.some(m => m.id === material.id);
   return { ...study, materials: exists ? study.materials!.map(m => m.id === material.id ? { ...m, ...patch } : m) : [...(study.materials ?? []), { ...material, ...patch }] };
 }
 export function replaceMaterialCues(study: Study, material: Material, cues: TextCue[]): Study {
+  const current=materialCues(study,material);
+  const changed=cues.filter((c,i)=>c.text!==current[i]?.text);
+  if(cues.length===current.length&&changed.length===1&&cues.every((c,i)=>c.id===current[i].id&&c.start===current[i].start&&c.end===current[i].end)){
+    const line=readerPassages(study,material).find(l=>l.cueId===changed[0].id);
+    if(line)return editPassage(study,material,line,changed[0].text);
+  }
   const session = study.sessions.find(s => s.id === material.sessionId);
   const recording = session?.recordings.find(r => r.id === material.recordingId);
   const offset = recording?.offset ?? 0, duration = recording ? recording.duration ?? session!.duration + offset : session?.duration;
   const raw = cues.map(c => ({ ...c, start: c.start + offset, end: c.end + offset }));
   if (raw.some(c => !Number.isFinite(c.start) || !Number.isFinite(c.end) || c.start < 0 || c.end <= c.start || duration !== undefined && c.end > duration)) throw new Error('Use valid segment times inside the source recording.');
-  if (material.transcriptSessionId) return { ...study, transcripts: [...study.transcripts.filter(t => t.sessionId !== material.transcriptSessionId || t.recordingId !== material.recordingId), ...raw.map(c => ({ ...c, id: c.id.startsWith('cue-') ? uid('transcript') : c.id, sessionId: material.transcriptSessionId!, ...(material.recordingId ? { recordingId: material.recordingId } : {}), source: study.transcripts.find(t => t.id === c.id)?.source ?? 'sample' as const }))] };
-  return patchMaterial(study, material, { text: formatTimedText(raw) });
+  const next=replaceTextSource(study,material,material.path,formatTimedText(raw),'edit');
+  return next;
 }
 
 export const canPlaceRight = (material: Material) => material.kind !== 'video' && material.role !== 'primary';
@@ -173,7 +158,8 @@ export function editPassage(study:Study,material:Material,line:Passage,value:str
     const raw=m.text??'';
     let from=line.offset,old=line.text,insert=value;
     if(line.cueId){
-      const block=subtitleBlocks(raw).find(c=>c.id===line.cueId);
+      const blocks=subtitleBlocks(raw),index=materialCues(study,m).findIndex(c=>c.id===line.cueId);
+      const block=blocks[index];
       if(!block||block.text!==line.text)throw Error('This subtitle has changed. Select it again.');
       from=block.from;
       old=raw.slice(from,block.to);
@@ -187,16 +173,16 @@ export function editPassage(study:Study,material:Material,line:Passage,value:str
       return [t.offset>from?{...t,offset:t.offset+insert.length-old.length}:t];
     });
     const timed=isTaskScript(m)&&(passageTimes?.length||hasTranscriptTimes(text));
-    next=patchMaterial(study,m,{text,passageTimes,...(timed?{context:'task',textMode:'timed'}:{})});
+    next=patchMaterial(study,m,{text,passageTimes,...(timed?{context:'task',textMode:'timed'}:{})},true);
   }
-  if(!m.annotations?.length)return next;
+  if(!m.annotations?.length)return recordTextEdit(study,next,m);
   // Locate the changed span, moving later anchors and keeping clip links on corrections.
   let left=0,right=0;
   while(left<line.text.length&&line.text[left]===value[left])left++;
   while(right<Math.min(line.text.length,value.length)-left&&line.text.at(-1-right)===value.at(-1-right))right++;
   const start=line.offset+left,end=line.offset+line.text.length-right,delta=value.length-line.text.length;
   const annotations=m.annotations.map(a=>{
-    if(a.cueId!==line.cueId||a.from===undefined||a.to===undefined||a.to<=start)return a;
+    if(!anchorIsCurrent(study,m,a)||a.cueId!==line.cueId||a.from===undefined||a.to===undefined||a.to<=start)return a;
     if(a.from>=end)return {...a,from:a.from+delta,to:a.to+delta};
     // Separate corrections on both sides can span an unchanged coded phrase.
     if(a.quote&&start<a.from&&end>a.to){
@@ -210,5 +196,20 @@ export function editPassage(study:Study,material:Material,line:Passage,value:str
     if(!quote.trim())throw Error('This passage is coded. Remove its annotation before deleting it.');
     return {...a,from,to,quote};
   });
-  return patchMaterial(next,m,{annotations});
+  return recordTextEdit(study,patchMaterial(next,m,{annotations}),m);
+}
+
+export function reanchorExcerpt(study:Study,materialId:string,annotationId:string,passageId:string,expected:string):Study{
+  const m=study.materials?.find(m=>m.id===materialId),a=m?.annotations?.find(a=>a.id===annotationId);
+  if(!m||!a||m.sourceRevision!==expected)throw Error('This source changed. Review it again.');
+  const line=readerPassages(study,m).find(p=>p.id===passageId);
+  if(!line)throw Error('Choose a current passage.');
+  const at=a.quote?line.text.indexOf(a.quote):-1;
+  const exact=at>=0&&line.text.lastIndexOf(a.quote!)===at;
+  const quote=exact?a.quote!:line.text,from=line.offset+(exact?at:0);
+  const {previous,...prior}=a.anchor??annotationAnchor(study,m,a)!;
+  const updated={...a,cueId:line.cueId,from,to:from+quote.length,quote,
+    ...(a.customTime?{}:{start:line.start===undefined?undefined:Math.max(0,line.start),end:line.end})};
+  updated.anchor={...annotationAnchor(study,m,updated)!,previous:[...previous??[],prior]};
+  return patchMaterial(study,m,{annotations:m.annotations!.map(v=>v.id===a.id?updated:v)});
 }

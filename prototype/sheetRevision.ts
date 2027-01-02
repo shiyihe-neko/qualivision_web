@@ -44,8 +44,13 @@ export async function workbookRevision(bytes:ArrayBuffer){
         while(row.length<col)row.push(null);
         row[col]=value;
       }
+      // Google retains styled cells/rows after a managed tab is cleared. Match
+      // readTables' literal-cell normalization instead of treating formatting
+      // as undeclared project content. Real empty-string values remain values.
+      while(row.length&&row.at(-1)==null)row.pop();
       return row;
     });
+    while(rows.length&&!rows.at(-1)?.length)rows.pop();
     tables.set(name,rows);
   }
   return tableProject(tables);

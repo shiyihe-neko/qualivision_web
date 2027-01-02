@@ -40,3 +40,13 @@
 .studio .ce-dialog .ce-new-book input{padding-right:32px}
 .ce-new-book button{position:absolute;right:3px;top:50%;transform:translateY(-50%)}
 @media(max-width:420px){.ce-scope{grid-template-columns:1fr}}
+.ce-impact-preview{border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5}
+.ce-impact-preview summary{cursor:pointer;font-weight:600}
+.ce-impact-preview p{margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ce-impact-preview details{margin-top:10px}
+.ce-impact-preview small{display:block;color:var(--muted)}
+.ce-impact-row{border-top:1px solid var(--separator);padding:9px 0}
+.ce-impact-row strong{display:block;font-size:13px}
+.ce-definition-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.ce-definition-pair>div{background:var(--control);border-radius:7px;padding:8px;min-width:0}
+@media(max-width:420px){.ce-definition-pair{grid-template-columns:1fr}}

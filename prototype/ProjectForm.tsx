@@ -1,6 +1,7 @@
 import Help from './Help';
+import {MeasureColumns} from './MeasureColumns';
 import {projectWithMeasures,readMeasures} from './projectMeasures';
-import StudioBrand from './StudioBrand';
+import StudioBrand,{appVersion} from './StudioBrand';
 import {upgradeCodebooks} from './codebookMigration';
 import {projectBackup,type Intent} from './projectHistory';
 import {pages} from './site';
@@ -11,6 +12,7 @@ import {Study, newStudy, type Dataset} from './model';
 import {upgradeMaterials} from './materials';
 import {readLocalArchive,type BackupFile} from './projectArchive';
 import {storeMissingFile} from './fileStore';
+import {readDirectoryBackup} from './directoryBackup';
 
 
 export async function projectFromFile(file:File):Promise<{study:Study;from?:string;files?:BackupFile[]}>{
@@ -29,6 +31,7 @@ export function ProjectForm({onCreate,onClose}:Props){
   const [key,setKey]=useState('');
   const [error,setError]=useState('');
   const [loading,setLoading]=useState(false);
+  const stagingStudy=React.useMemo(()=>newStudy('Import preview'),[]);
   async function upload(file:File){
     setLoading(true);setError('');
     try{
@@ -70,6 +73,7 @@ export function ProjectForm({onCreate,onClose}:Props){
       </select></label>}
       {preview?.study&&<span role="status">{preview.study.participants.length} participant{preview.study.participants.length===1?'':'s'}
         {preview.study.observations.length>0&&' · '+preview.study.observations.length+(preview.study.observations.length===1?' task':' tasks')} · {preview.measures?.join(', ')}</span>}
+      {table&&<MeasureColumns study={stagingStudy} dataset={table} save={setTable} notify={setError}/>}
       {(error||preview?.error)&&<span className="qv-error" role="alert">{error||preview?.error}</span>}
     </div>
     <button className="qv-button qv-primary" type="submit" disabled={!ready}>Create project <ArrowRight size={16}/></button>
@@ -81,7 +85,7 @@ export function ProjectStart({onCreate,unavailable,recovery}:{onCreate:Props['on
   return <div className="qv-app studio">
     <header className="app-header">
       <StudioBrand/>
-      <small className="version-label">v0.7.75</small><div className="spacer"/>
+      <small className="version-label">v{appVersion}</small><div className="spacer"/>
       {!pages&&<a className="qv-text-button" href="/v0.5.1/">Open v0.5.1 ↗</a>}
     </header>
     <main className="project-start">
@@ -94,6 +98,12 @@ export function ProjectStart({onCreate,unavailable,recovery}:{onCreate:Props['on
               <input type="file" aria-label="Restore project backup" accept=".json,.zip" hidden onChange={e=>{
                 const f=e.target.files?.[0];e.target.value='';
                 if(f)void projectFromFile(f).then(async value=>{await restoreBackupFiles(value);onCreate(value.study,{kind:'import',from:value.from})}).catch(e=>setError(e instanceof Error?e.message:'Choose a valid QualiVision backup.'));
+              }}/>
+            </label>
+            <label className="qv-file-link"><ArrowUpFromLine size={15}/>Restore folder backup
+              <input type="file" aria-label="Restore folder backup" hidden multiple {...{webkitdirectory:''}} onChange={e=>{
+                const files=[...e.target.files??[]];e.target.value='';if(!files.length)return;
+                void readDirectoryBackup(files).then(async value=>{await restoreBackupFiles(value);onCreate(value.study,{kind:'import',from:value.from})}).catch(error=>setError(error instanceof Error?error.message:'Choose a complete QualiVision backup folder.'));
               }}/>
             </label>
             <button className="qv-text-button" style={{marginTop:12}} onClick={()=>onCreate(upgradeCodebooks(upgradeMaterials({...createSample('tasks'),materials:[]})))}>Try a sample project</button>
