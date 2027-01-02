@@ -12,7 +12,7 @@ import {Study, newStudy, type Dataset} from './model';
 import {upgradeMaterials} from './materials';
 import {readLocalArchive,type BackupFile} from './projectArchive';
 import {storeMissingFile} from './fileStore';
-import {readDirectoryBackup} from './directoryBackup';
+import {FolderRestore} from './FolderRestore';
 
 
 export async function projectFromFile(file:File):Promise<{study:Study;from?:string;files?:BackupFile[]}>{
@@ -100,12 +100,7 @@ export function ProjectStart({onCreate,unavailable,recovery}:{onCreate:Props['on
                 if(f)void projectFromFile(f).then(async value=>{await restoreBackupFiles(value);onCreate(value.study,{kind:'import',from:value.from})}).catch(e=>setError(e instanceof Error?e.message:'Choose a valid QualiVision backup.'));
               }}/>
             </label>
-            <label className="qv-file-link"><ArrowUpFromLine size={15}/>Restore folder backup
-              <input type="file" aria-label="Restore folder backup" hidden multiple {...{webkitdirectory:''}} onChange={e=>{
-                const files=[...e.target.files??[]];e.target.value='';if(!files.length)return;
-                void readDirectoryBackup(files).then(async value=>{await restoreBackupFiles(value);onCreate(value.study,{kind:'import',from:value.from})}).catch(error=>setError(error instanceof Error?error.message:'Choose a complete QualiVision backup folder.'));
-              }}/>
-            </label>
+            <FolderRestore restore={async value=>{await restoreBackupFiles(value);onCreate(value.study,{kind:'import',from:value.from})}}/>
             <button className="qv-text-button" style={{marginTop:12}} onClick={()=>onCreate(upgradeCodebooks(upgradeMaterials({...createSample('tasks'),materials:[]})))}>Try a sample project</button>
             <small style={{marginTop:16,color:'#506774',textAlign:'center'}}>Projects save in this browser. Use Back up to download project data, with optional originals.</small>
             {error&&<p role="alert">{error}</p>}

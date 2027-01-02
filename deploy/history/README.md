@@ -68,6 +68,41 @@ hard dollar cap, and billing notifications can be delayed.
 5. Before a later production frontend release, explicitly review and change the
    file/origin allowlists. Leave the frontend unpublished until separately asked.
 
+## Jan 2 production integration review
+
+The Pages builder now uses `scripts/studio-services.mjs` to include the deployed
+HTTPS reader by default. `VITE_GOOGLE_HISTORY_URL` can explicitly override it or
+disable it with an empty value. Unsafe/non-HTTPS or credential-bearing production
+URLs fail the build. No token or project content is embedded in this setting.
+
+The isolated QA build's `--published-services` flag uses the **same** configuration
+loader, without using production project storage. The school test Sheet's actual
+revision-13 preview returned HTTP 200 with this configuration on Jan 2.
+
+The following service changes are **proposed, not applied**. Automatic approval
+review rejected this access expansion. A specific confirmation is pending; do
+not activate it through another account, shell, or indirect route before approval.
+
+| Setting | Deployed | Proposed after explicit approval |
+| --- | --- | --- |
+| `QV_HISTORY_ORIGINS` | `http://127.0.0.1:5187` | `http://127.0.0.1:5187,https://shiyihe-neko.github.io` |
+| `QV_HISTORY_FILE_IDS` | One synthetic QA Sheet | Remove the environment variable; Google still verifies the caller's existing Drive-file access |
+| Runtime IAM / Google OAuth scopes | Existing least-privilege setup | Unchanged |
+| Scaling / billing / timeout | min 0, max 1, request billing, 120 seconds | Unchanged |
+
+Removing the file-ID restriction is not equivalent to granting the runtime
+account Drive access. Requests still need a valid user token, and Google still
+checks the token's scope and file permissions. **Do not set the variable to an
+empty string**: that creates an explicit empty allowlist and denies every file.
+If rollback is needed, restore both deployed values from the table, or route
+traffic back to the previously verified revision. Review health, exact-origin
+preflight, missing/invalid credentials and a synthetic historical export after
+activation. Keep real research files out of the acceptance run.
+
+Production frontend publication is a separate release action. Local production
+configuration success is not evidence that the currently published page has
+changed. See [the finite QA record](../../docs/NON_AI_CLOSEOUT_QA_2027-01-02.md).
+
 ## References
 
 - [Cloud Run container contract](https://docs.cloud.google.com/run/docs/container-contract)

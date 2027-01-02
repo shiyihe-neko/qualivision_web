@@ -147,7 +147,7 @@ export function Reporting({renderFigure,reportEdition,setReportEdition,options,s
       {!!study.evidenceInspections?.some(r=>r.findingId===f.id)&&<details className="ei-panel"><summary>Inspection notes · {study.evidenceInspections.filter(r=>r.findingId===f.id).length}</summary>{study.evidenceInspections.filter(r=>r.findingId===f.id).map(r=><CheckRow key={r.id} record={r} study={study} setStudy={setStudy} notify={notify}/>)}</details>}
       <FindingChecks key={f.id} study={study} finding={f} setStudy={setStudy} open={open} notify={notify}/>
       <div className="qr-row qr-section"><div><strong>Evidence · {f.items.length}</strong>
-        {coverage&&<small className="qr-coverage" title="Unique participants, tasks and traceable clips or excerpts across charts and evidence. Snapshots without source data are excluded.">{coverage}</small>}</div><div className="qr-actions">
+        {coverage&&<small className="qr-coverage" title="Distinct participants and task types, plus traceable clips or excerpts. Task types are names; each participant’s attempt is a task instance. Snapshots without source data are excluded.">{coverage}</small>}</div><div className="qr-actions">
         <button className="qv-button" onClick={()=>{select(f.id);analyze()}}><ChartColumn size={15}/>Add chart</button>
         <button className="qv-button" onClick={()=>{select(f.id);go('Evidence library')}}><Plus size={15}/>Add evidence</button>
       </div></div>

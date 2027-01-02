@@ -4,6 +4,7 @@ import React,{createContext,useContext,useEffect,useLayoutEffect,useState,useRef
 import type {AnalysisResult,Study} from './model';
 import {sourcesAvailable,type ReportRecipe} from './reportRecipe';
 import {useAnalysisState} from './analysisContext';
+import {resolvedStatMetric} from './statisticsData';
 
 type Runtime={matched?:boolean;settings:Map<string,unknown>;replay?:ReportRecipe;finish?:(value?:AnalysisResult)=>void};
 export const ReportRuntime=createContext<Runtime|null>(null);
@@ -47,6 +48,12 @@ class Guard extends React.Component<{fail:()=>void;children:React.ReactNode},{fa
 
 type Cache=Map<string,AnalysisResult>;
 function Generate({item,study,done,render,cache,aliases=false}:{aliases?:boolean;item:AnalysisResult;study:Study;done:(a:AnalysisResult)=>void;render:(r:ReportRecipe,aliases?:boolean)=>React.ReactNode;cache:Cache}){
+  // Normalize only the transient replay. Saved recipes and frozen editions stay intact.
+  if(item.recipe?.figure==='statistics'){
+    const r=item.recipe,p=r.settings,dataset=String(p.datasetId??'');
+    item={...item,recipe:{...r,settings:{...p,metric:resolvedStatMetric(study,dataset,String(p.metric??'mark_count')),
+      ...p['stats.second']!==undefined?{'stats.second':resolvedStatMetric(study,dataset,String(p['stats.second']))}:{}}}};
+  }
   const aliased=aliases&&canAliasRecipe(item.recipe!);
   let cacheKey='';
   try{const d=analysisDependencies(study,item.recipe!);cacheKey=canonicalInput([study.id,item.recipe,d.engine,d.values,d.labels,d.meaning,aliased])}catch{}

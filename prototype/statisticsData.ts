@@ -4,11 +4,35 @@ import {externalMetrics} from './analysisData';
 import {featureTable} from './exploration';
 import {compareGroups,correlation,strata} from './statistics';
 import {columnRole} from './measureSchema';
+import {matchesTags} from './materials';
 
 export type StatVariable={id:string;label:string;kind:'code'|'measure';key:string;binding?:string;source?:string;grain?:'participant'|'observation';unit?:string;role?:string};
 export type StatSource={id:string;label:string;detail:string;variables:StatVariable[];rows:Row[]};
 export type StatStart={view:string;variables:StatVariable[];source:string;by:string;left:string;right:string};
 export const hasValues=(rows:Row[],key:string)=>rows.some(r=>Number.isFinite(r[key]));
+// Older recipes can contain a table's raw column key. Resolve it only against
+// that explicitly selected table; never guess a column or shadow a built-in.
+export function resolvedStatMetric(study:Study,datasetId:string,key:string){
+  const builtins=new Set(['observed_seconds','mark_count','range_count','event_count','events_per_minute','duration_seconds','duration_percent']);
+  const dataset=study.datasets.find(d=>d.id===datasetId);
+  const keys=externalMetrics(dataset);
+  return !builtins.has(key)&&!keys.includes(key)&&keys.includes('external_'+key)?'external_'+key:key;
+}
+export function statisticsInputScope(study:Study,figure:string,settings:Record<string,unknown>){
+  const bindings=settings['stats.bindings'] as StatVariable[]|undefined,dataset=String(settings.datasetId??'');
+  const metricKeys=[String(settings.metric??'mark_count'),...settings.statsTab==='Correlation'?[String(settings['stats.second']??'duration_seconds')]:[]]
+    .map(key=>resolvedStatMetric(study,dataset,key));
+  const numeric=figure==='statistics'&&['Descriptive','Group comparison','Correlation'].includes(String(settings.statsTab))&&
+    (bindings?.length?bindings.every(v=>v.kind!=='code'&&(v.source!=='coding'||v.id==='observed_seconds')):
+      metricKeys.every(k=>k==='observed_seconds'||externalMetrics(study.datasets.find(d=>d.id===dataset)).includes(k)));
+  return {bindings,metricKeys,numeric,usesTime:bindings?.length?bindings.some(v=>v.id==='observed_seconds'):metricKeys.includes('observed_seconds')};
+}
+export function statisticalExtraParticipants(study:Study,rows:Row[],scope:{participantIds?:string[];taskNames?:string[];conditionNames?:string[];tags?:string[];requireAllTasks?:boolean}):Row[]{
+  const present=new Set(rows.map(r=>r.participant));
+  return !scope.taskNames?.length&&!scope.conditionNames?.length&&!scope.requireAllTasks?study.participants
+    .filter(p=>!present.has(p.id)&&(!scope.participantIds?.length||scope.participantIds.includes(p.id))&&matchesTags(p.tags,scope.tags??[]))
+    .map(p=>({participant:p.id,group:p.group,coding_included:false})):[];
+}
 export function availableStatMetrics(rows:Row[],metrics:Record<string,string>){
   return Object.fromEntries(Object.entries(metrics).filter(([key])=>hasValues(rows,key)));
 }

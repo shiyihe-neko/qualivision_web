@@ -18,6 +18,8 @@ import {readLibrary} from '../../prototype/libraryStorage';
 import {readFile,storeMissingFile} from '../../prototype/fileStore';
 import {replaceRecording} from '../../prototype/workspaceData';
 import {BackupIOChecks} from './BackupIOChecks';
+import {nonAiCloseoutFixture} from '../fixtures/nonAiCloseoutStudy';
+declare const __QV_TEST_CLOSEOUT__:boolean;
 declare const __QV_TEST_INSPECTION__:boolean;
 declare const __QV_TEST_P0_LIVE__:boolean;
 declare const __QV_TEST_F02_CONCURRENT__:boolean;
@@ -57,6 +59,7 @@ async function start(){
       for(const e of [...raw.evidence,...raw.codingPlans?.flatMap(p=>p.edits.flatMap(e=>e.marks.map(m=>m.clip)))??[]])delete e.sourceAnchors;
     }else raw=replaceRecording(raw,'video-1',key,'synthetic-recording.mp4',60,'video').next;
   }
+  if(typeof __QV_TEST_CLOSEOUT__!=='undefined'&&__QV_TEST_CLOSEOUT__)raw=nonAiCloseoutFixture();
   let fixture=upgradeProject(raw);
   if(typeof __QV_TEST_PROPOSALS__!=='undefined'&&__QV_TEST_PROPOSALS__){
     const input=proposalInput(fixture,'coding','Review this fictional clip','Main','task-1');

@@ -87,7 +87,9 @@ export function findingCoverage(study:Study,items:AnalysisResult[]){
     else unknown++;
   }
   const count=(n:number,unit:string)=>n?n+' '+unit+(n===1?'':'s'):'';
-  const label=[count(people.size,'participant'),count(tasks.size,'task'),count(clips.size,'clip'),count(excerpts.size,'excerpt')].filter(Boolean).join(' · ');
+  // origins.tasks stores distinct task names, not participant × task × attempt
+  // instances. Old snapshots cannot safely reconstruct their original run count.
+  const label=[count(people.size,'participant'),count(tasks.size,'task type'),count(clips.size,'clip'),count(excerpts.size,'excerpt')].filter(Boolean).join(' · ');
   return [label,unknown?(label?'Partial coverage':'Coverage unavailable'):live?(label?'More coverage in report preview':'Coverage in report preview'):''].filter(Boolean).join(' · ');
 }
 

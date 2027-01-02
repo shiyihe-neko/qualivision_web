@@ -3,11 +3,10 @@ import {uid,participantLabel} from './model';
 import {queryAnalysis,queryFromRecipe,analysisEngineVersion} from './analysisEngine';
 import {canonicalInput,inputToken} from './analysisDependencies';
 import {sourcesAvailable} from './reportRecipe';
-import {statisticsSources,selectionRows,variableIdentity,type StatVariable} from './statisticsData';
+import {statisticsSources,selectionRows,variableIdentity,resolvedStatMetric,statisticalExtraParticipants,type StatVariable} from './statisticsData';
 import {describeGroup,compareGroups,correlation,strata} from './statistics';
 import {initialSettings,sections,divisor,distribution,type Settings} from './comparison';
 import {entries} from './clipRelations';
-import {matchesTags} from './materials';
 import {descendantIds} from './analysisData';
 import {comparePlans,type PlanComparison} from './planImpact';
 import {groupComparison,type GroupDesign} from './groupDesign';
@@ -52,14 +51,13 @@ export function reportFacts(study:Study,item:AnalysisResult):{facts:ReportFact[]
       let rows=selected.rows,bindings=(p['stats.bindings'] as StatVariable[]|undefined)??[];
       const roster=!study.observations.length&&!!q.datasetId&&study.datasets.find(d=>d.id===q.datasetId)?.grain==='participant';
       if(bindings.length){
-        const present=new Set(rows.map(r=>r.participant));
-        const extra=!recipe.taskNames.length&&!recipe.conditionNames.length&&!recipe.requireAllTasks?study.participants.filter(person=>!present.has(person.id)&&(!recipe.participantIds.length||recipe.participantIds.includes(person.id))&&matchesTags(person.tags,recipe.tags)).map(person=>({participant:person.id,group:person.group,coding_included:false})):[];
+        const extra=statisticalExtraParticipants(study,rows,recipe);
         const base=[...rows,...extra],catalog=statisticsSources(selected.data,base,selected.codes.filter(c=>allowed.has(c.id)),'Coding');
         bindings=bindings.map(v=>{const current=catalog.flatMap(s=>s.variables).find(c=>variableIdentity(c)===variableIdentity(v));if(!current)throw Error('A linked measure has no available values.');return current});
         rows=selectionRows(catalog,bindings,base);
       }else if(!roster&&!q.preview&&!selected.choice)rows=rows.filter(r=>r.coding_reviewed);
       const participant=roster||bindings.length>0&&bindings.every(v=>v.grain==='participant')||p['stats.unit']!=='run';
-      const metric=String(p.metric??'mark_count'),second=String(p['stats.second']??'duration_seconds');
+      const metric=resolvedStatMetric(study,q.datasetId??'',String(p.metric??'mark_count')),second=resolvedStatMetric(study,q.datasetId??'',String(p['stats.second']??'duration_seconds'));
       const definition=(key:string)=>{
         const bound=bindings.find(v=>variableIdentity(v)===key||v.id===key);
         const dataset=bound?.source&&bound.source!=='coding'?study.datasets.find(d=>d.id===bound.source):study.datasets.find(d=>d.id===q.datasetId);

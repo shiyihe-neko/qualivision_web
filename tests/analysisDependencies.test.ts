@@ -91,3 +91,50 @@ test('T09 a live recipe distinguishes preview coverage from an untraceable legac
   const result=s.analysisResults![0];assert.equal(findingCoverage(s,[result]),'Coverage in report preview');
   assert.equal(findingCoverage(s,[{...result,recipe:undefined}]),'Coverage unavailable');
 });
+
+test('external-only legacy and typed recipes ignore code definitions, but retain actual numeric and review inputs',async()=>{
+  const {reportFacts}=await import('../prototype/reportChecks');
+  const s=upgradeProject(identityFixture()),r=recipe();r.figure='statistics';r.settings={...r.settings,datasetId:'scores',metric:'score',statsTab:'Descriptive'};
+  const result=tracked(s,r),changed=structuredClone(s);changed.codes[0].definition='Different interpretation';changed.codes[0].version++;
+  assert.equal(dependencyStatus(changed,result).state,'current');
+  assert.ok(!result.dependencies!.refs.some(r=>r.kind==='code'||r.kind==='material'));
+  assert.equal(reportFacts(s,result).facts.find(f=>f.label==='Overall · Mean')!.value,0);
+  changed.datasets[0].rows[0].score=9;assert.equal(dependencyStatus(changed,result).values,true);
+  assert.equal(reportFacts(changed,result).facts.find(f=>f.label==='Overall · Mean')!.value,9);
+  const filtered=tracked(s,{...r,settings:{...r.settings,preview:false}}),notReviewed=structuredClone(s);notReviewed.observations[0].reviewed=false;notReviewed.observations[0].streamReviews=[];
+  assert.equal(dependencyStatus(notReviewed,filtered).values,true);
+});
+test('mixed correlation and coding summaries still require review after relevant code changes',()=>{
+  const s=upgradeProject(identityFixture()),r=recipe();r.figure='statistics';r.settings={...r.settings,datasetId:'scores',metric:'external_score','stats.second':'mark_count',statsTab:'Correlation'};
+  const result=tracked(s,r),changed=structuredClone(s);changed.codes[0].definition='Changed meaning';
+  assert.equal(dependencyStatus(changed,result).meaning,true);
+});
+test('coverage names task types without inferring missing snapshot instance IDs',async()=>{
+  const {findingCoverage,rowOrigins}=await import('../prototype/reporting');const s=upgradeProject(identityFixture());
+  const item={...tracked(s),recipe:undefined,origins:rowOrigins([{participant:'P1',task:'Compare'},{participant:'P2',task:'Compare'},{participant:'P2',task:'Check'}])};
+  assert.equal(findingCoverage(s,[item]),'2 participants · 2 task types');
+});
+test('participant-only bindings track included people with no video/task without inventing observations',async()=>{
+  const {statisticsSources,executableVariable}=await import('../prototype/statisticsData'),{reportFacts}=await import('../prototype/reportChecks');
+  const s=upgradeProject(identityFixture());s.participants.push({id:'no-task',name:'No task',group:'A'});s.datasets[0].rows.push({person_id:'no-task',score:4});
+  const selected=queryAnalysis(s,{preview:true,datasetId:'scores'}),variable=executableVariable(statisticsSources(s,selected.rows,s.codes,'Main').find(d=>d.id==='scores')!.variables[0]);
+  const r=recipe();r.figure='statistics';r.settings={...r.settings,statsTab:'Descriptive',datasetId:'scores',metric:variable.id,'stats.bindings':[variable]};
+  const result=tracked(s,r),facts=reportFacts(s,result).facts;assert.equal(facts.find(f=>f.label==='Overall · N')!.value,2);assert.equal(facts.find(f=>f.label==='Overall · Mean')!.value,2);
+  const edited=structuredClone(s);edited.datasets[0].rows[1].score=8;assert.equal(dependencyStatus(edited,result).values,true);
+  assert.equal(edited.observations.length,1);assert.equal(edited.evidence.length,1);
+});
+test('legacy column resolution preserves built-in and already-prefixed meanings when raw names collide',async()=>{
+  const {resolvedStatMetric}=await import('../prototype/statisticsData');const s=upgradeProject(identityFixture());
+  s.datasets[0].rows[0].external_score=9;s.datasets[0].rows[0].mark_count=100;
+  assert.equal(resolvedStatMetric(s,'scores','external_score'),'external_score');
+  assert.equal(resolvedStatMetric(s,'scores','mark_count'),'mark_count');
+  assert.equal(resolvedStatMetric(s,'scores','score'),'external_score');
+  assert.equal(resolvedStatMetric(s,'absent','score'),'score');
+});
+test('definition impact includes actual coding and cited excerpts but excludes the independent legacy numeric finding',async()=>{
+  const {nonAiCloseoutFixture}=await import('./fixtures/nonAiCloseoutStudy'),{codeChangeImpact}=await import('../prototype/codeChangeImpact');
+  const s=nonAiCloseoutFixture(),before=JSON.stringify(s),code=s.codes[0],impact=codeChangeImpact(s,code,{...code,definition:'Compares alternatives before deciding; synthetic revision.'});
+  assert.deepEqual(impact.analyses.map(a=>a.id).sort(),['coding-report','excerpt-report']);
+  assert.deepEqual(impact.findings.map(f=>f.id).sort(),['finding-coding','finding-excerpt']);assert.equal(impact.tasks,4);
+  assert.equal(JSON.stringify(s),before);assert.equal(s.observations.length,4);assert.equal(new Set(s.observations.map(o=>o.task)).size,2);
+});

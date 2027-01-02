@@ -42,7 +42,7 @@ import {linkedClips} from './workspaceData';
 import {Cooccurrence,Temporal} from './ExploreViews';
 import {ExploreStats,type ClusterSetup} from './ExploreStats';
 import {StatisticsStart,type StatStart} from './StatisticsStart';
-import {statisticsSources,availableStatMetrics,selectionRows,isCodingVariable,type StatVariable} from './statisticsData';
+import {statisticsSources,availableStatMetrics,selectionRows,isCodingVariable,statisticsInputScope,type StatVariable} from './statisticsData';
 import {useAnalysisState,useViewScroll} from './analysisContext';
 import {OverlapAnalysis} from './OverlapAnalysis';
 import {CodingStreams} from './CodingStreamPicker';
@@ -558,11 +558,13 @@ function AnalysisPanel({ publishProjection,analysisFilters,outcomes,changeSectio
     const scoped=rows.filter(r=>r.coding_included);
     const progress=result.title==='Coding progress';
     const bookComparison=result.title.startsWith('Codebook comparison · ');
-    const numericResult=typedStats&&!activeBindings.some(isCodingVariable);
+    const numericSettings:Record<string,unknown>={...Object.fromEntries(runtime.settings),...replay?.settings,metric,statsTab,datasetId,'stats.bindings':typedStats?statBindings:undefined};
+    const numericResult=typedStats?!activeBindings.some(isCodingVariable):statisticsInputScope(study,stats&&!linked?'statistics':'',numericSettings).numeric;
+    const numericScope=typedStats?Object.values(statMetrics).join(' · '):[allMetrics[metric],...statsTab==='Correlation'?[allMetrics[String(numericSettings['stats.second']??'duration_seconds')]]:[]].filter(Boolean).join(' · ');
     const coverage=numericResult?new Set(statRows.filter(r=>Number.isFinite(r[metric])).map(r=>r.participant)).size+' participants · Numeric measures':paired&&!progress?taskCount(paired.rows.length)+' with both streams':roster?rows.length+(rows.length===1?' participant selected':' participants selected'):bookComparison?'Paired reviewed tasks':agreementView?'Reviewed coder tracks':progress?taskCount(rows.length)+' selected':
       [bookFilter,dimension,'Coding coverage '+scoped.length+' of '+taskCount(rows.length)+' selected'].filter(Boolean).join(' · ');
     const definition=numericResult?'':study.codes.filter(c=>scopeIds.has(c.id)&&!c.archived).map(c=>[c.label,c.definition].filter(Boolean).join(' — ')).join('\n');
-    const refreshed={restricted:true,...result,id:uid('analysis'),created:new Date().toISOString(),scope:numericResult?Object.values(statMetrics).join(' · '):agreementView?[bookFilter,dimension,'Reviewed coder tracks'].join(' · '):snapshotScope,
+    const refreshed={restricted:true,...result,id:uid('analysis'),created:new Date().toISOString(),scope:numericResult?numericScope:agreementView?[bookFilter,dimension,'Reviewed coder tracks'].join(' · '):snapshotScope,
       coverage,definition,preliminary:!numericResult&&!agreementView&&!bookComparison&&(paired?.rows??scoped).some(r=>!r.coding_reviewed)};
     if(replay)runtime.finish?.(refreshed);
     else pick(refreshed);

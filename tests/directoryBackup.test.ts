@@ -27,5 +27,18 @@ test('folder backup streams separate originals, round trips typed project and ch
 test('missing and canceled folder backups never write a completion manifest and do not mutate project data',async()=>{
  const s=identityFixture(),before=JSON.stringify(s),parent=new Directory();await assert.rejects(writeDirectoryBackup(s,parent,async()=>undefined),/incomplete/);
  assert.equal([...parent.dirs.values()][0].entries.has('manifest.json'),false);assert.equal(JSON.stringify(s),before);
- const aborted=new AbortController();aborted.abort();const other=new Directory();await assert.rejects(writeDirectoryBackup(s,other,async()=>new Blob(['x']),undefined,aborted.signal));assert.equal([...other.dirs.values()][0].entries.has('manifest.json'),false);
+ const aborted=new AbortController();aborted.abort();const other=new Directory();await assert.rejects(writeDirectoryBackup(s,other,async()=>new Blob(['x']),undefined,aborted.signal));assert.equal(other.dirs.size,0);
+});
+test('canceling a folder integrity check stops before restoration and reports per-original progress',async()=>{
+ const s=identityFixture(),parent=new Directory(),saved=await writeDirectoryBackup(s,parent,async key=>new Blob([key]));
+ const all=files(parent.dirs.get(saved.name)!),abort=new AbortController(),progress:string[]=[];
+ await assert.rejects(readDirectoryBackup(all,{signal:abort.signal,progress:msg=>{progress.push(msg);abort.abort()}}),{name:'AbortError'});
+ assert.deepEqual(progress,['Checking original 1 of 2']);assert.equal(s.id,identityFixture().id);
+});
+test('interruption during a file write aborts the writer and never completes its manifest',async()=>{
+ const abort=new AbortController(),s=identityFixture(),root=new Directory();let wasAborted=false;
+ const originals={getDirectoryHandle:async()=>originals,getFileHandle:async()=>({createWritable:async()=>({write:async()=>{abort.abort()},close:async()=>{throw Error('Should not close canceled write')},abort:async()=>{wasAborted=true}})})};
+ const parent={getFileHandle:root.getFileHandle.bind(root),getDirectoryHandle:async()=>({...root,getFileHandle:root.getFileHandle.bind(root),getDirectoryHandle:async()=>originals})};
+ await assert.rejects(writeDirectoryBackup(s,parent,async()=>new Blob(['x']),undefined,abort.signal),{name:'AbortError'});
+ assert.equal(wasAborted,true);assert.equal(root.entries.has('manifest.json'),false);
 });

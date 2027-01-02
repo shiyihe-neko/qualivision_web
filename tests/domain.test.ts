@@ -2846,9 +2846,9 @@ test('finding coverage counts the same underlying clip once across cameras, char
  const source=evidenceResult(records[0]);
  const chart={...savedFigure,origins:markOrigins(s,[{clip:records[0].clip!},{clip:records[0].clip!}])};
  const excerpt={...source,origins:{...source.origins!,clips:[]},evidence:{...source.evidence!,source:'Interview',observationId:undefined,recordId:'text/1',quote:'Interview'}};
- assert.equal(findingCoverage(s,[chart,source,excerpt,excerpt]),'1 participant · 1 task · 1 clip · 1 excerpt');
+ assert.equal(findingCoverage(s,[chart,source,excerpt,excerpt]),'1 participant · 1 task type · 1 clip · 1 excerpt');
  const rows=rowOrigins([{participant:'P01',task:'A'},{participant:'P02',task:'A'},{participant:'P02',task:'B'}]);
- assert.equal(findingCoverage(s,[{...savedFigure,origins:rows},savedFigure]),'2 participants · 2 tasks · Partial coverage');
+ assert.equal(findingCoverage(s,[{...savedFigure,origins:rows},savedFigure]),'2 participants · 2 task types · Partial coverage');
  assert.equal(findingCoverage(s,[savedFigure]),'Coverage unavailable');
  const next=attachFinding(s,'','Result',chart);
  assert.ok(isStudy(JSON.parse(JSON.stringify(next))));
